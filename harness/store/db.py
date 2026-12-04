@@ -39,12 +39,16 @@ CREATE INDEX IF NOT EXISTS messages_chat ON messages (chat, id);
 CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY, chat TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
     title TEXT NOT NULL, brief TEXT NOT NULL, level TEXT NOT NULL, status TEXT NOT NULL, step INTEGER NOT NULL DEFAULT 0,
     last_step TEXT, question TEXT, result TEXT, files_held TEXT NOT NULL DEFAULT '[]', error TEXT,
+    window TEXT NOT NULL DEFAULT '{}',
     created TEXT NOT NULL, updated TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS tasks_chat ON tasks (chat, id);
 CREATE TABLE IF NOT EXISTS traces (id INTEGER PRIMARY KEY, chat TEXT NOT NULL, ref TEXT NOT NULL, lane TEXT NOT NULL,
     body TEXT NOT NULL, created TEXT NOT NULL);
 """
-SENT = ("user", "event", "check", "picture", "assistant", "tool")  # kinds the model reads
+SENT = ("user", "event", "check", "picture", "assistant", "tool")  # kinds main reads
+# The worker's messages are kept in the same table under their task ("task-<id>"), with kinds of their own, so main
+# never reads them and the page can show the worker's steps on the task's card.
+WORKER_KINDS = ("w-user", "w-update", "w-check", "w-picture", "w-assistant", "w-tool")
 NEW_CHAT = "New chat"
 
 
@@ -148,6 +152,12 @@ class Store:
                for r in rows]
         return [m for m in out if m["kind"] in SENT] if sent_only else out
 
+    def task_messages(self, task_id: int) -> list[dict]:
+        """The worker's conversation for one task, oldest first."""
+        rows = self._run("SELECT * FROM messages WHERE turn = ? ORDER BY id", (f"task-{int(task_id)}",))
+        return [{"id": r["id"], "kind": r["kind"], "created": r["created"], **json.loads(r["body"])} for r in rows
+                if r["kind"] in WORKER_KINDS]
+
     def update_message(self, message_id: int, body: dict) -> None:
         self._run("UPDATE messages SET body = ? WHERE id = ?", (json.dumps(body, ensure_ascii=False), message_id))
 
@@ -164,8 +174,13 @@ class Store:
     def tasks(self, chat_id: str) -> list[dict]:
         return [self._task(r) for r in self._run("SELECT * FROM tasks WHERE chat = ? ORDER BY id", (chat_id,))]
 
+    def active_task(self, statuses: tuple[str, ...]) -> dict | None:
+        rows = self._run(f"SELECT * FROM tasks WHERE status IN ({', '.join('?' * len(statuses))}) ORDER BY id LIMIT 1",
+                         statuses)
+        return self._task(rows[0]) if rows else None
+
     def update_task(self, task_id: int, **fields) -> dict:
-        for key in ("question", "result", "files_held"):
+        for key in ("question", "result", "files_held", "window"):
             if key in fields and not isinstance(fields[key], str) and fields[key] is not None:
                 fields[key] = json.dumps(fields[key], ensure_ascii=False)
         fields["updated"] = now()
@@ -179,6 +194,7 @@ class Store:
         for key in ("question", "result"):
             out[key] = json.loads(out[key]) if out[key] else None
         out["files_held"] = json.loads(out["files_held"] or "[]")
+        out["window"] = json.loads(out.get("window") or "{}")
         return out
 
     # ------------------------------------------------------------------ traces
