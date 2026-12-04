@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""The Kaggle notebook (kaggle/zen-qwen36-server.ipynb): every cell is Python that compiles, and its router - one
+"""The Kaggle notebooks (kaggle/zen-qwen36-server.ipynb, and Qwen 4's on trial): every cell is Python that compiles, and its router - one
 address for both models - sends /embed/... to the search model and the rest to Qwen, the password and Qwen's streamed
 answers passing through. The router's own code is taken from the notebook and run here between two stand-in servers."""
 
@@ -129,3 +129,33 @@ def test_the_last_cell_prints_a_zen_code_that_zen_reads():
     exec(line, names)
     assert model_link.code(names["ZEN_CODE"]) == ("https://a-b.trycloudflare.com", "Pass_word-1")
     assert "bridge" not in json.dumps(NOTEBOOK).lower()
+
+
+# ---------------------------------------------------------------- Qwen 4's notebook (kaggle/zen-qwen4-server.ipynb)
+
+QWEN4 = json.loads((ROOT / "kaggle" / "zen-qwen4-server.ipynb").read_text(encoding="utf-8"))
+CODE4 = ["".join(c["source"]) for c in QWEN4["cells"] if c["cell_type"] == "code"]
+
+
+def test_qwen4_notebook_shares_the_router_tunnel_and_zen_code():
+    """Only the model differs: the router, the tunnel and the Zen code are Qwen 3.6's, tested above."""
+    for source in CODE4:
+        ast.parse(source)
+    for marker in ("class Router(", "cloudflared", "ZEN_CODE = "):
+        assert next(s for s in CODE4 if marker in s) == next(s for s in CODE if marker in s), marker
+
+
+def test_qwen4_notebook_runs_qwen4_with_its_engram_in_ram():
+    settings, server = CODE4[0], next(s for s in CODE4 if "args = [SERVER" in s)
+    space: dict = {}
+    exec(settings.split("PORT = 8080")[0], space)  # noqa: S102 - the settings, as the notebook sets them
+    assert space["REPO"] == "unsloth/Qwen4-35B-A3B-GGUF" and space["VISION_FILE"] == "mmproj-F16.gguf"
+    model, engram = space["MODEL_FILES"]  # the split: the model first, its engram second, side by side
+    assert model.endswith("-00001-of-00002.gguf") and engram.endswith("-00002-of-00002.gguf")
+    assert model.split("/")[0] == engram.split("/")[0] == space["QUANT"]
+    assert int(space["LLAMA_BUILD"].lstrip("b")) >= 12969  # llama.cpp's first build with Qwen 4 (#33626)
+    assert '"-ot", "per_layer_token_embd=CPU"' in server and 'paths[MODEL_FILES[0]]' in server
+    assert space["CONTEXT"] == 2 * 84224 and '"-np", "2"' in server  # two slots of 84,224 (the approved setup)
+    assert '"-b", "2048", "-ub", "1024"' in server  # reading measured at 738-927 tokens/s with these batches
+    assert server.index("wait_up(") < server.index("warm_engram(force=True)")  # read into RAM after the model loads
+    assert '"--presence-penalty", "0.0"' in settings  # Qwen 4's thinking-mode sampling (3.6's was 1.5)
