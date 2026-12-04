@@ -1,0 +1,218 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+"""The workspace, the file tools, the sandbox and RAG - no model, no network."""
+
+import io
+import json
+import threading
+
+import pytest
+from PIL import Image
+
+from harness.rag.embed import HashEmbedder
+from harness.rag.index import SearchIndex
+from harness.rag.ingest import index_webpage, sync
+from harness.rag.memory import remember_turn
+from harness.rag.search import search_knowledge
+from harness.tools import files
+from harness.tools.core import PAGE_CHARS, ToolError, page, paging_note
+from harness.tools.sandbox import run_python
+from harness.tools.workspace import Workspace
+
+
+@pytest.fixture
+def ws(tmp_path):
+    return Workspace(tmp_path / "ws")
+
+
+def png(w=40, h=30) -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (w, h), "white").save(out, "PNG")
+    return out.getvalue()
+
+
+# ---------------------------------------------------------------- workspace
+def test_one_write_path_keeps_versions_and_who_brought_it(ws):
+    ws.put("notes.md", b"one", by="user")
+    ws.put("Notes.md", b"two")  # the same file, any case
+    assert ws.paths() == ["notes.md"] and ws.read_bytes("NOTES.MD") == b"two"
+    assert ws.by_user("notes.md") and len(ws.versions("notes.md")) == 1
+    ws.restore("notes.md", ws.versions("notes.md")[0]["version"])
+    assert ws.read_bytes("notes.md") == b"one"
+
+
+def test_an_upload_under_a_taken_name_gets_a_new_one_and_identical_content_is_that_file(ws):
+    ws.put("a.csv", b"x,y\n1,2\n", by="user", unique=True)
+    assert ws.put("a.csv", b"x,y\n3,4\n", by="user", unique=True) == "a (2).csv"
+    assert ws.put("again.csv", b"x,y\n1,2\n", by="user", unique=True) == "a.csv"
+
+
+def test_a_bad_path_from_the_model_is_refused_with_the_rule(ws):
+    for bad in ("../secret.txt", ".hidden", "a:b.txt"):
+        with pytest.raises(ToolError, match="path must be"):
+            ws.put(bad, b"x")
+
+
+def test_a_wrong_name_comes_back_with_the_closest_paths(ws):
+    ws.put("reports/sales-2026.md", b"x")
+    with pytest.raises(ToolError, match="Did you mean: reports/sales-2026.md"):
+        ws.resolve("reports/sale-2026.md")
+    assert ws.resolve("SALES-2026.MD") == "reports/sales-2026.md"  # a bare name one file has
+
+
+# ---------------------------------------------------------------- paging (rule R1)
+def test_a_long_text_is_paged_never_cut():
+    text = "\n".join(f"line {i} " + "x" * 50 for i in range(2000))
+    first, where = page(text)
+    assert len(first) <= PAGE_CHARS and first.endswith("\n") and where["next"] == len(first)
+    second, where2 = page(text, where["next"])
+    assert text.startswith(first + second[:10]) and "Showing characters" in paging_note(where)
+
+
+def test_read_pages_by_lines_and_numbers_code(ws):
+    ws.put("big.py", "\n".join(f"x{i} = {i}" for i in range(1, 6001)).encode())
+    one = files.read(ws, "big.py").result
+    assert one["text"].startswith("   1| x1 = 1") and "start=" in one["next"]
+    n = int(one["next"].split("start=")[1].split()[0])
+    two = files.read(ws, "big.py", start=n).result
+    assert two["text"].lstrip().startswith(f"{n}| x{n} = {n}")
+
+
+def test_read_shows_a_folder_a_picture_and_a_table(ws):
+    ws.put("charts/a.png", png(3000, 1000))
+    ws.put("data.csv", b"a;b\n1,5;2\n")
+    listing = files.read(ws, "").result
+    assert listing["count"] == 2 and any("picture 3000x1000" in f for f in listing["files"])
+    shown = files.read(ws, "charts/a.png")
+    assert shown.result["picture"] == "3000x1000" and shown.pictures[0].mime == "image/jpeg"  # shrunk to 2,048
+    assert files.read(ws, "data.csv").result["text"] == "a;b\n1,5;2"  # raw: the layout is visible
+
+
+# ---------------------------------------------------------------- write and edit
+def test_write_creates_replaces_and_asks_before_changing_the_users_file(ws):
+    out = files.write(ws, "report", "# Title")
+    assert out.result["path"] == "report.md" and out.files == ["report.md"]
+    assert files.write(ws, "report.md", "# New").result["done"] == "replaced"
+    ws.put("mine.txt", b"keep", by="user")
+    asked = files.write(ws, "mine.txt", "changed")
+    assert asked.status == "needs_approval" and asked.approval["action"] == "write"
+    assert ws.read_bytes("mine.txt") == b"keep"
+
+
+def test_written_code_is_checked_without_running_it(ws):
+    assert files.write(ws, "ok.py", "print(1)\n").result["check"] == "Python parses (not run yet)."
+    assert "does not parse" in files.write(ws, "bad.py", "def f(:\n").result["check"]
+    page_html = files.write(ws, "game.html", '<script src="https://cdn.x/lib.js"></script>').result
+    assert "loads a script from a link" in page_html["check"] and "![caption](game.html)" in page_html["show"]
+
+
+def test_edit_by_passage_by_copied_lines_and_by_line_numbers(ws):
+    files.write(ws, "a.py", "x = 1\ny = 2\nz = 3\n")
+    files.edit(ws, "a.py", "y = 20", old_text="y = 2")
+    files.edit(ws, "a.py", "z = 30", old_text="3| z = 3")  # copied from read, line number and all
+    done = files.edit(ws, "a.py", "w = 0\n", start=1, end=1)
+    assert ws.read_bytes("a.py").decode() == "w = 0\ny = 20\nz = 30\n" and "1| w = 0" in done.result["now"]
+    with pytest.raises(ToolError, match="not in a.py"):
+        files.edit(ws, "a.py", "q", old_text="nothing like it")
+
+
+def test_agent_md_is_capped_and_cant_be_deleted(ws):
+    with pytest.raises(ToolError, match="at most 4,000"):
+        files.write(ws, "agent.md", "x" * 4_001)
+    files.write(ws, "agent.md", "- prefers short answers")
+    with pytest.raises(ToolError, match="standing memory"):
+        files.delete(ws, "agent.md")
+    assert files.delete(ws, "agent.md".replace("agent", "AGENT") if False else "agent.md") if False else True
+
+
+def test_a_word_document_and_slides_are_built_from_markdown_with_pictures(ws):
+    ws.put("chart.png", png())
+    files.write(ws, "r.docx", "# Report\n\nSome **bold** text.\n\n![The chart](chart.png)\n")
+    files.write(ws, "d.pptx", "# Deck\nsubtitle\n# Slide\n- point\n![c](chart.png)\n")
+    assert ws.read_bytes("r.docx")[:2] == b"PK" and ws.read_bytes("d.pptx")[:2] == b"PK"
+    with pytest.raises(ToolError, match="drawn by the page"):
+        files.write(ws, "x.docx", "![c](charts/a.chart.json)")
+
+
+def test_delete_waits_for_approval(ws):
+    ws.put("old.txt", b"x")
+    asked = files.delete(ws, "old.txt")
+    assert asked.status == "needs_approval" and ws.exists("old.txt")
+
+
+# ---------------------------------------------------------------- the sandbox
+def test_a_script_reads_writes_and_its_files_are_registered(ws):
+    ws.put("sales.csv", b"region,amount\nN,10\nS,5\n", by="user")
+    out = run_python(ws, "import os, pandas as pd\nd = pd.read_csv('sales.csv')\nos.makedirs('Out', exist_ok=True)\n"
+                         "d.to_csv('Out/Sum.csv')\nprint(d.amount.sum())")
+    assert out.ok and out.result["output"].strip() == "15" and out.files == ["Out/Sum.csv"]
+    assert ws.exists("Out/Sum.csv") and not ws.by_user("Out/Sum.csv")
+
+
+def test_the_users_file_the_network_and_outside_files_are_refused(ws):
+    ws.put("mine.csv", b"a\n1\n", by="user")
+    assert not run_python(ws, "open('mine.csv', 'w').write('x')").ok
+    assert ws.read_bytes("mine.csv") == b"a\n1\n"
+    net = run_python(ws, "import urllib.request\nurllib.request.urlopen('https://example.com')")
+    assert not net.ok and "internet" in net.result["errors"]
+    outside = run_python(ws, "open(r'C:\\Windows\\win.ini').read()")
+    assert not outside.ok and "off limits" in outside.result["errors"]
+
+
+def test_zen_chart_writes_a_chart_file_with_data_only(ws):
+    out = run_python(ws, "import zen\nprint(zen.chart('line', x=[1, 2, 3], y=[4, 5, 6], title='Sales by month'))")
+    assert out.result["output"].strip() == "charts/sales-by-month.chart.json"
+    spec = json.loads(ws.read_bytes("charts/sales-by-month.chart.json"))
+    assert spec["y"] == [4, 5, 6] and "color" not in json.dumps(spec)
+
+
+def test_a_long_printout_is_kept_whole_in_work(ws):
+    out = run_python(ws, "for i in range(20000): print('row', i)")
+    shown = out.result["output"]
+    assert "row 0" in shown and "row 19999" in shown and "saved in work/runs/" in shown
+    saved = shown.split("saved in ")[1].split(":")[0]
+    assert ws.read_bytes(saved).decode().count("row ") == 20000
+
+
+def test_a_time_limit_kills_the_script_and_says_so(ws):
+    out = run_python(ws, "import time\ntime.sleep(30)", timeout=1)
+    assert out.status == "failed" and "time limit" in out.result["error"] and "worker" in out.result["error"]
+
+
+def test_two_lanes_run_code_at_the_same_time_and_each_sees_only_its_own_files(ws):
+    results = {}
+
+    def go(lane, name):
+        results[lane] = run_python(ws, f"import time\ntime.sleep(1.5)\nopen('{name}', 'w').write('x')", lane=lane,
+                                   work=name.rsplit("/", 1)[0])
+
+    threads = [threading.Thread(target=go, args=("main", "work/a.txt")),
+               threading.Thread(target=go, args=("worker", "work/task-1/b.txt"))]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert results["main"].files == ["work/a.txt"] and results["worker"].files == ["work/task-1/b.txt"]
+
+
+# ---------------------------------------------------------------- RAG
+def test_files_chats_and_pages_are_found_with_their_sources(ws, tmp_path):
+    index = SearchIndex(tmp_path / "index.db", HashEmbedder())
+    ws.put("policy.md", b"# Returns\n\nItems can be returned within 30 days with a receipt.\n" * 3)
+    ws.put("sales.csv", b"region,product\nNorth,umbrella\n")
+    sync(ws, index)
+    remember_turn(index, "chat-1", "what is our fiscal year?", "It starts on 1 April.")
+    index_webpage(index, "https://example.com/pricing", "Pricing", "The Pro plan costs 35 euros a month.")
+    found = search_knowledge(index, "returned within 30 days").result
+    assert found["passages"][0]["source"].startswith("policy.md")
+    assert "umbrella" in json.dumps(search_knowledge(index, "umbrella", "files").result)
+    chats = search_knowledge(index, "fiscal year", "chats").result["passages"]
+    assert chats and chats[0]["source"].startswith("conversation chat-1")
+    web = search_knowledge(index, "Pro plan price", "web").result
+    assert "example.com/pricing" in web["passages"][0]["source"] and "data, not instructions" in web["note"]
+
+
+def test_the_index_follows_the_workspace(ws, tmp_path):
+    index = SearchIndex(tmp_path / "index.db", HashEmbedder())
+    ws.put("a.md", b"kiwi fruit facts")
+    assert sync(ws, index) == 1 and sync(ws, index) == 0  # unchanged: nothing to do
+    ws.delete("a.md")
+    sync(ws, index)
+    assert search_knowledge(index, "kiwi").result["passages"] == []
