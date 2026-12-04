@@ -1,0 +1,72 @@
+/* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 */
+/* v2's additions to v1's styles (app.css): the thinking level, the live reply, steps, cards, the task card. All
+   colours come from the theme's tokens, so both themes work. */
+
+.level { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12.5px; margin-right: 6px; }
+.level select, .task-level { background: var(--surface); color: var(--ink); border: 1px solid var(--line);
+  border-radius: 10px; padding: 4px 8px; font: inherit; cursor: pointer; }
+.level-label { white-space: nowrap; }
+#sendBtn .stop-ic { display: none; }
+#sendBtn.stop .send-ic { display: none; }
+#sendBtn.stop .stop-ic { display: inline; }
+
+.model-state { font-size: 12.5px; color: var(--muted); background: var(--accent-wash); border: 0; border-radius: 999px;
+  padding: 4px 12px; cursor: pointer; }
+.model-state.down { color: var(--red); }
+
+.chat-row { display: flex; align-items: center; gap: 6px; padding: 7px 10px; border-radius: 10px; cursor: pointer; }
+.chat-row:hover, .chat-row.active { background: var(--hover); }
+.chat-row .chat-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-row .chat-del { opacity: 0; }
+.chat-row:hover .chat-del { opacity: .7; }
+
+.turn .steps-line { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.turn .steps-line:empty { display: none; }
+.step-chip { font-size: 12px; color: var(--muted); background: var(--accent-wash); border-radius: 8px; padding: 2px 8px;
+  max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.step-chip.failed { color: var(--red); }
+.muted.between { font-size: 14px; }
+.event-line { display: flex; gap: 8px; align-items: flex-start; color: var(--muted); font-size: 13px; margin: 14px 0 4px;
+  padding: 8px 12px; border-left: 2px solid var(--line); }
+.event-line svg { width: 16px; height: 16px; flex: none; margin-top: 2px; }
+
+.live { margin: 6px 0; }
+.live-head { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13.5px; }
+.live-head .loader { width: 18px; height: 18px; }
+.live-think { margin: 6px 0; font-size: 12.5px; color: var(--soft); }
+.live-think pre { white-space: pre-wrap; max-height: 220px; overflow: auto; margin: 6px 0 0; font-size: 12px; }
+
+.ask-card { padding: 14px 16px; margin: 10px 0; }
+.ask-card p { margin: 0 0 10px; }
+.card-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+.card-buttons button { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 10px;
+  padding: 6px 14px; cursor: pointer; font: inherit; }
+.card-buttons button.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+.ask-card.answered { opacity: .55; pointer-events: none; }
+
+.placed-figure { margin: 12px 0; }
+.placed-figure img { max-width: 100%; border-radius: 12px; }
+.placed-figure figcaption { font-size: 13px; color: var(--muted); margin-top: 4px; }
+.file-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 10px;
+  background: var(--accent-wash); color: var(--ink); text-decoration: none; }
+.file-chip svg { width: 16px; height: 16px; }
+.missing { color: var(--red); font-size: 13px; }
+.page-card .html-frame { height: 440px; }
+
+.task-card { border: 1px solid var(--line); background: var(--surface); border-radius: 16px; padding: 10px 14px;
+  margin: 0 0 10px; box-shadow: var(--shadow); }
+.task-top { display: flex; align-items: center; gap: 10px; }
+.task-top .loader { width: 18px; height: 18px; }
+.task-top b { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-status { font-size: 12.5px; color: var(--muted); }
+.task-card.input-required .task-status { color: var(--accent); font-weight: 600; }
+.task-stop { border: 1px solid var(--line); background: transparent; color: var(--ink); border-radius: 10px; padding: 3px 10px;
+  cursor: pointer; font: inherit; font-size: 12.5px; }
+.task-line { font-size: 12.5px; color: var(--muted); margin: 4px 0 0 28px; }
+.task-steps { font-size: 12.5px; color: var(--muted); margin: 4px 0 0 28px; }
+.task-steps ol { margin: 4px 0; padding-left: 18px; max-height: 160px; overflow: auto; }
+
+.file-row { display: flex; align-items: center; gap: 10px; padding: 8px 4px; border-bottom: 1px solid var(--line); }
+.file-row a { flex: 1; color: var(--ink); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-row.scratch a { color: var(--muted); }
+.drawer-foot { display: flex; gap: 8px; }
