@@ -262,10 +262,11 @@ else:
 
 
 def run_python(ws: Workspace, code: str | None = None, *, file: str | None = None, input: str | None = None,
-               timeout: int | None = None, lane: str = "main", work: str = "work"):
+               timeout: int | None = None, lane: str = "main", work: str = "work", protected=()):
     """Run Python - ``code``, or a workspace .py ``file`` - and report what it printed, its errors and the files it
     wrote. ``input``: what a person would type, one line per input() call. ``work``: the lane's scratch folder
-    (work/ for main, work/task-<id>/ for the worker), where a long printout is saved whole."""
+    (work/ for main, work/task-<id>/ for the worker), where a long printout is saved whole. ``protected``: more
+    paths the script may read but not change (the files the running task holds, for main)."""
     name = None
     if file:
         name = ws.resolve(file)
@@ -280,7 +281,7 @@ def run_python(ws: Workspace, code: str | None = None, *, file: str | None = Non
     timeout = max(1, min(int(timeout or default), most))
     (ws.files / work).mkdir(parents=True, exist_ok=True)  # the lane's scratch folder is always there
     run_dir = ws.zen / "runs" / uuid.uuid4().hex[:12]
-    argv = _prepare(ws, code, name, run_dir, work)
+    argv = _prepare(ws, code, name, run_dir, work, protected)
     before = _snapshot(ws.files)
     run = _Run(ws.root, work)
     started_wall = time.time()
@@ -325,11 +326,11 @@ def _error_result(result: dict):
     return ToolResult("failed", result, list(result.get("files") or []))
 
 
-def _prepare(ws: Workspace, code: str, name: str | None, run_dir: Path, work: str) -> list[str]:
+def _prepare(ws: Workspace, code: str, name: str | None, run_dir: Path, work: str, extra=()) -> list[str]:
     (run_dir / "tmp").mkdir(parents=True, exist_ok=True)
     MPL_CACHE.mkdir(parents=True, exist_ok=True)
     tracked = {p: re.sub(r"[^\w.-]+", "_", p) for p in ws.paths()}  # the workspace's own version-folder names
-    protected = [str(p.relative_to(ws.files)).replace("\\", "/") for p in ws.protected()]
+    protected = [str(p.relative_to(ws.files)).replace("\\", "/") for p in ws.protected()] + list(extra)
     script = str((run_dir / "script.py").resolve())
     (run_dir / "_cell.py").write_text(PRELUDE.format(
         ws=str(ws.root.resolve()), script=script, name=name or "script.py", tracked=tracked, protected=protected,
