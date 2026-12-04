@@ -1,0 +1,418 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+"""The app: FastAPI routes, the event stream the page reads, and the wiring of the parts.
+
+    uvicorn harness.api.app:app          then open http://127.0.0.1:8000
+
+The page sends and the server answers at once: replies, the worker's steps, task changes and cards reach the page
+through one server-sent event stream per chat (the event bus), whichever lane they come from.
+
+Safety (kept from v1): requests only at this computer's own names (DNS rebinding), changes only from this app's own
+page (another site can't upload or delete here), files served with a sandboxing Content-Security-Policy.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import mimetypes
+import shutil
+import threading
+from contextlib import asynccontextmanager
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from fastapi import FastAPI, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from harness.agents.events import EventBus
+from harness.agents.main import Main
+from harness.agents.tasks import TaskManager
+from harness.config import settings
+from harness.model import (ContextTooLong, Endpoint, Level, ModelClient, ModelUnavailable, check, estimate_tokens, load,
+                           parse_code, save)
+from harness.rag.embed import kaggle_embedder
+from harness.rag.index import SearchIndex
+from harness.rag.ingest import remove as unindex
+from harness.rag.ingest import sync
+from harness.store import Store
+from harness.tools.core import ToolError
+from harness.tools.workspace import WORK, Workspace
+
+WEB = Path(__file__).resolve().parent.parent.parent / "web"
+PAGE = WEB / "v2" / "index.html"
+SAFE = {"Content-Security-Policy": "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'",
+        "X-Content-Type-Options": "nosniff"}
+HEARTBEAT = 15  # seconds: a quiet stream says it is alive
+
+
+# ---------------------------------------------------------------- the model: one endpoint, one client per lane's stop
+class NoModel:
+    """Before a Zen code is pasted: every call says how to connect."""
+    slot_tokens = 84_224
+    cancel = None
+
+    def complete(self, *a, **k):
+        raise ModelUnavailable("Zen isn't connected to its model: paste the Kaggle notebook's Zen code (Settings).")
+
+    def count_tokens(self, messages, tools=None, level=None):
+        return estimate_tokens(messages, tools)
+
+
+class ModelHub:
+    def __init__(self, settings_file: str):
+        self.settings_file = settings_file
+        self.endpoint: Endpoint | None = load(settings_file)
+        self._clients: dict = {}
+        self._lock = threading.Lock()
+        self.indexes: list[SearchIndex] = []
+
+    def model_for(self, lane: str, cancel):
+        if self.endpoint is None:
+            return NoModel()
+        key = (lane, id(cancel))
+        with self._lock:
+            if key not in self._clients:
+                self._clients[key] = ModelClient(self.endpoint, slot=0 if lane == "main" else 1, cancel=cancel)
+            return self._clients[key]
+
+    def embedder(self):
+        return kaggle_embedder(self.endpoint) if self.endpoint else None
+
+    def connect(self, endpoint: Endpoint) -> None:
+        save(self.settings_file, endpoint)
+        with self._lock:
+            self.endpoint, self._clients = endpoint, {}
+        for index in self.indexes:
+            index.embedder = self.embedder()
+
+
+# ---------------------------------------------------------------- the parts, wired
+class Parts:
+    def __init__(self, store: Store, model_for, embedder_for=None, checkpoints: str | Path | None = None):
+        self.store, self.bus = store, EventBus()
+        self._workspaces: dict[str, tuple[Workspace, SearchIndex]] = {}
+        self._embedder_for = embedder_for or (lambda: None)
+        self.main = Main(store, self.open_workspace, model_for, self.bus, checkpoints=checkpoints)
+        self.tasks = TaskManager(store, self.open_workspace, model_for, self.bus, self.main.saver)
+        self.main.tasks, self.tasks.main = self.tasks, self.main
+        self.indexes: list[SearchIndex] = []
+
+    def open_workspace(self, chat: dict) -> tuple[Workspace, SearchIndex]:
+        return self.workspace(chat["workspace"])
+
+    def workspace(self, ws_id: str) -> tuple[Workspace, SearchIndex]:
+        if ws_id not in self._workspaces:
+            folder = self.store.folder(ws_id)
+            ws = Workspace(folder)
+            index = SearchIndex(folder / "index.db", self._embedder_for())
+            self.indexes.append(index)
+            sync(ws, index)
+            self._workspaces[ws_id] = (ws, index)
+        return self._workspaces[ws_id]
+
+
+# ---------------------------------------------------------------- safety middleware (v1's)
+class OwnAddressOnly:
+    def __init__(self, app, testing: bool = False):
+        self.app, self.names = app, {"127.0.0.1", "localhost"} | ({"testserver"} if testing else set())
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] in ("http", "websocket"):
+            host = dict(scope["headers"]).get(b"host", b"").decode("latin-1")
+            if urlsplit(f"//{host}").hostname not in self.names:
+                await JSONResponse({"detail": "Zen answers only at its own address (127.0.0.1 or localhost)."},
+                                   status_code=400)(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
+class SameSiteOnly:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["method"] not in ("GET", "HEAD"):
+            headers = dict(scope["headers"])
+            origin = headers.get(b"origin", b"").decode("latin-1")
+            if origin and urlsplit(origin).netloc != headers.get(b"host", b"").decode("latin-1"):
+                await JSONResponse({"detail": "Requests from another site are refused."}, status_code=403)(
+                    scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
+class PageFiles(StaticFiles):
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+# ---------------------------------------------------------------- bodies
+class Named(BaseModel):
+    name: str
+
+
+class Message(BaseModel):
+    text: str
+    level: str = "low"
+    attached: list[str] = []
+
+
+class Answer(BaseModel):
+    approved: bool | None = None
+    choice: str | None = None
+    text: str | None = None
+    skipped: bool = False
+
+
+class Code(BaseModel):
+    code: str
+
+
+class LevelBody(BaseModel):
+    level: str
+
+
+def create_app(parts: Parts | None = None, hub: ModelHub | None = None) -> FastAPI:
+    """The app. Tests pass their own parts (a store in a temporary folder, scripted models)."""
+    testing = parts is not None
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        if parts is None:
+            the_hub = hub or ModelHub(settings.model_settings)
+            app.state.hub = the_hub
+            app.state.parts = Parts(Store(settings.data_dir), the_hub.model_for, the_hub.embedder)
+            the_hub.indexes = app.state.parts.indexes
+            app.state.parts.main.restore()
+            app.state.parts.tasks.restore()
+        else:
+            app.state.parts, app.state.hub = parts, hub
+        yield
+
+    app = FastAPI(title=f"{settings.assistant_name} v2", version="2.0.0", lifespan=lifespan,
+                  description="Two agents on one self-hosted model, joined by a task protocol.")
+    app.add_middleware(SameSiteOnly)
+    app.add_middleware(OwnAddressOnly, testing=testing)
+    if (WEB / "v2").exists():
+        app.mount("/static", PageFiles(directory=WEB), name="static")
+
+    P = lambda request: request.app.state.parts  # noqa: E731
+
+    def chat_or_404(request: Request, chat_id: str) -> dict:
+        chat = P(request).store.chat(chat_id)
+        if chat is None:
+            raise HTTPException(404, "No such chat.")
+        return chat
+
+    def ws_or_404(request: Request, ws_id: str) -> Workspace:
+        if P(request).store.workspace(ws_id) is None:
+            raise HTTPException(404, "No such workspace.")
+        return P(request).workspace(ws_id)[0]
+
+    @app.get("/", include_in_schema=False)
+    def page() -> Response:
+        if not PAGE.exists():
+            return JSONResponse({"detail": "The page isn't built yet."}, status_code=404)
+        return FileResponse(PAGE, media_type="text/html", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/health", tags=["system"])
+    def health() -> dict:
+        return {"status": "ok"}
+
+    # ------------------------------------------------------------------ the model
+    @app.get("/api/status", tags=["model"])
+    def status(request: Request) -> dict:
+        hub_ = request.app.state.hub
+        if hub_ is None or hub_.endpoint is None:
+            return {"model": "not connected", "message": "Paste the Kaggle notebook's Zen code.", "levels": LEVELS}
+        model = hub_.model_for("main", None)
+        state, message = model.health()
+        return {"model": state, "message": message, "slot_tokens": model.slot_tokens, "levels": LEVELS}
+
+    @app.post("/api/zen-code", tags=["model"])
+    def zen_code(body: Code, request: Request) -> dict:
+        endpoint = parse_code(body.code)
+        if endpoint is None:
+            raise HTTPException(400, "That isn't a Zen code: copy the whole line from the notebook's last cell.")
+        good, said = check(endpoint)
+        if not good:
+            raise HTTPException(400, said)
+        request.app.state.hub.connect(endpoint)
+        return {"model": said}
+
+    # ------------------------------------------------------------------ workspaces and chats
+    @app.get("/api/workspaces", tags=["chats"])
+    def workspaces(request: Request) -> list[dict]:
+        return P(request).store.workspaces()
+
+    @app.post("/api/workspaces", status_code=201, tags=["chats"])
+    def new_workspace(body: Named, request: Request) -> dict:
+        return P(request).store.create_workspace(body.name.strip()[:80] or "Project")
+
+    @app.delete("/api/workspaces/{ws_id}", status_code=204, tags=["chats"])
+    def delete_workspace(ws_id: str, request: Request) -> Response:
+        P(request)._workspaces.pop(ws_id, None)
+        if not P(request).store.delete_workspace(ws_id):
+            raise HTTPException(404, "No such workspace.")
+        return Response(status_code=204)
+
+    @app.get("/api/workspaces/{ws_id}/chats", tags=["chats"])
+    def chats(ws_id: str, request: Request) -> list[dict]:
+        ws_or_404(request, ws_id)
+        return P(request).store.chats(ws_id)
+
+    @app.post("/api/workspaces/{ws_id}/chats", status_code=201, tags=["chats"])
+    def new_chat(ws_id: str, request: Request) -> dict:
+        ws_or_404(request, ws_id)
+        return P(request).store.create_chat(ws_id)
+
+    @app.delete("/api/chats/{chat_id}", status_code=204, tags=["chats"])
+    def delete_chat(chat_id: str, request: Request) -> Response:
+        chat = chat_or_404(request, chat_id)
+        _, index = P(request).workspace(chat["workspace"])
+        index.remove("chat", chat_id)
+        P(request).store.delete_chat(chat_id)
+        return Response(status_code=204)
+
+    @app.get("/api/chats/{chat_id}/messages", tags=["chats"])
+    def messages(chat_id: str, request: Request) -> dict:
+        chat = chat_or_404(request, chat_id)
+        store = P(request).store
+        shown = [m for m in store.messages(chat_id) if not m["kind"].startswith("w-")]
+        return {"chat": chat, "messages": shown, "tasks": store.tasks(chat_id)}
+
+    @app.post("/api/chats/{chat_id}/messages", status_code=202, tags=["chats"])
+    def send(chat_id: str, body: Message, request: Request) -> dict:
+        chat_or_404(request, chat_id)
+        if not body.text.strip():
+            raise HTTPException(400, "The message is empty.")
+        P(request).main.send(chat_id, body.text, Level.parse(body.level).value, body.attached)
+        return {"queued": True}
+
+    @app.post("/api/chats/{chat_id}/answer", status_code=202, tags=["chats"])
+    def answer(chat_id: str, body: Answer, request: Request) -> dict:
+        chat_or_404(request, chat_id)
+        P(request).main.answer(chat_id, body.model_dump(exclude_none=True))
+        return {"queued": True}
+
+    @app.post("/api/chats/{chat_id}/stop", status_code=202, tags=["chats"])
+    def stop(chat_id: str, request: Request) -> dict:
+        chat_or_404(request, chat_id)
+        P(request).main.stop(chat_id)
+        return {"stopping": True}
+
+    @app.get("/api/chats/{chat_id}/stream", tags=["chats"])
+    async def stream(chat_id: str, request: Request) -> StreamingResponse:
+        chat_or_404(request, chat_id)
+        bus = P(request).bus
+        q = bus.subscribe(chat_id)
+
+        async def events():
+            try:
+                yield "retry: 2000\n\n"
+                while not await request.is_disconnected():
+                    try:
+                        event = await asyncio.to_thread(q.get, True, HEARTBEAT)
+                        yield f"data: {json.dumps(event, ensure_ascii=False, default=str)}\n\n"
+                    except Exception:  # noqa: BLE001 - the queue's Empty: a heartbeat
+                        yield ": alive\n\n"
+            finally:
+                bus.unsubscribe(chat_id, q)
+        return StreamingResponse(events(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    # ------------------------------------------------------------------ tasks
+    @app.get("/api/chats/{chat_id}/tasks", tags=["tasks"])
+    def tasks(chat_id: str, request: Request) -> list[dict]:
+        chat_or_404(request, chat_id)
+        store = P(request).store
+        return [{**t, "steps": store.task_messages(t["id"])} for t in store.tasks(chat_id)]
+
+    @app.post("/api/tasks/{task_id}/cancel", status_code=202, tags=["tasks"])
+    def cancel(task_id: int, request: Request) -> dict:
+        task = P(request).store.task(task_id)
+        if task is None:
+            raise HTTPException(404, "No such task.")
+        out = P(request).tasks.cancel(task["chat"], task_id)
+        return {"ok": out.ok, **out.result}
+
+    @app.post("/api/tasks/{task_id}/level", tags=["tasks"])
+    def task_level(task_id: int, body: LevelBody, request: Request) -> dict:
+        if P(request).store.task(task_id) is None:
+            raise HTTPException(404, "No such task.")
+        return P(request).tasks.set_level(task_id, body.level)
+
+    # ------------------------------------------------------------------ files
+    @app.get("/api/workspaces/{ws_id}/files", tags=["files"])
+    def files(ws_id: str, request: Request) -> list[dict]:
+        ws = ws_or_404(request, ws_id)
+        return [{"path": p, **{k: ws.entry(p).get(k) for k in ("by", "bytes", "updated", "created")},
+                 **ws.entry(p).get("meta", {})} for p in ws.paths()]
+
+    @app.post("/api/workspaces/{ws_id}/files", status_code=201, tags=["files"])
+    async def upload(ws_id: str, file: UploadFile, request: Request) -> dict:
+        ws = ws_or_404(request, ws_id)
+        data = await file.read(settings.max_upload_mb * 1024 * 1024 + 1)
+        if len(data) > settings.max_upload_mb * 1024 * 1024:
+            raise HTTPException(413, f"Files up to {settings.max_upload_mb} MB.")
+        try:
+            path = ws.put(file.filename or "upload", data, by="user", strict=False, unique=True)
+        except ToolError as exc:
+            raise HTTPException(400, exc.message) from exc
+        sync(ws, P(request).workspace(ws_id)[1])
+        return {"path": path, "bytes": len(data)}
+
+    @app.get("/api/workspaces/{ws_id}/files/{path:path}", tags=["files"])
+    def file(ws_id: str, path: str, request: Request) -> Response:
+        ws = ws_or_404(request, ws_id)
+        try:
+            disk = ws.disk_path(path)
+        except ToolError as exc:
+            raise HTTPException(404, exc.message) from exc
+        mime = mimetypes.guess_type(disk.name)[0] or "application/octet-stream"
+        headers = {"Cache-Control": "no-cache", **({} if mime.startswith("image/") else SAFE)}
+        if path.lower().endswith(".chart.json"):
+            mime = "application/json"
+        return FileResponse(disk, media_type=mime, headers=headers)
+
+    @app.delete("/api/workspaces/{ws_id}/files/{path:path}", status_code=204, tags=["files"])
+    def delete_file(ws_id: str, path: str, request: Request) -> Response:
+        """The user deletes a file from the file panel (their own action: no approval)."""
+        ws = ws_or_404(request, ws_id)
+        try:
+            real = ws.resolve(path)
+            ws.delete(real)
+        except ToolError as exc:
+            raise HTTPException(404, exc.message) from exc
+        unindex(P(request).workspace(ws_id)[1], real)
+        return Response(status_code=204)
+
+    @app.delete("/api/workspaces/{ws_id}/working", tags=["files"])
+    def clear_working(ws_id: str, request: Request) -> dict:
+        """Zen's scratch files (work/) - deleted at once; the page asks first."""
+        ws = ws_or_404(request, ws_id)
+        gone = [p for p in ws.paths(WORK)]
+        for p in gone:
+            ws.delete(p)
+        shutil.rmtree(ws.files / WORK, ignore_errors=True)
+        sync(ws, P(request).workspace(ws_id)[1])
+        return {"deleted": len(gone)}
+
+    # ------------------------------------------------------------------ traces (evals, a developer's view)
+    @app.get("/api/chats/{chat_id}/traces", tags=["evals"])
+    def traces(chat_id: str, request: Request) -> list[dict]:
+        chat_or_404(request, chat_id)
+        return P(request).store.traces(chat_id)
+
+    return app
+
+
+LEVELS = [{"value": "low", "label": "Low", "hint": "quick replies; main delegates long work (measured 4 of 4)"},
+          {"value": "high", "label": "High", "hint": "deeper thinking; the worker's analyses measured 12 of 12"},
+          {"value": "max", "label": "Max", "hint": "the hardest problems; slowest"}]
+
+app = create_app()
