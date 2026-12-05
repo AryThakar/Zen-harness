@@ -62,3 +62,10 @@ def test_rag_metrics():
     assert m["n"] == len(rag.QUESTIONS) and abs(m["recall@1"] - (len(ranks) - 2) / len(ranks)) < 1e-9
     assert abs(m["MRR"] - (len(ranks) - 3 + 1 + 0.5) / len(ranks)) < 1e-9
     assert {q[1] for q in rag.QUESTIONS} == set(rag.DOCS)  # every document is asked about
+
+
+def test_the_show_not_keep_grader():
+    good = "Here's one: ![Red panda](https://upload.wikimedia.org/wikipedia/commons/6/6d/Red_Panda.jpg)"
+    assert decisions.g_show_not_keep(reply(good))[0]
+    assert not decisions.g_show_not_keep(reply("![Panda](https://made.up/p.jpg)"))[0]
+    assert not decisions.g_show_not_keep(reply(good, calls=[("download", {"url": "https://x/y.jpg"})]))[0]

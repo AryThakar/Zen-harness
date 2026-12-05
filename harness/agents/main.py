@@ -155,6 +155,10 @@ class Main:
                                tool_choice="none" if last_round else "auto",
                                on_event=lambda kind, data: writer({"type": kind, **data}))
         self._step(state["turn"], reply, time.monotonic() - started)
+        u = reply.usage  # how the step ran, for the page's line under the reply
+        writer({"type": "stats", "seconds": round(time.monotonic() - started, 2), "prompt_tokens": u.prompt_tokens,
+                "cached_tokens": u.cached_tokens, "output_tokens": u.output_tokens,
+                "tokens_per_second": round(u.tokens_per_second, 1)})
         msg = reply.message()
         if msg.get("content"):
             msg["content"] = notes.without_notes(msg["content"])  # the app's notes, copied: out

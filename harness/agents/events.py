@@ -6,6 +6,8 @@
     thinking  / text   the model's thinking / reply as it is written {text}
     call      a long tool call being written {name, chars}
     tool      a tool started or ended {name, status}
+    stats     a model step's numbers {seconds, prompt_tokens, cached_tokens, output_tokens, tokens_per_second}
+    pins      the chat's pinned files changed {pins}
     card      a question or an approval waiting for the user {card}
     turn      the turn: started, waiting, done, stopped, failed {turn, state}
 """

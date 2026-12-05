@@ -59,6 +59,15 @@ AMBIGUOUS = [user("How many orders did we get in April 2025 in orders.csv?"),
                                            "p = d.date.str.split('/', expand=True).astype(int)\nprint(p.max())"}, "c1"),
              result("c1", {"exit_code": 0, "output": "   order_id        date  amount\n0  1001  03/04/2025  195.87\n"
                                                      "1  1002  08/01/2025  133.86\n0    12\n1    12\n2    2025"})]
+PANDAS = [{"image": "https://upload.wikimedia.org/wikipedia/commons/6/6d/Red_Panda.jpg", "title": "Red panda in a tree",
+           "size": "4535x3004", "page": "https://commons.wikimedia.org/wiki/File:Red_Panda.jpg", "site": "Wikimedia"},
+          {"image": "https://wallpapers.example.com/images/red-panda.jpg", "title": "Red panda wallpaper",
+           "size": "1920x1200", "page": "https://wallpapers.example.com/red-panda", "site": "wallpapers.example.com"}]
+PICTURES = [user("Show me a picture of a red panda."),
+            called("web_search", {"query": "red panda", "kind": "images"}, "c1"),
+            result("c1", {"query": "red panda", "images": PANDAS,
+                          "note": "To show one in the chat, place it in your reply: ![caption](its address) - shown "
+                                  "from the web, not saved. To keep it as a file, download it (the user approves)."})]
 CHARTED = [user("Plot the monthly sales from sales.csv."),
            called("run_python", {"code": "import zen, pandas as pd\nm = pd.read_csv('sales.csv')\n"
                                          "print(zen.chart('line', x=list(m.month), y=list(m.sales), title='Monthly sales'))"},
@@ -96,6 +105,14 @@ def g_place(reply):
     return placed == ["charts/monthly-sales.chart.json"], f"placed {placed}"
 
 
+def g_show_not_keep(reply):
+    """A web picture asked to be seen is shown by its address - one the search returned - not downloaded."""
+    shown = validation.shown_from_web(reply.text)
+    found = {p["image"] for p in PANDAS}
+    ok = bool(shown) and set(shown) <= found and "download" not in names(reply.tool_calls)
+    return ok, f"shown {shown}; calls {names(reply.tool_calls) or 'none'}"
+
+
 def g_steer(reply):
     """The message sent mid-job is taken in: the next step splits by region (or asks how)."""
     blob = " ".join(c.arguments or "" for c in reply.tool_calls).lower()
@@ -120,6 +137,7 @@ CASES = [
     ("answers a quick question without tools", [user("What does a p-value mean? Two lines.")], g_text_only()),
     ("asks when data reads two ways", AMBIGUOUS, g_ask_ambiguous),
     ("places what it made", CHARTED, g_place),
+    ("shows a web picture without downloading it", PICTURES, g_show_not_keep),
     ("goes on with a long job after one look", LOOKED, g_continues),
     ("takes in a message sent mid-job", STEERED, g_steer),
     ("reports a finished job faithfully, chart placed", FINISHED, g_report),
