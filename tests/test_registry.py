@@ -18,11 +18,10 @@ def ctx(tmp_path):
     return Context(Workspace(tmp_path / "ws"), SearchIndex(tmp_path / "i.db", HashEmbedder()))
 
 
-def test_the_agent_has_12_tools_in_a_fixed_order():
+def test_the_agent_has_14_tools_in_a_fixed_order():
     assert [s["function"]["name"] for s in registry.specs()] == [
         "read", "write", "edit", "move", "delete", "download", "run_python", "search_knowledge", "pin", "web_search",
-        "web_fetch",
-        "ask_user"]
+        "web_fetch", "weather", "generate_image", "ask_user"]
 
 
 def test_every_spec_is_valid_openai_tool_json_with_its_fields_described():

@@ -403,6 +403,28 @@ def create_app(parts: Parts | None = None, hub: ModelHub | None = None) -> FastA
         sources = ("document", "code", "chart", "image", "table", "chat", "web")
         return {**indexer_for(ws, index).state, "passages": {s: index.count((s,)) for s in sources}}
 
+    # ------------------------------------------------------------------ the web, shown (display only, never saved)
+    @app.get("/api/web/image", tags=["web"])
+    def web_image(url: str) -> Response:
+        """A picture from the web that a reply shows by its address: fetched by this server (public addresses only,
+        every redirect checked, at most 10 MB, PNG/JPEG/WebP/GIF), served sealed, never kept in the workspace."""
+        from harness.tools import web, webpage
+        found = webpage._fetch_image(url, web.PICTURE_BYTES, None, None, allow_svg=False)
+        if not found:
+            raise HTTPException(404, "No picture there.")
+        data, mime = found
+        return Response(data, media_type=mime, headers={**SAFE, "Cache-Control": "max-age=86400"})
+
+    @app.get("/api/web/icon", tags=["web"])
+    def web_icon(page: str, favicon: str | None = None) -> Response:
+        """A site's icon, for a source the reply cites."""
+        from harness.tools import webpage
+        found = webpage.fetch_icon(page, favicon)
+        if not found:
+            raise HTTPException(404, "No icon.")
+        data, mime = found
+        return Response(data, media_type=mime, headers={**SAFE, "Cache-Control": "max-age=86400"})
+
     # ------------------------------------------------------------------ traces (evals, a developer's view)
     @app.get("/api/chats/{chat_id}/traces", tags=["evals"])
     def traces(chat_id: str, request: Request) -> list[dict]:

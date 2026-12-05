@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 from harness.rag import search as rag_search
 
-from . import files, sandbox, web
+from . import files, image_gen, sandbox, weather, web
 from .core import ToolError, ToolResult, failed, ok
 
 @dataclass
@@ -177,6 +177,24 @@ _add(Tool("web_fetch", (
     "something, don't."),
     _schema(["url"], url=S, start=_d("where the next page starts, as the last read said", **I)),
     run=lambda ctx, url, start=0: web.web_fetch(url, start, index=ctx.index, chat_id=ctx.chat_id)))
+
+# ---------------------------------------------------------------- the world around: weather and place, pictures made
+_add(Tool("weather", (
+    "The weather, air quality and local time for a place - now, or a daily forecast for up to 7 days (days=1: today "
+    "and tomorrow). Without a place it is the user's own: their home-location setting, else found from this "
+    "computer's internet address (city level - the result says which)."),
+    _schema([], place=_d("a place name, e.g. 'Pune' or 'Paris, France'; leave it out for the user's own", **S),
+            days=_d("0 (now) to 7", **I)),
+    run=lambda ctx, place=None, days=0: weather.get_weather(place, days)))
+
+_add(Tool("generate_image", (
+    "Make a picture from a detailed visual description (subject, style, colours, any words on it). It is saved in "
+    "the workspace and shown to you, so you can check it matches before showing it - an image model often misspells "
+    "words and miscounts things. Show it by placing it in your reply."),
+    _schema(["prompt"], prompt=_d("what the picture shows, in detail", **S),
+            size=_d("square (default), wide or tall", **S, enum=["square", "wide", "tall"])),
+    run=lambda ctx, prompt, size="square": image_gen.generate_image(ctx.ws, prompt, size)))
+
 
 # ---------------------------------------------------------------- the user
 _add(Tool("ask_user", (

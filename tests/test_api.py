@@ -117,3 +117,17 @@ def test_pins_are_set_from_the_page(setup):
     assert client.get(f"/api/chats/{chat['id']}/messages").json()["chat"]["pins"] == ["report.md"]
     assert client.put(f"/api/chats/{chat['id']}/pins", json={"pins": ["missing.md"]}).status_code == 404
     assert client.put(f"/api/chats/{chat['id']}/pins", json={"pins": []}).json()["pins"] == []
+
+
+def test_a_web_picture_is_shown_through_the_server_and_never_kept(setup, monkeypatch):
+    from harness.tools import webpage
+    client, parts, models, ws, chat = setup
+    asked = []
+    monkeypatch.setattr(webpage, "_fetch_image", lambda url, limit, http, resolve, allow_svg: (
+        asked.append((url, allow_svg)), (b"GIF89a-picture", "image/gif"))[1])
+    r = client.get("/api/web/image", params={"url": "https://upload.example.org/panda.gif"})
+    assert r.status_code == 200 and r.content == b"GIF89a-picture" and r.headers["content-type"] == "image/gif"
+    assert "sandbox" in r.headers["content-security-policy"] and asked == [("https://upload.example.org/panda.gif", False)]
+    assert client.get(f"/api/workspaces/{ws['id']}/files").json() == []  # shown, not kept
+    monkeypatch.setattr(webpage, "_fetch_image", lambda *a, **k: None)
+    assert client.get("/api/web/image", params={"url": "http://127.0.0.1/x.png"}).status_code == 404
