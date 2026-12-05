@@ -632,26 +632,37 @@ def item_preview(ws_id: str, path: str, request: Request) -> Response:
     return FileResponse(shot, media_type="image/png", headers={**SAFE, "Cache-Control": "no-cache"})
 
 
+@router.get("/workspaces/{ws_id}/items/{path:path}/png")
+def item_png(ws_id: str, path: str, request: Request) -> Response:
+    """A chart file drawn as a picture, to download (the page draws the chart itself; chart_image.py is v1's)."""
+    from harness.tools import chart_image
+    ws, _ = _ws(request, ws_id)
+    real = _real(ws, path)
+    if not chart_image.is_chart(real):
+        raise HTTPException(404, "Not a chart.")
+    png = chart_image.picture_of(ws, real)
+    if png is None:
+        raise HTTPException(422, "This chart can't be drawn as a picture.")
+    return FileResponse(png, media_type="image/png", filename=Path(real).name.removesuffix(".chart.json") + ".png",
+                        headers=SAFE)
+
+
 @router.get("/workspaces/{ws_id}/items/{path:path}/csv")
 def item_csv(ws_id: str, path: str, request: Request) -> Response:
-    """A chart file's numbers as a table, to download: one row a point (x, then each series)."""
+    """A chart file's numbers as a table, to download: what each kind draws, one row a point (v1's table_of)."""
     import csv
     import io
     from urllib.parse import quote
+
+    from harness.tools import chart_image
     ws, _ = _ws(request, ws_id)
     real = _real(ws, path)
     try:
-        spec = json.loads(ws.read_bytes(real))
-    except ValueError as exc:
+        columns, rows = chart_image.table_of(chart_image.spec_of(ws, real))
+    except (ValueError, KeyError, TypeError) as exc:
         raise HTTPException(422, "Not a chart file.") from exc
-    series = [s for s in spec.get("series") or [] if isinstance(s, dict)] or [{"name": spec.get("y_label") or "y",
-                                                                               "y": spec.get("y") or []}]
-    xs = spec.get("x") or (series[0].get("x") if series else []) or list(range(len(series[0].get("y") or [])))
     out = io.StringIO()
-    writer = csv.writer(out)
-    writer.writerow([spec.get("x_label") or "x", *[s.get("name") or f"series {n + 1}" for n, s in enumerate(series)]])
-    for n, x in enumerate(xs):
-        writer.writerow([x, *[(s.get("y") or [None] * (n + 1))[n] if n < len(s.get("y") or []) else "" for s in series]])
+    csv.writer(out).writerows([columns, *rows])
     name = Path(real).name.removesuffix(".chart.json") + ".csv"
     return Response("﻿" + out.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={**SAFE, "Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})

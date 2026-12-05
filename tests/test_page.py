@@ -136,3 +136,15 @@ def test_items_by_path_and_their_routes(setup):
     assert client.put(f"/assistant/chats/{chat['id']}/pins", json={"pins": ["Sales.csv"]}).json()["pins"] == [
         {"id": "sales.csv", "name": "sales.csv"}]
     assert client.delete(f"{base}/items/sales.csv").status_code == 204 and not w.exists("sales.csv")
+
+
+def test_a_chart_downloads_as_a_picture_and_as_its_numbers(setup):
+    client, parts, model, ws, chat = setup
+    w, _ = parts.workspace(ws["id"])
+    w.put("charts/sales.chart.json", json.dumps({"chart": "bar", "title": "Sales", "x": ["North", "South"],
+                                                 "y": [10, 20], "y_label": "sales"}).encode())
+    base = f"/assistant/workspaces/{ws['id']}/items/charts/sales.chart.json"
+    png = client.get(f"{base}/png")
+    assert png.status_code == 200 and png.content[:4] == b"\x89PNG"
+    rows = client.get(f"{base}/csv").text.lstrip("\ufeff").splitlines()
+    assert rows[1].startswith("North") and rows[2].startswith("South")

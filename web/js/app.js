@@ -443,8 +443,8 @@ function renderHello() {
     s.state === "down" ? h("button", { class: "btn-s link-btn", type: "button", onclick: () => openSettings() }, "Model settings") : "");
   const mine = i => !/^work\//.test(i.name || "");  // not a helper's working file (work/)
   const tables = state.items.filter(i => i.kind === "table" && !i.parent && mine(i));
-  // a chart is no read, and agent.md is Zen's memory, not a document to summarise
-  const files = state.items.filter(i => i.kind === "file" && !i.memory && mine(i) && !/\.chart\.json$/i.test(i.name || ""));
+  // a document to summarise - not a page, a program or a chart (v2: an item's kind "file" covers them all)
+  const files = state.items.filter(i => i.kind === "file" && !i.memory && mine(i) && /\.(pdf|docx|pptx|md|txt)$/i.test(i.name || ""));
   const ideas = [];
   if (tables[0]) ideas.push(["chart", `What stands out in ${tables[0].name}? Show a chart`]);
   if (files[0]) ideas.push(["doc", `Summarise ${files[0].name}`]);
