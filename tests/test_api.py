@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""The API, with scripted models: chats, messages in and out, cards, tasks, files, and the safety checks."""
+"""The API, with a scripted model: chats, messages in and out, cards, files, and the safety checks."""
 
 import time
 
@@ -14,11 +14,11 @@ from harness.store import Store
 
 @pytest.fixture
 def setup(tmp_path):
-    models = {"main": ScriptedModel([]), "worker": ScriptedModel([])}
+    models = {"main": ScriptedModel([])}
 
-    def model_for(lane, cancel):
-        models[lane].cancel = cancel
-        return models[lane]
+    def model_for(cancel):
+        models["main"].cancel = cancel
+        return models["main"]
 
     parts = Parts(Store(tmp_path / "data"), model_for, HashEmbedder, checkpoints=tmp_path / "cp.db")
     client = TestClient(create_app(parts))
@@ -70,39 +70,6 @@ def test_upload_list_serve_and_delete_a_file(setup):
     assert served.content == b"a,b\n1,2\n" and "sandbox" in served.headers["content-security-policy"]
     assert client.delete(f"/api/workspaces/{ws['id']}/files/sales.csv").status_code == 204
     assert client.get(f"/api/workspaces/{ws['id']}/files").json() == []
-
-
-def test_a_task_shows_with_its_steps_and_can_be_canceled(setup):
-    import threading
-    client, parts, models, ws, chat = setup
-    gate = threading.Event()
-    models["main"].steps = [call("start_task", title="Long", brief="Do a long thing."), "Started.", "Stopped it."]
-    models["worker"].steps = [lambda msgs: (gate.wait(10), call("read", path=""))[1], "never"]
-    client.post(f"/api/chats/{chat['id']}/messages", json={"text": "do it"})
-    wait(parts, chat["id"])
-    tasks = client.get(f"/api/chats/{chat['id']}/tasks").json()
-    assert tasks[0]["status"] == "working" and tasks[0]["steps"][0]["kind"] == "w-user"
-    assert client.post(f"/api/tasks/{tasks[0]['id']}/level", json={"level": "max"}).json()["level"] == "max"
-    assert client.post(f"/api/tasks/{tasks[0]['id']}/cancel").status_code == 202
-    gate.set()
-    end = time.time() + 10
-    while client.get(f"/api/chats/{chat['id']}/tasks").json()[0]["status"] != "canceled":
-        assert time.time() < end
-        time.sleep(0.05)
-
-
-def test_the_worker_messages_dont_show_as_main_messages(setup):
-    client, parts, models, ws, chat = setup
-    models["main"].steps = [call("start_task", title="T", brief="b"), "Started.", "Done: 42."]
-    models["worker"].steps = [call("finish", answer="It is 42.", caveats=[])]
-    client.post(f"/api/chats/{chat['id']}/messages", json={"text": "go"})
-    end = time.time() + 10
-    while parts.store.task(1) is None or parts.store.task(1)["status"] != "completed":
-        assert time.time() < end
-        time.sleep(0.05)
-    wait(parts, chat["id"])
-    kinds = [m["kind"] for m in client.get(f"/api/chats/{chat['id']}/messages").json()["messages"]]
-    assert not any(k.startswith("w-") for k in kinds) and "event" in kinds
 
 
 def test_requests_from_other_sites_and_other_hosts_are_refused(setup):

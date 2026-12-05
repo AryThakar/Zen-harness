@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Zen v2's page. One event stream per chat carries everything - main's reply as it is written, its thinking and
-// tools, the questions and approvals it waits on, the background task's progress - whichever lane it comes from.
+// Zen v2's page. One event stream per chat carries everything - the reply as it is written, its thinking and tools,
+// the questions and approvals it waits on, and what the user typed while it worked.
 // The page renders; it never adds content of its own: only what a reply places is shown (render.js).
 
 import { redrawCharts } from "./charts.js";
@@ -9,7 +9,7 @@ import { wireViewer } from "./viewer.js";
 import { fileUrl, redrawDiagrams, renderReply } from "./render.js";
 
 const S = { ws: null, chat: null, source: null, busy: false, attached: [], turns: new Map(), chips: new Map(),
-            live: null, tasks: new Map(), levels: [], cardEls: new Map() };
+            live: null, levels: [], cardEls: new Map() };
 const thread = $("#thread"), scroller = $("#scroller"), input = $("#input");
 
 // ---------------------------------------------------------------- the server
@@ -121,16 +121,13 @@ async function openChat(id) {
   S.source?.close();
   S.turns.clear(); S.chips.clear(); S.cardEls.clear(); S.live = null;
   thread.replaceChildren();
-  const { chat, messages, tasks } = await api(`/api/chats/${id}/messages`);
+  const { chat, messages } = await api(`/api/chats/${id}/messages`);
   S.chat = chat;
   save("zen2.chat", id);
   $("#chatTitle").textContent = chat.title;
   document.body.classList.toggle("empty", messages.length === 0);
   const answered = new Set(messages.filter(m => m.kind === "tool").map(m => m.tool_call_id));
   for (const m of messages) show(m, { replay: true, answered });
-  S.tasks.clear();
-  tasks.forEach(t => S.tasks.set(t.id, t));
-  renderTask();
   setBusy(false);
   follow(id);
   loadChats();
@@ -151,17 +148,15 @@ function onEvent(e) {
       if (e.state === "running") { liveOf(e.turn); setBusy(true); }
       else { endLive(e.turn); setBusy(false); if (e.state === "stopped") note(e.turn, "Stopped."); loadChats(); }
       return;
-    case "progress": return e.lane === "main" && e.total > 2000 && liveSay(`Reading the conversation… ${Math.round(100 * e.done / e.total)}%`);
-    case "thinking": return e.lane === "main" && liveThink(e.text);
-    case "text": return e.lane === "main" && liveText(e.text);
-    case "tool": return e.lane === "main" && e.status === "running" && liveSay(`Using ${e.name}…`);
-    case "call": return e.lane === "main" && liveSay(`Writing ${e.name} (${fileSize(e.chars)})…`);
+    case "progress": return e.total > 2000 && liveSay(`Reading the conversation… ${Math.round(100 * e.done / e.total)}%`);
+    case "thinking": return liveThink(e.text);
+    case "text": return liveText(e.text);
+    case "tool": return e.status === "running" && liveSay(`Using ${e.name}…`);
+    case "call": return liveSay(`Writing ${e.name} (${fileSize(e.chars)})…`);
     case "card":
       if (e.state === "waiting") cardEl(e.card, null, false);
       else S.cardEls.get(e.id)?.classList.add("answered");
       return;
-    case "task": S.tasks.set(e.task.id, e.task); return renderTask();
-    case "worker": return workerStep(e);
     case "error": return toast(e.message, true);
   }
 }
@@ -178,17 +173,17 @@ function turnEl(turn) {
 
 function show(m, { replay = false, answered = new Set() } = {}) {
   document.body.classList.remove("empty");
-  if (m.kind === "user") {
+  if (m.kind === "user" || m.kind === "steer") {
     const text = String(m.content).replace(/^\[[^\]]+\]\s*/, "");
     const [said, attached] = text.split(/\n\[Attached: /);
-    const el = h("div", { class: "user enter" }, h("p", {}, said));
+    const el = h("div", { class: `user enter${m.kind === "steer" ? " steer" : ""}` }, h("p", {}, said));
     if (attached) el.prepend(h("div", { class: "user-files" }, ...attached.replace(/\]$/, "").split(", ").map(p =>
       h("a", { class: "chip", href: fileUrl(S.ws.id, p), target: "_blank" }, p))));
-    thread.append(el);
-    turnEl(m.turn);
-  } else if (m.kind === "event") {
-    thread.append(h("div", { class: "event-line" }, h("span", { html: svg("flow") }), eventText(m.content)));
-    turnEl(m.turn);
+    if (m.kind === "user") { thread.append(el); turnEl(m.turn); }
+    else {  // sent while the turn ran: it joined the turn between two steps, so it shows there
+      const flow = turnEl(m.turn).querySelector(".flow");
+      flow.insertBefore(el, S.live?.turn === m.turn ? S.live.el : null);
+    }
   } else if (m.kind === "assistant") {
     const turn = turnEl(m.turn);
     for (const c of m.tool_calls || []) {
@@ -216,16 +211,6 @@ function show(m, { replay = false, answered = new Set() } = {}) {
     cardEl(m.card, m.turn, answered.has(m.card.call_id));
   }
   if (!replay) stick();
-}
-
-// A task event, as a line for the user (the model reads the whole event; main tells the result in its reply)
-function eventText(content) {
-  const text = String(content).replace(/<\/?task_event>/g, "");
-  let m;
-  if ((m = /^Task (\d+) completed/.exec(text))) return `Task ${m[1]} finished - Zen reports below.`;
-  if ((m = /^Task (\d+) needs an answer: "([^"]*)"/.exec(text))) return `Task ${m[1]} asks: ${m[2]}`;
-  if ((m = /^Task (\d+) failed: (.*)$/s.exec(text))) return `Task ${m[1]} failed: ${m[2].slice(0, 160)}`;
-  return text.slice(0, 160);
 }
 
 const stepName = c => {
@@ -296,46 +281,6 @@ function cardEl(card, turn, answered) {
   (turn ? turnEl(turn).querySelector(".flow") : (S.live?.el.parentElement || thread)).append(el);
   S.cardEls.set(card.id, el);
   stick();
-}
-
-// ---------------------------------------------------------------- the background task's card
-function renderTask() {
-  const dock = $("#taskDock");
-  const tasks = [...S.tasks.values()].sort((a, b) => b.id - a.id);
-  const task = tasks.find(t => ["submitted", "working", "input-required"].includes(t.status)) || null;
-  if (!task) { dock.replaceChildren(); return; }
-  const level = h("select", { class: "task-level", title: "This task's thinking level (from its next step)" },
-    ...S.levels.map(l => h("option", { value: l.value }, l.label)));
-  level.value = task.level;
-  level.onchange = () => post(`/api/tasks/${task.id}/level`, { level: level.value }).catch(e => toast(e.message, true));
-  const stop = h("button", { type: "button", class: "task-stop" }, "Stop");
-  stop.onclick = async () => { if (await confirmDialog("Stop this task?", task.title, "Stop")) post(`/api/tasks/${task.id}/cancel`); };
-  const steps = h("details", { class: "task-steps" }, h("summary", {}, "Steps"), h("ol", { id: `steps-${task.id}` }));
-  steps.ontoggle = () => steps.open && loadSteps(task.id);
-  dock.replaceChildren(h("div", { class: `task-card ${task.status}` },
-    h("div", { class: "task-top" },
-      h("svg", { class: "loader", viewBox: "0 0 24 24", html: '<use href="#phase"/>' }),
-      h("b", {}, `Task ${task.id} · ${task.title}`),
-      h("span", { class: "task-status" }, task.status === "input-required" ? "waiting for your answer" : task.status),
-      level, stop),
-    h("div", { class: "task-line" }, `Step ${task.step}${task.last_step ? " · " + task.last_step : ""}`
-      + (task.files_held?.length ? ` · using ${task.files_held.slice(0, 3).join(", ")}` : "")),
-    steps));
-}
-
-async function loadSteps(id) {
-  const list = $(`#steps-${id}`);
-  if (!list) return;
-  const tasks = await api(`/api/chats/${S.chat.id}/tasks`);
-  const t = tasks.find(x => x.id === id);
-  list.replaceChildren(...(t?.steps || []).filter(s => s.kind === "w-assistant").flatMap(s =>
-    (s.tool_calls || []).map(c => h("li", {}, stepName(c)))));
-}
-
-function workerStep(e) {
-  const list = $(`#steps-${e.task}`);
-  if (list && list.closest("details").open && e.kind === "w-assistant")
-    (e.message.tool_calls || []).forEach(c => list.append(h("li", {}, stepName(c))));
 }
 
 // ---------------------------------------------------------------- the composer

@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Main, end to end with a scripted model: the ReAct loop, the human step (interrupt / resume), output validation,
-restarts, stop, and task events in the inbox."""
+"""The agent, end to end with a scripted model: the ReAct loop, the human step (interrupt / resume), output
+validation, restarts, stop, the step budget, and messages sent while a turn works (steering)."""
 
+import threading
 import time
 
 import pytest
@@ -11,12 +12,11 @@ from harness.model import Reply, ScriptedModel, call
 from harness.rag.embed import HashEmbedder
 from harness.rag.index import SearchIndex
 from harness.store import Store
-from harness.tools.core import ok
 from harness.tools.workspace import Workspace
 
 
 class Setup:
-    def __init__(self, tmp_path, steps, tasks=None):
+    def __init__(self, tmp_path, steps):
         self.tmp = tmp_path
         self.store = Store(tmp_path / "data")
         self.ws_row = self.store.create_workspace("Test")
@@ -24,14 +24,13 @@ class Setup:
         self.ws = Workspace(self.store.folder(self.ws_row["id"]) / "files-root")
         self.index = SearchIndex(self.store.folder(self.ws_row["id"]) / "index.db", HashEmbedder())
         self.model = ScriptedModel(steps)
-        self.main = self.make(tasks)
+        self.main = self.make()
 
-    def make(self, tasks=None):
-        def model_for(lane, cancel):
+    def make(self):
+        def model_for(cancel):
             self.model.cancel = cancel
             return self.model
-        return Main(self.store, lambda chat: (self.ws, self.index), model_for, tasks=tasks,
-                    checkpoints=self.tmp / "checkpoints.db")
+        return Main(self.store, lambda chat: (self.ws, self.index), model_for, checkpoints=self.tmp / "checkpoints.db")
 
     def say(self, text, level="low", wait=True):
         self.main.send(self.chat["id"], text, level)
@@ -63,7 +62,7 @@ def test_a_plain_reply_is_stored_named_and_traced(tmp_path):
     assert trace["how"] == "done" and len(trace["steps"]) == 1
     first = s.model.requests[0]
     assert first["messages"][0]["role"] == "system" and "Zen" in first["messages"][0]["content"]
-    assert len(first["tools"]) == 13
+    assert len(first["tools"]) == 10
 
 
 def test_a_tool_then_an_answer_and_the_turn_is_searchable_later(tmp_path):
@@ -159,50 +158,36 @@ def test_a_stop_ends_the_turn(tmp_path):
     assert states[-1] in ("stopped", "done")
 
 
-class FakeTasks:
-    def __init__(self):
-        self.started = []
+def test_a_message_sent_while_the_turn_works_joins_it_before_the_next_step(tmp_path):
+    entered, gate = threading.Event(), threading.Event()
 
-    def start(self, chat_id, title, brief, level):
-        self.started.append((title, brief, level))
-        return ok({"task": 1, "status": "working", "note": "Task 1 started."})
+    def first(msgs):
+        entered.set()
+        gate.wait(5)
+        return call("read", path="")
 
-    def message(self, chat_id, task_id, text):
-        return ok({"sent": text})
+    def second(msgs):
+        said = [str(m.get("content")) for m in msgs if m["role"] == "user"]
+        return "steered" if any("split by region" in t for t in said) else "not steered"
 
-    def cancel(self, chat_id, task_id):
-        return ok({"status": "canceled"})
-
-    def status_line(self, chat_id):
-        return '<task_status>Task 1 "Forecast": working, step 3 of at most 80.</task_status>' if self.started else ""
-
-    def locked(self, chat_id):
-        return {"sales.csv"} if self.started else set()
-
-
-def test_delegating_steering_and_a_task_event_starting_a_turn(tmp_path):
-    tasks = FakeTasks()
-    s = Setup(tmp_path, [call("start_task", title="Forecast", brief="Forecast sales.csv, 6 months, with a range."),
-                         "Started it in the background.",
-                         lambda msgs: "status seen" if "<task_status>" in msgs[-1]["content"] else "no status",
-                         "Task 1 is done: sales grow 3.8% a month."], tasks=tasks)
-    s.say("forecast my sales", level="high")
-    assert tasks.started == [("Forecast", "Forecast sales.csv, 6 months, with a range.", "high")]
-    s.say("how's it going?")
-    assert s.reply() == "status seen"  # the status line rides on the user's newest message
-    s.main.event(s.chat["id"], "<task_event>Task 1 completed. Result: sales grow 3.8% a month.</task_event>")
+    s = Setup(tmp_path, [first, second])
+    s.say("analyse sales", wait=False)
+    assert entered.wait(5)
+    s.main.send(s.chat["id"], "also split by region")  # while the first step runs
+    gate.set()
     assert s.main.idle(s.chat["id"], 10)
-    assert s.kinds()[-2:] == ["event", "assistant"] and "3.8%" in s.reply()
+    assert s.reply() == "steered" and s.kinds() == ["user", "assistant", "tool", "steer", "assistant"]
+    assert len(s.store.traces(s.chat["id"])) == 1  # one turn, not two
 
 
-def test_main_cant_write_what_the_task_holds(tmp_path):
-    tasks = FakeTasks()
-    tasks.started.append(("x", "y", "low"))
-    s = Setup(tmp_path, [call("write", path="sales.csv", content="x"), "I'll leave it to the task."], tasks=tasks)
-    s.ws.put("sales.csv", b"a\n1\n")
-    s.say("overwrite sales.csv")
-    tool = [m for m in s.store.messages(s.chat["id"]) if m["role"] == "tool"][0]
-    assert "in use by the running task" in tool["content"] and s.ws.read_bytes("sales.csv") == b"a\n1\n"
+def test_the_last_steps_are_told_how_many_are_left(tmp_path, monkeypatch):
+    from harness.agents import main as main_module
+    monkeypatch.setattr(main_module, "MAX_ROUNDS", 3)
+    monkeypatch.setattr(main_module, "STEPS_WARN", 1)
+    s = Setup(tmp_path, [call("read", path=""), call("read", path=""), "Done."])
+    s.say("look around")
+    assert "2 steps left" in s.model.requests[1]["messages"][-1]["content"]
+    assert "check" not in s.kinds()  # the note goes with that step only
 
 
 def test_the_last_round_gets_no_tools(tmp_path, monkeypatch):

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""python -m evals.run protocol|analysis|rag|all [--repeats N] [--level low|high|max]
+"""python -m evals.run decisions|analysis|rag|all [--repeats N] [--level low|high|max]
 
 Runs on the model the app is connected to (or ZEN_CODE in the environment) and writes evals/results/<suite>-<when>.md.
 """
@@ -8,10 +8,10 @@ from __future__ import annotations
 
 import argparse
 
-from . import analysis, protocol, rag
+from . import analysis, decisions, rag
 from .common import endpoint, report
 
-SUITES = {"protocol": (protocol, 3, "low"), "analysis": (analysis, 2, "high"), "rag": (rag, 1, "")}
+SUITES = {"decisions": (decisions, 3, "low"), "analysis": (analysis, 2, "high"), "rag": (rag, 1, "")}
 
 
 def main() -> None:

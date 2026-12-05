@@ -2,7 +2,10 @@
 """Context engineering: what each model call sees, and how a long conversation fits a slot.
 
 Sizes are counted, never guessed: the server renders the prompt with the model's own template and tokenizes it
-(model.count_tokens). The cap is the slot less the reply's room (16,384) - a reply is never squeezed; the prompt is.
+(model.count_tokens). The cap is the smaller of WINDOW and the slot less the reply's room (16,384) - a reply is never
+squeezed; the prompt is. WINDOW, not the whole slot: writing slows as the prompt grows (measured on Qwen 4: 48 tokens/s
+on a short prompt, 39.4 at 16k, 27.4 at 68k), and a full re-read after a cut costs about a second per 1,000 tokens -
+so on the one 168k slot the prompt stops at 90k, and everything past it goes to the reply's room (thinking at Max).
 
 While the prompt fits, nothing changes: the conversation is append-only, so the server's prompt cache reuses it.
 When it passes the cap, the ladder (05-limits-tools-thinking.md, R3) removes what is worth least, in order:
@@ -14,7 +17,7 @@ When it passes the cap, the ladder (05-limits-tools-thinking.md, R3) removes wha
 
 Each step is sticky - the cut stays where it is (the chat's ``window``) until the prompt outgrows the cap again - so
 the prompt's beginning stays the same for many turns and the cache keeps working. A turn that alone outgrows the
-cap (a long worker task) shortens its own older results, newest kept whole. Dropped turns stay findable:
+cap (a long job) shortens its own older results, newest kept whole. Dropped turns stay findable:
 every turn is indexed (search_knowledge in="chats"). Pictures: the newest PICTURES stay attached.
 
 How much to cut is found by binary search over exact counts (a few calls, only when the cap is passed).
@@ -27,6 +30,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass
 
 REPLY_ROOM = 16_384
+WINDOW = 90_000       # the prompt's cap in tokens, whatever the slot (see above)
 HEADROOM = 0.25
 PICTURES = 6
 STUB_RESULT = 1_000   # characters an earlier result keeps
@@ -38,7 +42,7 @@ Count = Callable[[list[dict]], int]
 
 @dataclass
 class Window:
-    """The sticky cut of one conversation (main: per chat; the worker: per task)."""
+    """The sticky cut of one conversation (kept on the chat)."""
     leaned: int = 0    # turns from the start with rungs 1-3 applied
     dropped: int = 0   # turns from the start dropped (rung 4)
     inner: int = 0     # inside the current turn: older results shortened
@@ -52,12 +56,12 @@ class Window:
 
 
 def cap(slot_tokens: int) -> int:
-    return slot_tokens - REPLY_ROOM
+    return min(WINDOW, slot_tokens - REPLY_ROOM)
 
 
 def turn_starts(messages: list[dict]) -> list[int]:
-    """Where each turn begins: a message from the user, or an event the app gave main."""
-    return [i for i, m in enumerate(messages) if m.get("kind", "user" if m["role"] == "user" else "") in ("user", "event")
+    """Where each turn begins: a message from the user (not one sent while a turn ran - kind steer - nor the app's)."""
+    return [i for i, m in enumerate(messages) if m.get("kind", "user" if m["role"] == "user" else "") == "user"
             and m["role"] == "user"]
 
 

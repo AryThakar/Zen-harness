@@ -1,18 +1,18 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""The store: workspaces, chats, messages, task records and traces in one SQLite file.
+"""The store: workspaces, chats, messages and traces in one SQLite file.
 
     workspaces  id, name, times
     chats       id, workspace, title, times, window (the context's sticky cut, JSON), level (the last thinking
                 level), pending (a turn waiting for the user's answer: its id and card, JSON)
     messages    id, chat, turn, kind, body (an OpenAI chat message, JSON), time
-                kind: user (the user's words) · event (a task event, sent as a user message) · check (the app's note
-                after a reply, sent, not shown) · picture (pictures a tool showed, sent as a user message) ·
-                assistant · tool · card (a question or approval shown on the page: never sent)
-    tasks       the A2A-style task record (agents/tasks.py)
-    traces      one per turn or task: steps, tokens, times, tool calls, checks (JSON) - for evals, never sent
+                kind: user (the user's words: a turn starts) · steer (words the user sent while a turn ran: sent
+                inside that turn, between its steps) · check (the app's note after a reply, sent, not shown) ·
+                picture (pictures a tool showed, sent as a user message) · assistant · tool · card (a question or
+                approval shown on the page: never sent)
+    traces      one per turn: steps, tokens, times, tool calls, checks (JSON) - for evals, never sent
 
-The chat's messages are the conversation's long-term history; LangGraph's checkpointer holds only the turn or task
-in flight (agents/main.py, rule R2: the whole chat in the graph's state grew to 108.9 MB in 40 turns).
+The chat's messages are the conversation's long-term history; LangGraph's checkpointer holds only the turn in
+flight (agents/main.py, rule R2: the whole chat in the graph's state grew to 108.9 MB in 40 turns).
 A workspace's files and search index live in its own folder: <root>/workspaces/<id>/.
 """
 
@@ -36,19 +36,10 @@ CREATE INDEX IF NOT EXISTS chats_workspace ON chats (workspace, updated);
 CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY, chat TEXT NOT NULL REFERENCES chats(id)
     ON DELETE CASCADE, turn TEXT, kind TEXT NOT NULL, body TEXT NOT NULL, created TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS messages_chat ON messages (chat, id);
-CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY, chat TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
-    title TEXT NOT NULL, brief TEXT NOT NULL, level TEXT NOT NULL, status TEXT NOT NULL, step INTEGER NOT NULL DEFAULT 0,
-    last_step TEXT, question TEXT, result TEXT, files_held TEXT NOT NULL DEFAULT '[]', error TEXT,
-    window TEXT NOT NULL DEFAULT '{}',
-    created TEXT NOT NULL, updated TEXT NOT NULL);
-CREATE INDEX IF NOT EXISTS tasks_chat ON tasks (chat, id);
 CREATE TABLE IF NOT EXISTS traces (id INTEGER PRIMARY KEY, chat TEXT NOT NULL, ref TEXT NOT NULL, lane TEXT NOT NULL,
     body TEXT NOT NULL, created TEXT NOT NULL);
 """
-SENT = ("user", "event", "check", "picture", "assistant", "tool")  # kinds main reads
-# The worker's messages are kept in the same table under their task ("task-<id>"), with kinds of their own, so main
-# never reads them and the page can show the worker's steps on the task's card.
-WORKER_KINDS = ("w-user", "w-update", "w-check", "w-picture", "w-assistant", "w-tool")
+SENT = ("user", "steer", "check", "picture", "assistant", "tool")  # kinds the model reads
 NEW_CHAT = "New chat"
 
 
@@ -152,55 +143,13 @@ class Store:
                for r in rows]
         return [m for m in out if m["kind"] in SENT] if sent_only else out
 
-    def task_messages(self, task_id: int) -> list[dict]:
-        """The worker's conversation for one task, oldest first."""
-        rows = self._run("SELECT * FROM messages WHERE turn = ? ORDER BY id", (f"task-{int(task_id)}",))
-        return [{"id": r["id"], "kind": r["kind"], "created": r["created"], **json.loads(r["body"])} for r in rows
-                if r["kind"] in WORKER_KINDS]
-
     def update_message(self, message_id: int, body: dict) -> None:
         self._run("UPDATE messages SET body = ? WHERE id = ?", (json.dumps(body, ensure_ascii=False), message_id))
 
-    # ------------------------------------------------------------------ tasks
-    def create_task(self, chat_id: str, title: str, brief: str, level: str) -> dict:
-        self._run("INSERT INTO tasks (chat, title, brief, level, status, created, updated) "
-                  "VALUES (?, ?, ?, ?, 'submitted', ?, ?)", (chat_id, title, brief, level, now(), now()))
-        return self.task(self.lastrowid)
-
-    def task(self, task_id: int) -> dict | None:
-        rows = self._run("SELECT * FROM tasks WHERE id = ?", (int(task_id),))
-        return self._task(rows[0]) if rows else None
-
-    def tasks(self, chat_id: str) -> list[dict]:
-        return [self._task(r) for r in self._run("SELECT * FROM tasks WHERE chat = ? ORDER BY id", (chat_id,))]
-
-    def active_task(self, statuses: tuple[str, ...]) -> dict | None:
-        rows = self._run(f"SELECT * FROM tasks WHERE status IN ({', '.join('?' * len(statuses))}) ORDER BY id LIMIT 1",
-                         statuses)
-        return self._task(rows[0]) if rows else None
-
-    def update_task(self, task_id: int, **fields) -> dict:
-        for key in ("question", "result", "files_held", "window"):
-            if key in fields and not isinstance(fields[key], str) and fields[key] is not None:
-                fields[key] = json.dumps(fields[key], ensure_ascii=False)
-        fields["updated"] = now()
-        sets = ", ".join(f"{k} = ?" for k in fields)
-        self._run(f"UPDATE tasks SET {sets} WHERE id = ?", (*fields.values(), int(task_id)))
-        return self.task(task_id)
-
-    @staticmethod
-    def _task(row) -> dict:
-        out = dict(row)
-        for key in ("question", "result"):
-            out[key] = json.loads(out[key]) if out[key] else None
-        out["files_held"] = json.loads(out["files_held"] or "[]")
-        out["window"] = json.loads(out.get("window") or "{}")
-        return out
-
     # ------------------------------------------------------------------ traces
-    def add_trace(self, chat_id: str, ref: str, lane: str, body: dict) -> None:
-        self._run("INSERT INTO traces (chat, ref, lane, body, created) VALUES (?, ?, ?, ?, ?)",
-                  (chat_id, ref, lane, json.dumps(body, ensure_ascii=False, default=str), now()))
+    def add_trace(self, chat_id: str, ref: str, body: dict) -> None:
+        self._run("INSERT INTO traces (chat, ref, lane, body, created) VALUES (?, ?, 'main', ?, ?)",
+                  (chat_id, ref, json.dumps(body, ensure_ascii=False, default=str), now()))
 
     def traces(self, chat_id: str | None = None) -> list[dict]:
         rows = self._run("SELECT * FROM traces" + (" WHERE chat = ?" if chat_id else "") + " ORDER BY id",

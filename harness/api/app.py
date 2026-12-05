@@ -3,8 +3,8 @@
 
     uvicorn harness.api.app:app          then open http://127.0.0.1:8000
 
-The page sends and the server answers at once: replies, the worker's steps, task changes and cards reach the page
-through one server-sent event stream per chat (the event bus), whichever lane they come from.
+The page sends and the server answers at once: the reply as it is written, its steps and the cards that wait for the
+user reach the page through one server-sent event stream per chat (the event bus).
 
 Safety (kept from v1): requests only at this computer's own names (DNS rebinding), changes only from this app's own
 page (another site can't upload or delete here), files served with a sandboxing Content-Security-Policy.
@@ -28,7 +28,6 @@ from pydantic import BaseModel
 
 from harness.agents.events import EventBus
 from harness.agents.main import Main
-from harness.agents.tasks import TaskManager
 from harness.config import settings
 from harness.model import (ContextTooLong, Endpoint, Level, ModelClient, ModelUnavailable, check, estimate_tokens, load,
                            parse_code, save)
@@ -47,10 +46,10 @@ SAFE = {"Content-Security-Policy": "sandbox; default-src 'none'; img-src 'self' 
 HEARTBEAT = 15  # seconds: a quiet stream says it is alive
 
 
-# ---------------------------------------------------------------- the model: one endpoint, one client per lane's stop
+# ---------------------------------------------------------------- the model: one endpoint, one client per chat's stop
 class NoModel:
     """Before a Zen code is pasted: every call says how to connect."""
-    slot_tokens = 84_224
+    slot_tokens = 168_448
     cancel = None
 
     def complete(self, *a, **k):
@@ -68,14 +67,13 @@ class ModelHub:
         self._lock = threading.Lock()
         self.indexes: list[SearchIndex] = []
 
-    def model_for(self, lane: str, cancel):
+    def model_for(self, cancel):
         if self.endpoint is None:
             return NoModel()
-        key = (lane, id(cancel))
         with self._lock:
-            if key not in self._clients:
-                self._clients[key] = ModelClient(self.endpoint, slot=0 if lane == "main" else 1, cancel=cancel)
-            return self._clients[key]
+            if id(cancel) not in self._clients:
+                self._clients[id(cancel)] = ModelClient(self.endpoint, slot=0, cancel=cancel)
+            return self._clients[id(cancel)]
 
     def embedder(self):
         return kaggle_embedder(self.endpoint) if self.endpoint else None
@@ -95,8 +93,6 @@ class Parts:
         self._workspaces: dict[str, tuple[Workspace, SearchIndex]] = {}
         self._embedder_for = embedder_for or (lambda: None)
         self.main = Main(store, self.open_workspace, model_for, self.bus, checkpoints=checkpoints)
-        self.tasks = TaskManager(store, self.open_workspace, model_for, self.bus, self.main.saver)
-        self.main.tasks, self.tasks.main = self.tasks, self.main
         self.indexes: list[SearchIndex] = []
 
     def open_workspace(self, chat: dict) -> tuple[Workspace, SearchIndex]:
@@ -172,10 +168,6 @@ class Code(BaseModel):
     code: str
 
 
-class LevelBody(BaseModel):
-    level: str
-
-
 def create_app(parts: Parts | None = None, hub: ModelHub | None = None) -> FastAPI:
     """The app. Tests pass their own parts (a store in a temporary folder, scripted models)."""
     testing = parts is not None
@@ -188,13 +180,12 @@ def create_app(parts: Parts | None = None, hub: ModelHub | None = None) -> FastA
             app.state.parts = Parts(Store(settings.data_dir), the_hub.model_for, the_hub.embedder)
             the_hub.indexes = app.state.parts.indexes
             app.state.parts.main.restore()
-            app.state.parts.tasks.restore()
         else:
             app.state.parts, app.state.hub = parts, hub
         yield
 
     app = FastAPI(title=f"{settings.assistant_name} v2", version="2.0.0", lifespan=lifespan,
-                  description="Two agents on one self-hosted model, joined by a task protocol.")
+                  description="One agent on one self-hosted model, with retrieval, a Python sandbox and the web.")
     app.add_middleware(SameSiteOnly)
     app.add_middleware(OwnAddressOnly, testing=testing)
     if WEB.exists():
@@ -281,9 +272,7 @@ def create_app(parts: Parts | None = None, hub: ModelHub | None = None) -> FastA
     @app.get("/api/chats/{chat_id}/messages", tags=["chats"])
     def messages(chat_id: str, request: Request) -> dict:
         chat = chat_or_404(request, chat_id)
-        store = P(request).store
-        shown = [m for m in store.messages(chat_id) if not m["kind"].startswith("w-")]
-        return {"chat": chat, "messages": shown, "tasks": store.tasks(chat_id)}
+        return {"chat": chat, "messages": P(request).store.messages(chat_id)}
 
     @app.post("/api/chats/{chat_id}/messages", status_code=202, tags=["chats"])
     def send(chat_id: str, body: Message, request: Request) -> dict:
@@ -324,27 +313,6 @@ def create_app(parts: Parts | None = None, hub: ModelHub | None = None) -> FastA
                 bus.unsubscribe(chat_id, q)
         return StreamingResponse(events(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
-
-    # ------------------------------------------------------------------ tasks
-    @app.get("/api/chats/{chat_id}/tasks", tags=["tasks"])
-    def tasks(chat_id: str, request: Request) -> list[dict]:
-        chat_or_404(request, chat_id)
-        store = P(request).store
-        return [{**t, "steps": store.task_messages(t["id"])} for t in store.tasks(chat_id)]
-
-    @app.post("/api/tasks/{task_id}/cancel", status_code=202, tags=["tasks"])
-    def cancel(task_id: int, request: Request) -> dict:
-        task = P(request).store.task(task_id)
-        if task is None:
-            raise HTTPException(404, "No such task.")
-        out = P(request).tasks.cancel(task["chat"], task_id)
-        return {"ok": out.ok, **out.result}
-
-    @app.post("/api/tasks/{task_id}/level", tags=["tasks"])
-    def task_level(task_id: int, body: LevelBody, request: Request) -> dict:
-        if P(request).store.task(task_id) is None:
-            raise HTTPException(404, "No such task.")
-        return P(request).tasks.set_level(task_id, body.level)
 
     # ------------------------------------------------------------------ files
     @app.get("/api/workspaces/{ws_id}/files", tags=["files"])
@@ -411,8 +379,8 @@ def create_app(parts: Parts | None = None, hub: ModelHub | None = None) -> FastA
     return app
 
 
-LEVELS = [{"value": "low", "label": "Low", "hint": "quick replies; main delegates long work (measured 4 of 4)"},
-          {"value": "high", "label": "High", "hint": "deeper thinking; the worker's analyses measured 12 of 12"},
+LEVELS = [{"value": "low", "label": "Low", "hint": "quick replies and most everyday work"},
+          {"value": "high", "label": "High", "hint": "deeper thinking: analyses, programs, research"},
           {"value": "max", "label": "Max", "hint": "the hardest problems; slowest"}]
 
 app = create_app()

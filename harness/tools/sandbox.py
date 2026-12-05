@@ -12,10 +12,11 @@ A clean environment (no keys), a time limit that kills the whole process tree, m
 This is process isolation for one user's own assistant, not a security boundary against hostile code.
 
 v2 upgrades (05-limits-tools-thinking.md):
-- **Both lanes run code at once**: every run has its own folder, and the audit hook records each file opened for
-  writing - so no lock and no before/after scan of the whole workspace decide what a run made (a scan stays as the
-  fallback for native writers the hook can't see, such as pyarrow's).
-- **Time by lane**: main 60 s by default (at most 120), the worker 120 s (at most 600) - it runs in the background.
+- **Runs can overlap** (two chats of one workspace): every run has its own folder, and the audit hook records each
+  file opened for writing - so no lock and no before/after scan of the whole workspace decide what a run made (a scan
+  stays as the fallback for native writers the hook can't see, such as pyarrow's).
+- **Time**: 120 s by default, up to 600 for long work (a model fit, a simulation) - the user sees it running and can
+  stop it.
 - **Output kept, not cut**: a long printout is saved whole in ``work/`` and shown by its start and its end.
 - ``zen.chart()`` writes a chart file the page draws live in the app's theme; plain matplotlib gets Zen's style.
 """
@@ -41,7 +42,7 @@ from harness.config import settings
 from .core import PAGE_CHARS, ToolError, failed, ok
 from .workspace import Workspace
 
-LIMITS = {"main": (60, 120), "worker": (120, 600)}  # lane: (default, most) seconds
+TIME = (120, 600)  # seconds: (default, most)
 MAX_CODE = 50_000
 MAX_NEW_FILES = 50
 MAX_FILE_BYTES = settings.max_upload_mb * 1024 * 1024
@@ -262,11 +263,10 @@ else:
 
 
 def run_python(ws: Workspace, code: str | None = None, *, file: str | None = None, input: str | None = None,
-               timeout: int | None = None, lane: str = "main", work: str = "work", protected=()):
+               timeout: int | None = None, work: str = "work", protected=()):
     """Run Python - ``code``, or a workspace .py ``file`` - and report what it printed, its errors and the files it
-    wrote. ``input``: what a person would type, one line per input() call. ``work``: the lane's scratch folder
-    (work/ for main, work/task-<id>/ for the worker), where a long printout is saved whole. ``protected``: more
-    paths the script may read but not change (the files the running task holds, for main)."""
+    wrote. ``input``: what a person would type, one line per input() call. ``work``: the scratch folder, where a
+    long printout is saved whole. ``protected``: more paths the script may read but not change."""
     name = None
     if file:
         name = ws.resolve(file)
@@ -277,9 +277,9 @@ def run_python(ws: Workspace, code: str | None = None, *, file: str | None = Non
     if len(code) > MAX_CODE:
         raise ToolError(f"code is longer than {MAX_CODE:,} characters: write it to a .py file and run the file.",
                         field="code")
-    default, most = LIMITS.get(lane, LIMITS["main"])
+    default, most = TIME
     timeout = max(1, min(int(timeout or default), most))
-    (ws.files / work).mkdir(parents=True, exist_ok=True)  # the lane's scratch folder is always there
+    (ws.files / work).mkdir(parents=True, exist_ok=True)  # the scratch folder is always there
     run_dir = ws.zen / "runs" / uuid.uuid4().hex[:12]
     argv = _prepare(ws, code, name, run_dir, work, protected)
     before = _snapshot(ws.files)
@@ -312,7 +312,7 @@ def run_python(ws: Workspace, code: str | None = None, *, file: str | None = Non
     _cleanup(run_dir)
     if timed_out:
         return failed(f"Stopped after {timeout} s (the time limit). Make the script faster or smaller"
-                      + (", or give it to the worker, which can run longer." if lane == "main" else "."), **result)
+                      + (f", or run it with a longer timeout (up to {most} s)." if timeout < most else "."), **result)
     if proc.returncode != 0:
         result["error"] = "The script raised an error (see errors): fix the code and run it again." + _hint(errors, ws)
         return _error_result(result)
@@ -341,8 +341,8 @@ def _prepare(ws: Workspace, code: str, name: str | None, run_dir: Path, work: st
 
 
 class _Run:
-    """Which runs of a workspace overlapped: while two lanes' scripts run at once, a file changed during the run is
-    not necessarily this run's, so the fallback scan keeps to this lane's work folder, less the other runs' ones."""
+    """Which runs of a workspace overlapped: while two chats' scripts run at once, a file changed during the run is
+    not necessarily this run's, so the fallback scan keeps to this run's work folder, less the other runs' ones."""
     _active: dict[str, set] = {}
     _guard = threading.Lock()
 
@@ -365,7 +365,7 @@ def _register(ws: Workspace, run_dir: Path, before: dict, started: float,
               only: tuple[str, set] | None = None) -> tuple[list[str], list[str]]:
     """The files this run wrote - the audit hook's record, plus (the fallback) files changed during the run that
     the hook couldn't see (native writers) - adopted through the workspace's one write path. ``only``: the run
-    overlapped others - (this lane's work folder, the others' work folders): the fallback keeps to its own."""
+    overlapped others - (this run's work folder, the others' work folders): the fallback keeps to its own."""
     try:
         recorded = json.loads((run_dir / "written.json").read_text("utf-8"))
     except (OSError, ValueError):
@@ -378,6 +378,9 @@ def _register(ws: Workspace, run_dir: Path, before: dict, started: float,
         mine = (ws.files / only[0]).resolve()
         theirs = [(ws.files / w).resolve() for w in only[1] if w != only[0]]
         native = {p for p in native if mine in p.parents and not any(t in p.parents for t in theirs)}
+        if only[0] in only[1]:  # another run shared this folder: a changed file can't be told apart - the hook's own
+            native = set()      # record (exact) is all that counts
+
     found = sorted(hooked | native)
     files, notes = [], []
     root = ws.files.resolve()
@@ -402,7 +405,7 @@ def _register(ws: Workspace, run_dir: Path, before: dict, started: float,
 
 def _shown(ws: Workspace, text: str, work: str, what: str) -> str:
     """A printout as the model reads it: whole when it fits a page; else its start and its end, and the whole saved
-    in the lane's work folder (rule R1: page, never cut)."""
+    in the work folder (rule R1: page, never cut)."""
     text = MPL_NOTICE.sub("", text)
     if len(text) <= PAGE_CHARS:
         return text

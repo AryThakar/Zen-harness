@@ -6,7 +6,7 @@ import json
 
 import numpy as np
 
-from evals import analysis, protocol, rag
+from evals import analysis, decisions, rag
 from evals.common import Run, summary, wilson
 from harness.model import Reply, ToolCall
 
@@ -23,17 +23,17 @@ def test_wilson_intervals():
     assert summary([Run("a", True), Run("a", False)])[0]["rate"] == 0.5
 
 
-def test_protocol_graders():
-    assert protocol.g_delegate(reply(calls=[("start_task", {"title": "t", "brief": "b"})]))[0]
-    assert not protocol.g_delegate(reply(calls=[("run_python", {"code": "x"})]))[0]
-    assert protocol.g_steer(reply(calls=[("message_task", {"task_id": 3, "message": "split by region"})]))[0]
-    assert protocol.g_cancel(reply(calls=[("cancel_task", {"task_id": 3})]))[0]
-    assert not protocol.g_lock(reply(calls=[("write", {"path": "sales.csv", "content": "x"})]))[0]
+def test_decision_graders():
+    assert decisions.g_steer(reply(calls=[("run_python", {"code": "d.groupby('region').sales.sum()"})]))[0]
+    assert not decisions.g_steer(reply(calls=[("run_python", {"code": "d.sales.sum()"})]))[0]
+    assert decisions.g_continues(reply(calls=[("run_python", {"code": "x"})]))[0]
+    assert not decisions.g_continues(reply("The data has 78 rows and 3 columns."))[0]
     good = ("Sales rise 3.8% a month (p = 0.002). ![Forecast](charts/sales-forecast.chart.json) Caveat: only 26 "
             "months of data.")
-    assert protocol.g_report(reply(good))[0]
-    assert not protocol.g_report(reply(good.replace("![Forecast](charts/sales-forecast.chart.json)", "")))[0]
-    assert protocol.g_place(reply("Here: ![Sales](charts/monthly-sales.chart.json)"))[0]
+    assert decisions.g_report(reply(good))[0]
+    assert not decisions.g_report(reply(good.replace("![Forecast](charts/sales-forecast.chart.json)", "")))[0]
+    assert decisions.g_place(reply("Here: ![Sales](charts/monthly-sales.chart.json)"))[0]
+    assert decisions.g_ask_ambiguous(reply(calls=[("ask_user", {"question": "q", "options": ["a", "b"]})]))[0]
 
 
 def test_analysis_graders_dont_repeat_the_false_negatives(tmp_path):

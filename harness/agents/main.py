@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Main: the agent that talks with the user - a LangGraph graph per turn, and an inbox per chat.
+"""The agent: one model that talks with the user and does the work - a LangGraph graph per turn, an inbox per chat.
 
 The graph (a ReAct loop with a human step and an output check):
 
@@ -14,9 +14,14 @@ LangGraph does three jobs here that would otherwise be hand-written (zen-v2/04-l
 The graph's state is small (the turn's counters and its waiting card): the conversation itself is in the store (rule
 R2: the whole chat in the state grew to 108.9 MB in 40 turns). A turn's thread is deleted when it ends.
 
-The inbox (the actor model): the user's messages and the task's events wait in one queue per chat and are handled
-one at a time. An event arriving while main is idle starts a turn of its own - main tells the user. While a turn
-waits for an answer, a typed message answers its question (or declines its approval and is handled next).
+The inbox (the actor model): the user's messages wait in one queue per chat. A message that arrives while a turn runs
+is not held until the turn ends: it joins the turn before its next step (kind "steer"), so the user can correct or
+add to a long job as it runs. While a turn waits for an answer, a typed message answers its question (or declines its
+approval and is handled next).
+
+One agent, not two (zen-v2/07): a background worker kept the chat free during long jobs, but it halved each agent's
+context (two slots of 84k instead of one of 168k), added a delegation decision that failed until three prompt fixes,
+and relayed every question through main. The same model did the same analyses alone.
 """
 
 from __future__ import annotations
@@ -29,7 +34,7 @@ import time
 import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import Protocol, TypedDict
+from typing import TypedDict
 
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.config import get_stream_writer
@@ -40,38 +45,15 @@ from harness.config import settings
 from harness.model import Cancelled, Level, ModelError
 from harness.rag.memory import remember_turn
 from harness.tools import registry
-from harness.tools.core import ToolResult, failed, ok
+from harness.tools.core import ToolResult, ok
 from harness.tools.workspace import AGENT_FILE
 
 from . import context, permissions, prompts, validation
 from .events import EventBus
 
-LANE = registry.MAIN
-MAX_ROUNDS = 25  # a safety cap only: long work goes to the worker because start_task's description says so
+MAX_ROUNDS = 60  # model steps a turn: a long analysis took 9-20, building and testing a program up to ~30
+STEPS_WARN = MAX_ROUNDS - 5  # from here each step is told how many are left
 TITLE_CHARS = 60
-
-
-class Tasks(Protocol):
-    """What main needs of the task protocol (agents/tasks.py)."""
-
-    def start(self, chat_id: str, title: str, brief: str, level: str) -> ToolResult: ...
-    def message(self, chat_id: str, task_id: int, text: str) -> ToolResult: ...
-    def cancel(self, chat_id: str, task_id: int) -> ToolResult: ...
-    def status_line(self, chat_id: str) -> str: ...
-    def locked(self, chat_id: str) -> set: ...
-
-
-class NoTasks:
-    def start(self, chat_id, title, brief, level):
-        return failed("The background worker isn't available: do the work yourself, step by step.")
-
-    message = cancel = lambda self, chat_id, task_id, text=None: failed("There is no running task.")
-
-    def status_line(self, chat_id):
-        return ""
-
-    def locked(self, chat_id):
-        return set()
 
 
 class TurnState(TypedDict):
@@ -81,17 +63,15 @@ class TurnState(TypedDict):
     steps: int
     checked: bool
     retry: bool
-    status: str   # the task's status line as of the user's message (fixed for the turn: the cache holds)
     card: dict | None
 
 
 class Main:
     def __init__(self, store, open_workspace: Callable, model_for: Callable, bus: EventBus | None = None,
-                 tasks: Tasks | None = None, checkpoints: str | Path | None = None):
-        """``open_workspace(chat) -> (Workspace, SearchIndex)``; ``model_for(lane, cancel) -> model``."""
+                 checkpoints: str | Path | None = None):
+        """``open_workspace(chat) -> (Workspace, SearchIndex)``; ``model_for(cancel) -> model``."""
         self.store, self.open_workspace, self.model_for = store, open_workspace, model_for
         self.bus = bus or EventBus()
-        self.tasks = tasks or NoTasks()
         path = str(checkpoints or Path(settings.data_dir) / "checkpoints.db")
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.saver = SqliteSaver(sqlite3.connect(path, check_same_thread=False))
@@ -104,10 +84,6 @@ class Main:
     # ------------------------------------------------------------------ the inbox (what the API calls)
     def send(self, chat_id: str, text: str, level: str | Level = "low", attached: list[str] | None = None) -> None:
         self._loop(chat_id).put(("user", {"text": text, "level": Level.parse(level).value, "attached": attached or []}))
-
-    def event(self, chat_id: str, text: str) -> None:
-        """A task event (agents/tasks.py): a turn of its own, in order with the user's messages."""
-        self._loop(chat_id).put(("event", {"text": text}))
 
     def answer(self, chat_id: str, answer: dict) -> None:
         """The user's answer to the waiting card: {"approved": bool} or {"choice": str} / {"text": str}."""
@@ -154,23 +130,26 @@ class Main:
         chat_id, level = state["chat_id"], Level.parse(state["level"])
         chat = self.store.chat(chat_id)
         ws, _ = self.open_workspace(chat)
+        self._steer(chat_id, state["turn"])
         model = self._model(chat_id)
-        tools = registry.specs(LANE)
+        tools = registry.specs()
         system = [{"role": "system", "content": prompts.MAIN.format(
-            name=settings.assistant_name, user=settings.user_name or "the user", agent_md=_agent_md(ws))}]
-        history = with_status(self.store.messages(chat_id, sent_only=True), state["status"])
+            name=settings.assistant_name, user=settings.user_name or "the user", steps=MAX_ROUNDS,
+            agent_md=_agent_md(ws))}]
+        history = self.store.messages(chat_id, sent_only=True)
+        last_round = state["steps"] >= MAX_ROUNDS
+        if last_round or state["steps"] >= STEPS_WARN:  # the app's note to this step only: never stored
+            history = history + [{"role": "user", "kind": "check", "content": prompts.NO_TOOLS_LEFT if last_round else
+                                  prompts.STEPS_LEFT.format(left=MAX_ROUNDS - state["steps"])}]
         count = lambda m: model.count_tokens(m, tools, level)  # noqa: E731
         sent, window = context.fit(system, history, context.cap(model.slot_tokens), count,
                                    context.Window.load(chat["window"]))
         self.store.update_chat(chat_id, window=window.dump())
-        last_round = state["steps"] >= MAX_ROUNDS
-        if last_round:
-            sent = sent + [{"role": "user", "content": prompts.NO_TOOLS_LEFT}]
         writer = get_stream_writer()
         started = time.monotonic()
         reply = model.complete(sent, tools, level, prompt_tokens=count(sent),
                                tool_choice="none" if last_round else "auto",
-                               on_event=lambda kind, data: writer({"type": kind, "lane": LANE, **data}))
+                               on_event=lambda kind, data: writer({"type": kind, **data}))
         self._step(state["turn"], reply, time.monotonic() - started)
         msg = reply.message()
         if reply.cut_call:
@@ -193,15 +172,14 @@ class Main:
         chat_id, turn = state["chat_id"], state["turn"]
         chat = self.store.chat(chat_id)
         ws, index = self.open_workspace(chat)
-        ctx = registry.Context(ws, index, LANE, "work", chat_id, _since(self.store, chat_id, chat["window"]),
-                               locked=self.tasks.locked(chat_id))
+        ctx = registry.Context(ws, index, chat_id, _since(self.store, chat_id, chat["window"]))
         writer = get_stream_writer()
         card, pictures = None, []
         for call in self._last(chat_id, "assistant")["tool_calls"]:
             name, call_id = call["function"]["name"], call["id"]
             args = _arguments(call["function"]["arguments"])
             tool = registry.TOOLS.get(name)
-            writer({"type": "tool", "lane": LANE, "name": name, "status": "running"})
+            writer({"type": "tool", "name": name, "status": "running"})
             started = time.monotonic()
             if tool is not None and tool.kind == "human" and args:
                 if card:
@@ -210,8 +188,6 @@ class Main:
                     card = {"type": "question", "id": uuid.uuid4().hex[:8], "call_id": call_id,
                             "question": str(args.get("question", "")), "options": list(args.get("options") or [])[:6]}
                     continue
-            elif tool is not None and tool.kind == "task" and args is not None:
-                result = self._task_tool(chat_id, name, args, state["level"])
             else:
                 result = permissions.run(ctx, name, args, self._failed.setdefault(turn, {}))
                 if result.status == "needs_approval":
@@ -238,7 +214,7 @@ class Main:
         if card["type"] == "approval":
             chat = self.store.chat(chat_id)
             ws, index = self.open_workspace(chat)
-            ctx = registry.Context(ws, index, LANE, "work", chat_id, locked=self.tasks.locked(chat_id))
+            ctx = registry.Context(ws, index, chat_id)
             result = permissions.carry_out(ctx, card["approval"], bool(answer.get("approved")))
         elif answer.get("skipped"):
             result = ok({"answer": None, "note": "The user skipped the question: go on with the most likely reading "
@@ -255,8 +231,10 @@ class Main:
         reply = next((m for m in reversed(messages) if m["role"] == "assistant"), {})
         chat = self.store.chat(chat_id)
         ws, _ = self.open_workspace(chat)
-        evidence = [str(m.get("content")) for m in self.store.messages(chat_id, sent_only=True)
-                    if m["role"] in ("tool", "user")]
+        history = self.store.messages(chat_id, sent_only=True)
+        evidence = [str(m.get("content")) for m in history if m["role"] in ("tool", "user")]
+        evidence += [c["function"]["arguments"] for m in messages if m["role"] == "assistant"  # this turn's code
+                     for c in m.get("tool_calls") or [] if c["function"]["name"] == "run_python"]
         problems = validation.check_reply(str(reply.get("content") or ""), exists=ws.exists, evidence=evidence,
                                           used_tools=any(m["role"] == "tool" for m in messages))
         self._traces.setdefault(turn, {}).setdefault("checks", []).extend(problems)
@@ -266,19 +244,14 @@ class Main:
         return {"retry": False}
 
     # ------------------------------------------------------------------ helpers
-    def _task_tool(self, chat_id: str, name: str, args: dict, level: str) -> ToolResult:
-        problem = registry.check_arguments(registry.TOOLS[name], args)
-        if problem:
-            return failed(problem, invalid=True)
-        if name == "start_task":
-            return self.tasks.start(chat_id, args["title"], args["brief"], level)
-        if name == "message_task":
-            return self.tasks.message(chat_id, args["task_id"], args["message"])
-        return self.tasks.cancel(chat_id, args["task_id"])
+    def _steer(self, chat_id: str, turn: str) -> None:
+        """Messages the user sent while this turn ran join it here, before the model's next step."""
+        for payload in self._loop(chat_id).steers():
+            self._store(chat_id, turn, "steer", {"role": "user", "content": user_content(payload)})
 
     def _tool_done(self, chat_id, turn, call_id, name, result: ToolResult, seconds: float, writer) -> None:
         self._store(chat_id, turn, "tool", {"role": "tool", "tool_call_id": call_id, "content": result.for_model()})
-        writer({"type": "tool", "lane": LANE, "name": name, "status": result.status, "files": result.files})
+        writer({"type": "tool", "name": name, "status": result.status, "files": result.files})
         self._traces.setdefault(turn, {}).setdefault("tools", []).append(
             {"name": name, "status": result.status, "seconds": round(seconds, 2)})
 
@@ -299,7 +272,7 @@ class Main:
         return next((m for m in reversed(self.store.messages(chat_id, sent_only=True)) if m["role"] == role), None)
 
     def _model(self, chat_id: str):
-        return self.model_for(LANE, self._loop(chat_id).cancel)
+        return self.model_for(self._loop(chat_id).cancel)
 
 
 class _ChatLoop:
@@ -317,6 +290,20 @@ class _ChatLoop:
     def put(self, item) -> None:
         self._busy.set()
         self.inbox.put(item)
+
+    def steers(self) -> list[dict]:
+        """The user's messages waiting in the inbox, taken out (a running turn takes them in: Main._steer). An answer
+        with no question waiting is dropped, as when idle."""
+        out = []
+        while True:
+            try:
+                kind, payload = self.inbox.get_nowait()
+            except queue.Empty:
+                return out
+            if kind == "user":
+                out.append(payload)
+            elif kind != "answer":
+                self.later.append((kind, payload))
 
     def wait_idle(self, timeout: float) -> bool:
         end = time.monotonic() + timeout
@@ -358,20 +345,13 @@ class _ChatLoop:
             return None  # no question is waiting: nothing to answer
         chat = main.store.chat(chat_id)
         turn = uuid.uuid4().hex[:12]
-        if kind == "user":
-            content = f"{prompts.stamp()} {payload['text']}"
-            if payload["attached"]:
-                content += f"\n[Attached: {', '.join(payload['attached'])}]"
-            main._store(chat_id, turn, "user", {"role": "user", "content": content})
-            main.store.update_chat(chat_id, level=payload["level"],
-                                   **({"title": payload["text"][:TITLE_CHARS]} if chat["title"] == "New chat" else {}))
-            level = payload["level"]
-        else:
-            main._store(chat_id, turn, "event", {"role": "user", "content": payload["text"]})
-            level = chat["level"]
+        main._store(chat_id, turn, "user", {"role": "user", "content": user_content(payload)})
+        main.store.update_chat(chat_id, level=payload["level"],
+                               **({"title": payload["text"][:TITLE_CHARS]} if chat["title"] == "New chat" else {}))
+        level = payload["level"]
         self.cancel.clear()
         start: TurnState = {"chat_id": chat_id, "turn": turn, "level": level, "steps": 0, "checked": False,
-                            "retry": False, "status": main.tasks.status_line(chat_id), "card": None}
+                            "retry": False, "card": None}
         main._traces[turn] = {"level": level, "started": time.time(), "by": kind}
         self._stream(turn, start)
 
@@ -409,7 +389,7 @@ class _ChatLoop:
     def _end(self, turn: str, config: dict, how: str, error: str | None = None) -> None:
         main, chat_id = self.main, self.chat_id
         messages = [m for m in main.store.messages(chat_id, sent_only=True) if m.get("turn") == turn]
-        asked = next((m for m in messages if m["kind"] in ("user", "event")), {})
+        asked = "\n".join(str(m.get("content") or "") for m in messages if m["kind"] in ("user", "steer"))
         answer = next((m for m in reversed(messages) if m["role"] == "assistant"), {})
         calls = [{"name": c["function"]["name"], "arguments": c["function"]["arguments"]}
                  for m in messages if m["role"] == "assistant" for c in m.get("tool_calls") or []]
@@ -417,28 +397,24 @@ class _ChatLoop:
         try:
             _, index = main.open_workspace(chat)
             if index is not None and how == "done":
-                remember_turn(index, chat_id, str(asked.get("content") or ""), str(answer.get("content") or ""), calls,
-                              asked.get("created"))
+                remember_turn(index, chat_id, asked, str(answer.get("content") or ""), calls,
+                              messages[0]["created"] if messages else None)
         finally:
             trace = main._traces.pop(turn, {})
             trace.update(how=how, error=error, seconds=round(time.time() - trace.get("started", time.time()), 2))
-            main.store.add_trace(chat_id, turn, LANE, trace)
+            main.store.add_trace(chat_id, turn, trace)
             main._failed.pop(turn, None)
             main.saver.delete_thread(config["configurable"]["thread_id"])
             main.bus.publish(chat_id, {"type": "turn", "turn": turn, "state": how})
 
 
 # ---------------------------------------------------------------- message shapes
-def with_status(messages: list[dict], status: str) -> list[dict]:
-    """The task's status, on the newest user message (the turn's own) - at the prompt's end, so the cache holds."""
-    if not status:
-        return messages
-    at = max((i for i, m in enumerate(messages) if m.get("kind") in ("user", "event")), default=None)
-    if at is None:
-        return messages
-    out = list(messages)
-    out[at] = {**out[at], "content": f"{out[at]['content']}\n\n{status}"}
-    return out
+def user_content(payload: dict) -> str:
+    """A user's message as the model reads it: its local time first, then the words and any files sent with it."""
+    content = f"{prompts.stamp()} {payload['text']}"
+    if payload.get("attached"):
+        content += f"\n[Attached: {', '.join(payload['attached'])}]"
+    return content
 
 
 def picture_message(pictures) -> dict:
@@ -466,5 +442,5 @@ def _agent_md(ws) -> str:
 def _since(store, chat_id: str, window: dict) -> str | None:
     """When the turns still in view begin: search leaves this chat's turns from then on out (they're in front)."""
     dropped = int((window or {}).get("dropped", 0))
-    starts = [m for m in store.messages(chat_id, sent_only=True) if m["kind"] in ("user", "event")]
+    starts = [m for m in store.messages(chat_id, sent_only=True) if m["kind"] == "user"]
     return starts[dropped]["created"] if dropped < len(starts) else None

@@ -175,21 +175,21 @@ def test_a_long_printout_is_kept_whole_in_work(ws):
 
 def test_a_time_limit_kills_the_script_and_says_so(ws):
     out = run_python(ws, "import time\ntime.sleep(30)", timeout=1)
-    assert out.status == "failed" and "time limit" in out.result["error"] and "worker" in out.result["error"]
+    assert out.status == "failed" and "time limit" in out.result["error"] and "longer timeout" in out.result["error"]
 
 
-def test_two_lanes_run_code_at_the_same_time_and_each_sees_only_its_own_files(ws):
+def test_two_runs_at_the_same_time_each_see_only_their_own_files(ws):
+    """Two chats of one workspace can run code at once, in the same work folder: the audit hook tells their files
+    apart."""
     results = {}
 
-    def go(lane, name):
-        results[lane] = run_python(ws, f"import time\ntime.sleep(1.5)\nopen('{name}', 'w').write('x')", lane=lane,
-                                   work=name.rsplit("/", 1)[0])
+    def go(name):
+        results[name] = run_python(ws, f"import time\ntime.sleep(1.5)\nopen('{name}', 'w').write('x')")
 
-    threads = [threading.Thread(target=go, args=("main", "work/a.txt")),
-               threading.Thread(target=go, args=("worker", "work/task-1/b.txt"))]
+    threads = [threading.Thread(target=go, args=(n,)) for n in ("work/a.txt", "work/b.txt")]
     [t.start() for t in threads]
     [t.join() for t in threads]
-    assert results["main"].files == ["work/a.txt"] and results["worker"].files == ["work/task-1/b.txt"]
+    assert results["work/a.txt"].files == ["work/a.txt"] and results["work/b.txt"].files == ["work/b.txt"]
 
 
 # ---------------------------------------------------------------- RAG

@@ -1,16 +1,15 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Analysis eval: the worker, end to end, on the analyses v1 had nine expert tools for - now plain Python.
+"""Analysis eval: the agent, end to end, on the analyses v1 had nine expert tools for - now plain Python.
 
 Each job seeds data with a truth built in (a real difference, a trend with a December peak, a driver of churn, a
-European export with a TOTAL row, dates that read both ways), starts a real task through v2's TaskManager - the
-worker's LangGraph graph, its tools and sandbox, its finish checks - answers its question when it asks (as the user
-would, through main), and grades the finished answer by code against the truth.
+European export with a TOTAL row, dates that read both ways), sends the question to the real agent - its LangGraph
+graph, its tools and sandbox, its reply checks - answers its question when it asks (as the user would), and grades
+the final reply by code against the truth.
 """
 
 from __future__ import annotations
 
 import re
-import sqlite3
 import tempfile
 import time
 from math import erf, sqrt
@@ -18,10 +17,9 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from langgraph.checkpoint.sqlite import SqliteSaver
 
 from harness.agents.events import EventBus
-from harness.agents.tasks import TaskManager
+from harness.agents.main import Main
 from harness.model import ModelClient
 from harness.rag.index import SearchIndex
 from harness.store import Store
@@ -156,14 +154,14 @@ ANSWERS = {"dates that read both ways": "Day first: 03/04/2025 means 3 April 202
 def run(repeats: int = 2, level: str = "high", endpoint=None) -> tuple[list[Run], dict]:
     tmp = Path(tempfile.mkdtemp(prefix="zen-eval-"))
     store = Store(tmp / "data")
-    chat = store.create_chat(store.create_workspace("eval")["id"])
-    saver = SqliteSaver(sqlite3.connect(tmp / "cp.db", check_same_thread=False))
-    bus = EventBus()
+    ws_id = store.create_workspace("eval")["id"]
+    spaces: dict[str, tuple] = {}  # chat -> (workspace, index): each job has its own
     clients: dict = {}
 
-    def model_for(lane, cancel):
-        return clients.setdefault(id(cancel), ModelClient(endpoint, slot=1, cancel=cancel))
+    def model_for(cancel):
+        return clients.setdefault(id(cancel), ModelClient(endpoint, slot=0, cancel=cancel))
 
+    agent = Main(store, lambda chat: spaces[chat["id"]], model_for, EventBus(), checkpoints=tmp / "cp.db")
     runs = []
     for name, make in JOBS.items():
         for r in range(repeats):
@@ -171,26 +169,30 @@ def run(repeats: int = 2, level: str = "high", endpoint=None) -> tuple[list[Run]
             question, grade = make(ws.files, np.random.default_rng(100 + r))
             for p in ws.files.iterdir():
                 ws.adopt(p.name, by="user")
-            index = SearchIndex(tmp / f"index-{len(runs)}.db", None)
-            tasks = TaskManager(store, lambda c, ws=ws, index=index: (ws, index), model_for, bus, saver)
+            chat = store.create_chat(ws_id)
+            spaces[chat["id"]] = (ws, SearchIndex(tmp / f"index-{len(runs)}.db", None))
             started = time.monotonic()
-            out = tasks.start(chat["id"], name, question, level)
-            task_id, asked = out.result["task"], False
-            while time.monotonic() - started < TIMEOUT:
-                task = store.task(task_id)
-                if task["status"] == "input-required":
-                    asked = True
-                    tasks.message(chat["id"], task_id, ANSWERS.get(name, "Use your judgment."))
-                elif task["status"] in ("completed", "failed", "canceled"):
-                    break
-                time.sleep(1)
-            task = store.task(task_id)
-            if task["status"] in ("submitted", "working", "input-required"):
-                tasks.cancel(chat["id"], task_id)
-            answer = " ".join([str((task["result"] or {}).get("answer") or ""),
-                               *map(str, (task["result"] or {}).get("caveats") or [])])
-            ok, note = grade(answer, asked) if task["status"] == "completed" else (False, f"ended {task['status']}: {task['error']}")
-            runs.append(Run(name, ok, note, time.monotonic() - started, {"steps": task["step"], "answer": answer[:1500]}))
-            print(f"{'PASS' if ok else 'FAIL'} {name} ({task['step']} steps, {time.monotonic() - started:.0f} s): {note}",
+            agent.send(chat["id"], question, level)
+            asked, seen = False, 0
+            while time.monotonic() - started < TIMEOUT and not agent.idle(chat["id"], 1):
+                cards = [e["card"] for e in agent.bus.of(chat["id"], "card") if e.get("state") == "waiting"]
+                if len(cards) > seen:  # answered as the user would
+                    seen = len(cards)
+                    if cards[-1]["type"] == "question":
+                        asked = True
+                        agent.answer(chat["id"], {"text": ANSWERS.get(name, "Use your judgment.")})
+                    else:
+                        agent.answer(chat["id"], {"approved": False})
+            else:
+                if not agent.idle(chat["id"], 0.1):
+                    agent.stop(chat["id"])
+                    agent.idle(chat["id"], 60)
+            replies = [m for m in store.messages(chat["id"]) if m["role"] == "assistant" and m.get("content")]
+            answer = str(replies[-1]["content"]) if replies else ""
+            trace = (store.traces(chat["id"]) or [{"body": {}}])[-1]["body"]
+            steps, how = len(trace.get("steps") or []), trace.get("how", "timed out")
+            ok, note = grade(answer, asked) if how == "done" else (False, f"ended {how}: {trace.get('error')}")
+            runs.append(Run(name, ok, note, time.monotonic() - started, {"steps": steps, "answer": answer[:1500]}))
+            print(f"{'PASS' if ok else 'FAIL'} {name} ({steps} steps, {time.monotonic() - started:.0f} s): {note}",
                   flush=True)
-    return runs, {"model": "Qwen4-35B-A3B (Kaggle)", "thinking": level, "repeats": repeats, "lane": "worker (slot 1)"}
+    return runs, {"model": "Qwen4-35B-A3B (Kaggle)", "thinking": level, "repeats": repeats, "agent": "one agent, slot 0"}

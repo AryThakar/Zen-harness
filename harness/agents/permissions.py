@@ -1,13 +1,10 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""The permission layer: the one place between every agent and every tool.
+"""The permission layer: the one place between the agent and every tool.
 
-    lanes      each lane gets its own tools (registry: main 13, the worker 9)
-    locks      files the running task holds are read-only to main until the task ends: main's write, edit and
-               delete are refused with the way out, and main's scripts can't change them (the sandbox's hook)
     approvals  delete, download and changing a file the user brought return "needs approval"; the agent's human
                step asks the user with a card; on a yes the action is carried out here, by code - the model never
                does it itself, and anything but a yes is a no
-    loops      the same call with the same arguments, already failed in this turn or task, is refused with the
+    loops      the same call with the same arguments, already failed in this turn, is refused with the
                earlier error (loop detection)
 
 Human in the loop (approvals and questions) and sandboxing are guardrails by architecture, not by prompt.
@@ -21,22 +18,13 @@ from harness.rag import ingest
 from harness.tools import files, registry, web
 from harness.tools.core import ToolResult, failed, ok
 
-WRITES = {"write", "edit", "delete"}
-
 
 def guard(ctx: registry.Context, name: str, arguments: dict | None, failed_before: dict[str, str]) -> ToolResult | None:
-    """Why this call is refused before it runs, or None. ``failed_before``: call key -> its error, this turn's or
-    task's."""
+    """Why this call is refused before it runs, or None. ``failed_before``: call key -> its error, this turn's."""
     key = call_key(name, arguments)
     if key in failed_before:
         return failed(f"This exact call already failed: {failed_before[key]} Try another way, or tell the user what "
                       "didn't work.", invalid=True)
-    if ctx.lane == registry.MAIN and name in WRITES and arguments:
-        path = str(arguments.get("path") or "")
-        held = _held(ctx, path)
-        if held:
-            return failed(f"{held} is in use by the running task: it is read-only until the task ends. To change it, "
-                          "pass the request to the task (message_task), or wait for it to finish.", invalid=True)
     return None
 
 
@@ -80,6 +68,3 @@ def call_key(name: str, arguments) -> str:
     return name + ":" + json.dumps(arguments, sort_keys=True, ensure_ascii=False, default=str)
 
 
-def _held(ctx: registry.Context, path: str) -> str | None:
-    want = path.replace("\\", "/").strip().strip("/").casefold()
-    return next((p for p in ctx.locked if p.casefold() == want), None)

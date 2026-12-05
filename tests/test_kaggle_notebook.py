@@ -147,7 +147,7 @@ def test_qwen4_notebook_runs_qwen4_with_its_engram_in_ram():
     assert model.split("/")[0] == engram.split("/")[0] == space["QUANT"]
     assert int(space["LLAMA_BUILD"].lstrip("b")) >= 12969  # llama.cpp's first build with Qwen 4 (#33626)
     assert '"-ot", "per_layer_token_embd=CPU"' in server and 'paths[MODEL_FILES[0]]' in server
-    assert space["CONTEXT"] == 2 * 84224 and '"-np", "2"' in server  # two slots of 84,224 (the approved setup)
+    assert space["CONTEXT"] == 168448 and '"-np", "1"' in server  # one slot of 168,448: Zen is one agent
     assert '"-b", "2048", "-ub", "1024"' in server  # reading measured at 738-927 tokens/s with these batches
     assert server.index("wait_up(") < server.index("warm_engram(force=True)")  # read into RAM after the model loads
     assert '"--presence-penalty", "0.0"' in settings  # Qwen 4's thinking-mode sampling (3.6's was 1.5)

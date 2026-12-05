@@ -1,14 +1,13 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""The event bus: what the page sees live, per chat - both lanes publish, the page's event stream subscribes.
+"""The event bus: what the page sees live, per chat - the agent publishes, the page's event stream subscribes.
 
-    message   a message stored (the user's, a reply, a tool's result, a task event)
-    progress  the model reading its prompt {lane, done, total}
-    thinking  / text   the model's thinking / reply as it is written {lane, text}
-    call      a long tool call being written {lane, name, chars}
-    tool      a tool started or ended {lane, name, status}
+    message   a message stored (the user's, a reply, a tool's result, a message sent while the turn ran)
+    progress  the model reading its prompt {done, total}
+    thinking  / text   the model's thinking / reply as it is written {text}
+    call      a long tool call being written {name, chars}
+    tool      a tool started or ended {name, status}
     card      a question or an approval waiting for the user {card}
-    task      a task record changed {task}
-    turn      main's turn: started, waiting, done, stopped, failed {turn, state}
+    turn      the turn: started, waiting, done, stopped, failed {turn, state}
 """
 
 from __future__ import annotations

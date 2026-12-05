@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The model client: Qwen 4 on the Kaggle notebook's llama-server, through the official OpenAI Python SDK.
 
-One client per lane: main pins slot 0 and the worker slot 1 (``id_slot``), so each keeps its own prompt cache.
+One agent on the server's one slot (``id_slot`` 0): its prompt cache is never shared with another conversation's.
 Every call streams, with llama-server's own fields in ``extra_body``:
 
-    id_slot            the lane's slot (prompt cache kept per lane)
+    id_slot            the slot (0), so the prompt cache stays the agent's
     return_progress    prompt-reading progress streams at once - measured: a cold 72k-token prompt sent its headers
                        after 4.5 s with it, 31 s without; Cloudflare's tunnel drops a request silent for 100 s
     chat_template_kwargs   the thinking level (levels.py)

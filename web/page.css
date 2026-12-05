@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 */
-/* v2's additions to v1's styles (app.css): the thinking level, the live reply, steps, cards, the task card. All
+/* v2's additions to v1's styles (app.css): the thinking level, the live reply, steps, cards. All
    colours come from the theme's tokens, so both themes work. */
 
 .level { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12.5px; margin-right: 6px; }
-.level select, .task-level { background: var(--surface); color: var(--ink); border: 1px solid var(--line);
+.level select { background: var(--surface); color: var(--ink); border: 1px solid var(--line);
   border-radius: 10px; padding: 4px 8px; font: inherit; cursor: pointer; }
 .level-label { white-space: nowrap; }
 #sendBtn .stop-ic { display: none; }
@@ -26,9 +26,6 @@
   max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .step-chip.failed { color: var(--red); }
 .muted.between { font-size: 14px; }
-.event-line { display: flex; gap: 8px; align-items: flex-start; color: var(--muted); font-size: 13px; margin: 14px 0 4px;
-  padding: 8px 12px; border-left: 2px solid var(--line); }
-.event-line svg { width: 16px; height: 16px; flex: none; margin-top: 2px; }
 
 .live { margin: 6px 0; }
 .live-head { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13.5px; }
@@ -53,20 +50,11 @@
 .missing { color: var(--red); font-size: 13px; }
 .page-card .html-frame { height: 440px; }
 
-.task-card { border: 1px solid var(--line); background: var(--surface); border-radius: 16px; padding: 10px 14px;
-  margin: 0 0 10px; box-shadow: var(--shadow); }
-.task-top { display: flex; align-items: center; gap: 10px; }
-.task-top .loader { width: 18px; height: 18px; }
-.task-top b { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.task-status { font-size: 12.5px; color: var(--muted); }
-.task-card.input-required .task-status { color: var(--accent); font-weight: 600; }
-.task-stop { border: 1px solid var(--line); background: transparent; color: var(--ink); border-radius: 10px; padding: 3px 10px;
-  cursor: pointer; font: inherit; font-size: 12.5px; }
-.task-line { font-size: 12.5px; color: var(--muted); margin: 4px 0 0 28px; }
-.task-steps { font-size: 12.5px; color: var(--muted); margin: 4px 0 0 28px; }
-.task-steps ol { margin: 4px 0; padding-left: 18px; max-height: 160px; overflow: auto; }
 
 .file-row { display: flex; align-items: center; gap: 10px; padding: 8px 4px; border-bottom: 1px solid var(--line); }
 .file-row a { flex: 1; color: var(--ink); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-row.scratch a { color: var(--muted); }
 .drawer-foot { display: flex; gap: 8px; }
+
+/* a message sent while the turn worked: it joined the turn between two steps */
+.user.steer { margin: 10px 0; }
