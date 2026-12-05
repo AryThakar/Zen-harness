@@ -96,7 +96,7 @@ class Main:
     def running(self, chat_id: str) -> bool:
         """Whether a turn of this chat is working now (not waiting for the user) - the page's live dot."""
         loop = self._loops.get(chat_id)
-        return bool(loop and loop._busy.is_set() and not loop.waiting)
+        return bool(loop and loop.active and not loop.waiting)
 
     def waiting(self, chat_id: str) -> dict | None:
         """The card a paused turn waits on ({turn, card}), or None."""
@@ -354,6 +354,7 @@ class _ChatLoop:
         self.later: list = []  # items that arrived while a turn waited for the user
         self.cancel = threading.Event()
         self.waiting: dict | None = None  # {"turn", "card"} while a turn waits for an answer
+        self.active: str | None = None  # the turn working now (from its start to its end, waits included)
         self._busy = threading.Event()
         threading.Thread(target=self._run, daemon=True, name=f"main-{chat_id}").start()
 
@@ -443,6 +444,7 @@ class _ChatLoop:
     def _stream(self, turn: str, value) -> None:
         main, chat_id = self.main, self.chat_id
         config = {"configurable": {"thread_id": f"turn-{turn}"}, "recursion_limit": 4 * MAX_ROUNDS + 20}
+        self.active = turn
         main.bus.publish(chat_id, {"type": "turn", "turn": turn, "state": "running"})
         try:
             for event in main.graph.stream(value, config, stream_mode="custom"):
@@ -470,20 +472,22 @@ class _ChatLoop:
         answer = next((m for m in reversed(messages) if m["role"] == "assistant"), {})
         calls = [{"name": c["function"]["name"], "arguments": c["function"]["arguments"]}
                  for m in messages if m["role"] == "assistant" for c in m.get("tool_calls") or []]
-        chat = main.store.chat(chat_id)
-        try:
-            _, index = main.open_workspace(chat)
-            if index is not None and how == "done":
+        trace = main._traces.pop(turn, {})
+        trace.update(how=how, error=error, seconds=round(time.time() - trace.get("started", time.time()), 2))
+        main.store.add_trace(chat_id, turn, trace)
+        main._failed.pop(turn, None)
+        main._snapshots.pop(turn, None)
+        main.saver.delete_thread(config["configurable"]["thread_id"])
+        self.active = None
+        main.bus.publish(chat_id, {"type": "turn", "turn": turn, "state": how})  # the user's reply is done: say so first
+        # then the turn goes into chat memory (search_knowledge in="chats") - an embedding on the search model, which
+        # can wait behind an index filling in vectors (measured: the reply's "done" came ~50 s after its last word
+        # when memory came first)
+        if how == "done":
+            _, index = main.open_workspace(main.store.chat(chat_id))
+            if index is not None:
                 remember_turn(index, chat_id, asked, str(answer.get("content") or ""), calls,
                               messages[0]["created"] if messages else None)
-        finally:
-            trace = main._traces.pop(turn, {})
-            trace.update(how=how, error=error, seconds=round(time.time() - trace.get("started", time.time()), 2))
-            main.store.add_trace(chat_id, turn, trace)
-            main._failed.pop(turn, None)
-            main._snapshots.pop(turn, None)
-            main.saver.delete_thread(config["configurable"]["thread_id"])
-            main.bus.publish(chat_id, {"type": "turn", "turn": turn, "state": how})
 
 
 # ---------------------------------------------------------------- message shapes
