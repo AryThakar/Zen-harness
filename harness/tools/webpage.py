@@ -995,6 +995,9 @@ def _html_text(body: bytes, charset: str | None, base: str = "") -> tuple[str | 
     candidates = (doc.xpath("//article") or doc.xpath("//main") or doc.xpath("//*[@role='main']")
                   or doc.xpath("//body") or [doc])
     root = max(candidates, key=lambda e: len(e.text_content()))
+    pictures = _content_pictures(root, base)
+    if pictures:
+        meta["pictures"] = pictures
     # Menus and sidebars marked only by class or id ('sidebar', 'related', 'breadcrumb' ...) - unless
     # the element holds most of the page's text, which makes it the content, whatever its name.
     total = len(root.text_content()) or 1
@@ -1054,6 +1057,33 @@ def _page_meta(doc, base: str) -> dict:
            "og_title": meta("og:title", "twitter:title"),
            "language": (doc.get("lang") or "").split("-")[0] or None}
     return {k: v for k, v in out.items() if v}
+
+
+PICTURES_KEPT = 8
+TINY = 100  # pixels: a picture marked smaller than this on a side is an icon or a tracker, not content
+
+
+def _content_pictures(root, base: str) -> list[dict]:
+    """The pictures in a page's main content - their addresses and what their alt text says - so the model can show
+    one in the chat (display only: shown from the web, not saved). Icons, trackers, inline data and SVG are left out."""
+    out, seen = [], set()
+    for img in root.xpath(".//img"):
+        src = img.get("src") or img.get("data-src") or img.get("data-lazy-src") or ""
+        if not src or src.startswith("data:") or src.lower().split("?")[0].endswith(".svg"):
+            continue
+        try:
+            if any(int(img.get(side) or TINY) < TINY for side in ("width", "height")):
+                continue
+        except ValueError:
+            pass
+        url = urljoin(base, src.strip())
+        if not url.startswith(("http://", "https://")) or url in seen:
+            continue
+        seen.add(url)
+        out.append({"url": url, **({"alt": " ".join(img.get("alt").split())[:120]} if img.get("alt") else {})})
+        if len(out) == PICTURES_KEPT:
+            break
+    return out
 
 
 def _site(url: str) -> str:

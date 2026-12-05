@@ -186,11 +186,12 @@ class Main:
             name, call_id = call["function"]["name"], call["id"]
             args = _arguments(call["function"]["arguments"])
             tool = registry.TOOLS.get(name)
-            writer({"type": "tool", "name": name, "status": "running"})
+            writer({"type": "tool", "id": call_id, "name": name, "input": args, "status": "running"})
             started = time.monotonic()
             if tool is not None and tool.kind == "human" and args:
                 if card:
-                    result = failed("Not asked: one question or approval at a time - ask again after the answer.")
+                    result = failed("Not asked: one question at a time, and not with approvals waiting - ask again "
+                                    "after the answer.")
                 else:
                     card = {"type": "question", "id": uuid.uuid4().hex[:8], "call_id": call_id,
                             "question": str(args.get("question", "")), "options": list(args.get("options") or [])[:6]}
@@ -198,11 +199,13 @@ class Main:
             else:
                 result = permissions.run(ctx, name, args, self._failed.setdefault(turn, {}))
                 if result.status == "needs_approval":
-                    if card:
-                        result = failed("Not done: one question or approval at a time - ask again after the answer.")
-                    else:
-                        card = {"type": "approval", "id": uuid.uuid4().hex[:8], "call_id": call_id,
-                                "summary": result.approval["summary"], "approval": result.approval}
+                    if card and card["type"] == "question":
+                        result = failed("Not done: a question is waiting - ask for this after the answer.")
+                    else:  # approvals asked in one step go on one card: the user answers them together
+                        card = card or {"type": "approval", "id": uuid.uuid4().hex[:8], "items": []}
+                        card["items"].append({"call_id": call_id, "summary": result.approval["summary"],
+                                              "approval": result.approval})
+                        card["summary"] = " · ".join(i["summary"] for i in card["items"])
                         continue
             self._tool_done(chat_id, turn, call_id, name, result, time.monotonic() - started, writer)
             pictures += result.pictures
@@ -222,14 +225,16 @@ class Main:
             chat = self.store.chat(chat_id)
             ws, index = self.open_workspace(chat)
             ctx = registry.Context(ws, index, chat_id)
-            result = permissions.carry_out(ctx, card["approval"], bool(answer.get("approved")))
-        elif answer.get("skipped"):
+            for item in card["items"]:  # one answer for the card: each action carried out (or not) by code
+                result = permissions.carry_out(ctx, item["approval"], bool(answer.get("approved")))
+                self._tool_done(chat_id, turn, item["call_id"], "approval", result, 0.0, get_stream_writer())
+            return {"card": None}
+        if answer.get("skipped"):
             result = ok({"answer": None, "note": "The user skipped the question: go on with the most likely reading "
                                                  "and say which you chose."})
         else:
             result = ok({"answer": answer.get("choice") or answer.get("text") or ""})
-        self._tool_done(chat_id, turn, card["call_id"], "ask_user" if card["type"] == "question" else "approval",
-                        result, 0.0, get_stream_writer())
+        self._tool_done(chat_id, turn, card["call_id"], "ask_user", result, 0.0, get_stream_writer())
         return {"card": None}
 
     def _validate(self, state: TurnState) -> dict:
@@ -302,7 +307,7 @@ class Main:
 
     def _tool_done(self, chat_id, turn, call_id, name, result: ToolResult, seconds: float, writer) -> None:
         self._store(chat_id, turn, "tool", {"role": "tool", "tool_call_id": call_id, "content": result.for_model()})
-        writer({"type": "tool", "name": name, "status": result.status, "files": result.files})
+        writer({"type": "tool", "id": call_id, "name": name, "status": result.status, "files": result.files})
         self._traces.setdefault(turn, {}).setdefault("tools", []).append(
             {"name": name, "status": result.status, "seconds": round(seconds, 2)})
 

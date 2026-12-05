@@ -108,7 +108,7 @@ def test_site_restricts_results():
 
 PUBLIC = {"news.example.com": "93.184.216.34", "anime.example.com": "93.184.216.40", "data.example.com": "93.184.216.41", "docs.example.com": "93.184.216.35", "wiki.example.com": "93.184.216.36",
           "sneaky.example.com": "10.0.0.5", "rebind.example.com": "127.0.0.1", "app.example.com": "93.184.216.37",
-          "shop.example.com": "93.184.216.38"}
+          "shop.example.com": "93.184.216.38", "zoo.example.com": "93.184.216.39"}
 
 
 def resolve(host, port, proto=0):
@@ -614,3 +614,68 @@ def test_an_excel_link_shows_its_first_rows():
         "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"})})
     r = read_webpage("https://data.example.com/t.xlsx", http=http, resolve=resolve).result
     assert "city, temp" in r["text"] and "Pune,31" in r["text"] and "XLSX" in r["note"]
+
+
+# ---------------------------------------------------------------- shown from the web (display only)
+GALLERY = b"""<html><head><title>Red pandas</title><meta property="og:image" content="/img/cover.jpg">
+<meta name="description" content="All about red pandas."></head><body><main><h1>Red pandas</h1>
+<p>Red pandas live in the eastern Himalayas and eat mostly bamboo.</p>
+<img src="/img/panda-tree.jpg" alt="A red panda in a tree" width="800" height="600">
+<img src="/img/pixel.gif" width="1" height="1"><img src="data:image/png;base64,AAAA">
+<img data-src="https://cdn.example.com/panda-snow.jpg" alt="In the snow"></main></body></html>"""
+
+
+def test_a_page_read_gives_its_pictures_to_show():
+    from harness.tools.web import web_fetch
+    http = site({"https://zoo.example.com/pandas": httpx.Response(200, content=GALLERY,
+                                                                   headers={"content-type": "text/html"})})
+    r = web_fetch("https://zoo.example.com/pandas", http=http, resolve=resolve)
+    pictures = r.result["pictures"]
+    assert pictures[0] == {"url": "https://zoo.example.com/img/cover.jpg", "alt": "the page's preview picture"}
+    assert {"url": "https://zoo.example.com/img/panda-tree.jpg", "alt": "A red panda in a tree"} in pictures
+    assert {"url": "https://cdn.example.com/panda-snow.jpg", "alt": "In the snow"} in pictures
+    assert not any("pixel" in p["url"] or p["url"].startswith("data:") for p in pictures)  # trackers and inline out
+    assert "not saved" in r.result["pictures_note"] and r.result["description"] == "All about red pandas."
+
+
+def test_image_search_gives_addresses_sizes_and_pages_and_falls_back_to_the_next_engine():
+    from harness.tools.web import web_search as search
+    asked = []
+
+    def images(query, backend):
+        asked.append(backend)
+        if backend == "bing":
+            raise RuntimeError("blocked")
+        return [{"title": "Red panda", "image": "https://upload.example.org/panda.jpg", "width": 800, "height": 600,
+                 "url": "https://commons.example.org/panda", "source": "Commons"},
+                {"title": "insecure", "image": "http://old.example.org/p.jpg", "width": 1, "height": 1, "url": "x"}]
+    r = search("red panda", kind="images", images=images)
+    assert asked == ["bing", "duckduckgo"] and r.result["images"] == [
+        {"image": "https://upload.example.org/panda.jpg", "title": "Red panda", "size": "800x600",
+         "page": "https://commons.example.org/panda", "site": "Commons"}]
+    assert "![caption](its address)" in r.result["note"]
+
+
+def test_video_search_gives_youtube_videos_with_their_thumbnails():
+    from harness.tools.web import web_search as search
+    found = engine([{"title": "Red panda documentary", "href": "https://www.youtube.com/watch?v=abcdefghijk",
+                     "body": "x"}, {"title": "Not a video", "href": "https://example.com/p", "body": "y"}])
+    r = search("red panda documentary", kind="videos", engine=found)
+    assert r.result["videos"] == [{"title": "Red panda documentary", "url": "https://www.youtube.com/watch?v=abcdefghijk",
+                                   "thumbnail": "https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg"}]
+
+
+def test_a_site_that_refused_is_not_tried_again_in_that_chat():
+    from harness.tools import web as web_tools
+    check = "<html><head><title>Just a moment...</title></head><body><p>Verifying you are human.</p></body></html>"
+    calls = []
+
+    def handler(request):
+        calls.append(str(request.url))
+        return httpx.Response(200, content=check.encode(), headers={"content-type": "text/html"})
+    http = httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=False)
+    first = web_tools.web_fetch("https://shop.example.com/a", chat_id="chat-1", http=http, resolve=resolve)
+    again = web_tools.web_fetch("https://shop.example.com/b", chat_id="chat-1", http=http, resolve=resolve)
+    other = web_tools.web_fetch("https://shop.example.com/b", chat_id="chat-2", http=http, resolve=resolve)
+    assert first.result["reason"] == "blocked" and "refused earlier in this chat" in again.result["error"]
+    assert len(calls) == 2 and other.result["reason"] == "blocked"  # another chat tries for itself

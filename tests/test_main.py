@@ -286,3 +286,41 @@ def test_the_time_stamp_carries_the_time_zone():
     from harness.agents import notes, prompts
     stamped = prompts.stamp(datetime(2026, 12, 5, 9, 30, tzinfo=timezone(timedelta(hours=5, minutes=30))))
     assert stamped == "[Sat 05 Dec 2026, 09:30 UTC+05:30]" and notes.without_notes(stamped + " Hello.") == "Hello."
+
+
+def test_a_web_picture_shown_must_come_from_a_tool(tmp_path):
+    s = Setup(tmp_path, ["Here: ![Panda](https://made.up/panda.jpg)", "I couldn't find a picture to show."])
+    s.say("show me a red panda")
+    check = [m for m in s.store.messages(s.chat["id"]) if m["kind"] == "check"][0]
+    assert "https://made.up/panda.jpg" in check["content"] and "no search or page you read" in check["content"]
+
+
+def test_a_web_picture_from_a_search_is_shown_without_any_approval(tmp_path, monkeypatch):
+    from harness.tools import web
+    monkeypatch.setattr(web, "_ddgs_images", lambda q, backend: [
+        {"title": "Panda", "image": "https://upload.example.org/panda.jpg", "width": 9, "height": 9,
+         "url": "https://commons.example.org/p", "source": "Commons"}])
+    s = Setup(tmp_path, [call("web_search", query="red panda", kind="images"),
+                         "Here: ![A red panda](https://upload.example.org/panda.jpg)"])
+    s.say("show me a red panda")
+    assert "check" not in s.kinds() and "card" not in s.kinds()  # shown: no file, no approval
+    assert s.ws.paths() == []
+
+
+def test_several_downloads_in_one_step_are_one_approval(tmp_path, monkeypatch):
+    from harness.tools import web
+    monkeypatch.setattr(web.webpage, "look", lambda url, **k: {"url": url, "name": url.rsplit("/", 1)[1],
+                                                               "host": "example.org", "bytes": 1024})
+    got = []
+    monkeypatch.setattr(web, "carry_out_download", lambda ws, approval, **k: (
+        got.append(approval["name"]), web.ok({"path": approval["name"]}))[1])
+    s = Setup(tmp_path, [{"text": "", "calls": [call("download", url="https://example.org/a.png"),
+                                                call("download", url="https://example.org/b.png")]},
+                         "Both are in your files."])
+    s.say("download both", wait=False)
+    card = s.waiting()
+    assert card["type"] == "approval" and len(card["items"]) == 2 and "a.png" in card["summary"]
+    s.main.answer(s.chat["id"], {"approved": True})
+    assert s.main.idle(s.chat["id"], 10) and got == ["a.png", "b.png"]
+    tools = [m for m in s.store.messages(s.chat["id"]) if m["role"] == "tool"]
+    assert len(tools) == 2  # each call gets its result

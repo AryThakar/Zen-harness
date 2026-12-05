@@ -8,6 +8,8 @@ says what to fix. (Guardrails as named techniques: zen-v2/03-blueprint.md, secti
                       and k/M/bn) - checked when the turn used tools, from MIN_UNGROUNDED numbers up
     currency          no currency sign the data never had (measured: "$" added to a cafe's sales in v1, and once in
                       v2's placement test)
+    web media         a picture or video shown by its web address (display only, not saved) is one a search or a
+                      page read returned - a made-up address looks right and shows nothing
     still broken      a file this turn wrote whose latest check says broken (a page that failed in the browser, code
                       that doesn't parse) isn't placed as if it worked (v1: "Here's your game!" for a game whose script
                       failed on line 478)
@@ -39,6 +41,11 @@ def check_reply(text: str, *, exists, evidence: list[str], used_tools: bool,
     if not text.strip():
         return ["Your reply was empty: answer the user."]
     problems = []
+    seen = " ".join(evidence)
+    unknown = [u for u in shown_from_web(text) if u not in seen]
+    if unknown:
+        problems.append(f"Your reply shows {unknown[0]}, an address no search or page you read returned: show only "
+                        "pictures and videos your tools found (a made-up address looks right and shows nothing).")
     for path, why in (broken or {}).items():
         if path in placed_paths(text):
             problems.append(f"You place {path}, but its last check says: {why} Fix it first, or say plainly that it "
@@ -55,6 +62,11 @@ def check_reply(text: str, *, exists, evidence: list[str], used_tools: bool,
     if used_tools:
         problems += grounding(text, evidence)
     return problems
+
+
+def shown_from_web(text: str) -> list[str]:
+    """Web addresses the reply shows as pictures or videos (![...](https://...)): display only, from the web."""
+    return list(dict.fromkeys(p for bang, p in PLACED.findall(text) if bang and re.match(r"^https?://", p)))
 
 
 def still_broken(turn: list[dict]) -> dict[str, str]:
