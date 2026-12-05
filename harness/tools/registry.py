@@ -117,13 +117,20 @@ _add(Tool("run_python", (
 
 # ---------------------------------------------------------------- knowledge and the web
 _add(Tool("search_knowledge", (
-    "Search everything Zen has seen: the workspace's files (documents, code, pictures, tables), earlier "
-    "conversations, and web pages read in the last 30 days. Returns the best passages with their sources: cite "
-    "them. Search before saying something isn't known."),
+    "Search everything Zen has seen: the workspace's files (documents, code, pictures, tables, charts), earlier "
+    "conversations, and web pages read in the last 30 days. Returns the best passages with where they are (file, "
+    "page, section): cite them, and read(path, page=...) to see more. kind keeps to one kind of file; files keeps to "
+    "the files named; results='files' lists each matching file once instead (which files mention X, how many "
+    "pictures show Y). Search before saying something isn't known."),
     _schema(["query"], query=_d("what to find, in words the answer would use", **S),
-            **{"in": _d("files, chats, web or all (default)", **S, enum=["files", "chats", "web", "all"])}),
-    run=lambda ctx, query, **kw: rag_search.search_knowledge(ctx.index, query, kw.get("in", "all"),
-                                                              chat_id=ctx.chat_id, visible_since=ctx.visible_since)))
+            **{"in": _d("files, chats, web or all (default)", **S, enum=["files", "chats", "web", "all"])},
+            kind=_d("only this kind of file", **S, enum=list(rag_search.KINDS)),
+            files=_d("search only inside these files (paths)", **LIST),
+            results=_d("passages (default) or files", **S, enum=["passages", "files"]),
+            start=_d("where the next results start, as the last search said", **I)),
+    run=lambda ctx, query, files=None, kind=None, results="passages", start=0, **kw: rag_search.search_knowledge(
+        ctx.index, query, kw.get("in", "all"), kind=kind, files=files, results=results, start=start, ws=ctx.ws,
+        chat_id=ctx.chat_id, visible_since=ctx.visible_since)))
 
 _add(Tool("pin", (
     "Pin a file to this chat (or unpin it: on=false). While it is pinned, the parts of it that match each message - "

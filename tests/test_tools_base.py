@@ -282,3 +282,33 @@ def test_a_scanned_pdf_is_shown_as_pictures_of_its_pages(ws):
     assert "start=4" in out.result["next"] and "scanned" in out.result["note"]
     rest = files.read(ws, "scan.pdf", start=4)
     assert len(rest.pictures) == 1 and "next" not in rest.result
+
+
+def test_search_by_kind_inside_chosen_files_and_by_file(ws, tmp_path):
+    index = SearchIndex(tmp_path / "index.db", HashEmbedder())
+    ws.put("lease.md", b"# Rent\n\nThe rent for the flat is 900 euros a month, due on the first day of each month.")
+    ws.put("budget.md", b"# Housing\n\nRent of 900 euros is the biggest monthly cost, ahead of food and travel.")
+    ws.put("rent.py", b"RENT = 900  # euros a month\nprint(RENT * 12)\n")
+    sync(ws, index)
+    inside = search_knowledge(index, "rent euros", files=["Lease.md"], ws=ws).result["passages"]
+    assert inside and all(p["source"].startswith("lease.md") for p in inside)
+    code = search_knowledge(index, "rent", kind="code", ws=ws).result["passages"]
+    assert [p["source"].split(" ")[0] for p in code] == ["rent.py"]
+    listed = search_knowledge(index, "rent 900 euros", "files", results="files", ws=ws).result
+    assert {f["path"] for f in listed["files"]} == {"lease.md", "budget.md", "rent.py"}
+    assert listed["count"].startswith("3 files matched") and "about" in listed["files"][0]
+    with pytest.raises(ToolError):
+        search_knowledge(index, "rent", files=["missing.md"], ws=ws)
+
+
+def test_search_pages_through_its_results(ws, tmp_path):
+    from harness.rag import search as search_module
+    index = SearchIndex(tmp_path / "index.db", HashEmbedder())
+    for n in range(12):
+        ws.put(f"note-{n:02}.md", f"The kiwi note number {n} talks about kiwi fruit.".encode())
+    sync(ws, index)
+    first = search_knowledge(index, "kiwi fruit", ws=ws).result
+    assert len(first["passages"]) == search_module.TOP and "start=8" in first["next"]
+    rest = search_knowledge(index, "kiwi fruit", start=8, ws=ws).result
+    seen = {p["source"] for p in first["passages"]} & {p["source"] for p in rest["passages"]}
+    assert len(rest["passages"]) == 4 and not seen and "next" not in rest
