@@ -48,7 +48,7 @@ from harness.tools import registry
 from harness.tools.core import ToolResult, ok
 from harness.tools.workspace import AGENT_FILE
 
-from . import context, permissions, prompts, validation
+from . import context, notes, permissions, prompts, validation
 from .events import EventBus
 
 MAX_ROUNDS = 60  # model steps a turn: a long analysis took 9-20, building and testing a program up to ~30
@@ -142,8 +142,11 @@ class Main:
             history = history + [{"role": "user", "kind": "check", "content": prompts.NO_TOOLS_LEFT if last_round else
                                   prompts.STEPS_LEFT.format(left=MAX_ROUNDS - state["steps"])}]
         count = lambda m: model.count_tokens(m, tools, level)  # noqa: E731
-        sent, window = context.fit(system, history, context.cap(model.slot_tokens), count,
-                                   context.Window.load(chat["window"]))
+        before = context.Window.load(chat["window"])
+        sent, window = context.fit(system, history, context.cap(model.slot_tokens), count, before)
+        if window.dropped > before.dropped:  # old turns just left the window: the turn's message says so, once
+            history = self._note_cut(ws, history, window.dropped)
+            sent, window = context.fit(system, history, context.cap(model.slot_tokens), count, window)
         self.store.update_chat(chat_id, window=window.dump())
         writer = get_stream_writer()
         started = time.monotonic()
@@ -152,6 +155,8 @@ class Main:
                                on_event=lambda kind, data: writer({"type": kind, **data}))
         self._step(state["turn"], reply, time.monotonic() - started)
         msg = reply.message()
+        if msg.get("content"):
+            msg["content"] = notes.without_notes(msg["content"])  # the app's notes, copied: out
         if reply.cut_call:
             self._store(chat_id, state["turn"], "assistant", msg)
             self._store(chat_id, state["turn"], "check", {"role": "user", "content": (
@@ -247,7 +252,20 @@ class Main:
     def _steer(self, chat_id: str, turn: str) -> None:
         """Messages the user sent while this turn ran join it here, before the model's next step."""
         for payload in self._loop(chat_id).steers():
-            self._store(chat_id, turn, "steer", {"role": "user", "content": user_content(payload)})
+            self._store(chat_id, turn, "steer", {"role": "user", "content": user_content(payload),
+                                                 "text": payload["text"], "attached": payload.get("attached") or []})
+
+    def _note_cut(self, ws, history: list[dict], dropped: int) -> list[dict]:
+        """The turn's own message gets the cut's note (notes.cut_note) - stored, so the prompt stays the same from
+        here until the next cut. Returns the history with it."""
+        starts = context.turn_starts(history)
+        at = starts[-1]
+        message = history[at]
+        note, now = notes.cut_note(ws, history[:starts[dropped]], dropped, notes.started(history))
+        body = {k: v for k, v in message.items() if k not in ("id", "turn", "kind", "created")}
+        body.update(content=f"{body.get('base') or body['content']}\n\n{note}", seen=now)
+        self.store.update_message(message["id"], body)
+        return [*history[:at], {**message, **body}, *history[at + 1:]]
 
     def _tool_done(self, chat_id, turn, call_id, name, result: ToolResult, seconds: float, writer) -> None:
         self._store(chat_id, turn, "tool", {"role": "tool", "tool_call_id": call_id, "content": result.for_model()})
@@ -345,7 +363,13 @@ class _ChatLoop:
             return None  # no question is waiting: nothing to answer
         chat = main.store.chat(chat_id)
         turn = uuid.uuid4().hex[:12]
-        main._store(chat_id, turn, "user", {"role": "user", "content": user_content(payload)})
+        ws, _ = main.open_workspace(chat)
+        before = next((m["seen"] for m in reversed(main.store.messages(chat_id, sent_only=True))
+                       if m["kind"] == "user" and m.get("seen") is not None), None)
+        note, now = notes.workspace_note(ws, before)  # the files: all of them first, then only what changed
+        base = "\n\n".join(x for x in (user_content(payload), note) if x)
+        main._store(chat_id, turn, "user", {"role": "user", "content": base, "base": base, "text": payload["text"],
+                                            "attached": payload.get("attached") or [], "seen": now})
         main.store.update_chat(chat_id, level=payload["level"],
                                **({"title": payload["text"][:TITLE_CHARS]} if chat["title"] == "New chat" else {}))
         level = payload["level"]
@@ -389,7 +413,7 @@ class _ChatLoop:
     def _end(self, turn: str, config: dict, how: str, error: str | None = None) -> None:
         main, chat_id = self.main, self.chat_id
         messages = [m for m in main.store.messages(chat_id, sent_only=True) if m.get("turn") == turn]
-        asked = "\n".join(str(m.get("content") or "") for m in messages if m["kind"] in ("user", "steer"))
+        asked = "\n".join(str(m.get("text") or m.get("content") or "") for m in messages if m["kind"] in ("user", "steer"))
         answer = next((m for m in reversed(messages) if m["role"] == "assistant"), {})
         calls = [{"name": c["function"]["name"], "arguments": c["function"]["arguments"]}
                  for m in messages if m["role"] == "assistant" for c in m.get("tool_calls") or []]

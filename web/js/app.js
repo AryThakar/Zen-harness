@@ -174,10 +174,11 @@ function turnEl(turn) {
 function show(m, { replay = false, answered = new Set() } = {}) {
   document.body.classList.remove("empty");
   if (m.kind === "user" || m.kind === "steer") {
-    const text = String(m.content).replace(/^\[[^\]]+\]\s*/, "");
-    const [said, attached] = text.split(/\n\[Attached: /);
+    // what the user typed (the message the model reads also carries the app's notes: the workspace, a cut)
+    const said = m.text ?? String(m.content).replace(/^\[[^\]]+\]\s*/, "").split(/\n\[Attached: /)[0];
+    const attached = m.attached || [];
     const el = h("div", { class: `user enter${m.kind === "steer" ? " steer" : ""}` }, h("p", {}, said));
-    if (attached) el.prepend(h("div", { class: "user-files" }, ...attached.replace(/\]$/, "").split(", ").map(p =>
+    if (attached.length) el.prepend(h("div", { class: "user-files" }, ...attached.map(p =>
       h("a", { class: "chip", href: fileUrl(S.ws.id, p), target: "_blank" }, p))));
     if (m.kind === "user") { thread.append(el); turnEl(m.turn); }
     else {  // sent while the turn ran: it joined the turn between two steps, so it shows there

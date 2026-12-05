@@ -95,3 +95,16 @@ def test_an_upload_returns_at_once_and_the_index_shows_its_progress(setup):
     assert indexer_for(*parts.workspace(ws["id"])).wait(10)
     state = client.get(f"/api/workspaces/{ws['id']}/index").json()
     assert state["running"] is False and state["passages"]["document"] == 1 and state["error"] is None
+
+
+def test_the_status_asks_the_connected_model(tmp_path):
+    class Hub:
+        endpoint = object()
+
+        def model_for(self, cancel):
+            return ScriptedModel([], slot_tokens=168_448)
+
+    parts = Parts(Store(tmp_path / "data"), lambda cancel: ScriptedModel([]), HashEmbedder, checkpoints=tmp_path / "c.db")
+    with TestClient(create_app(parts, Hub())) as client:
+        status = client.get("/api/status").json()
+    assert status["slot_tokens"] == 168_448 and [lvl["value"] for lvl in status["levels"]] == ["low", "high", "max"]

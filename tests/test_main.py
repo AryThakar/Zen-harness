@@ -209,3 +209,46 @@ def test_a_picture_a_tool_showed_goes_to_the_model_as_a_picture(tmp_path):
     sent = s.model.requests[1]["messages"]
     parts = [m for m in sent if isinstance(m.get("content"), list)][-1]["content"]
     assert parts[1]["type"] == "image_url" and parts[1]["image_url"]["url"].startswith("data:image/png;base64,")
+
+
+def test_the_workspace_rides_on_the_users_messages_all_first_then_only_changes(tmp_path):
+    s = Setup(tmp_path, ["one", "two", "three"])
+    s.ws.put("sales.csv", b"a\n1\n")
+    s.ws.put("work/tmp.txt", b"x")
+    s.say("hi")
+    s.ws.put("notes.md", b"new")
+    s.say("again")
+    s.say("third")
+    users = [m for m in s.store.messages(s.chat["id"]) if m["kind"] == "user"]
+    assert "[Workspace now:\nsales.csv" in users[0]["content"] and "work/" not in users[0]["content"]
+    assert "[Workspace changes since the last message:\n+ notes.md" in users[1]["content"]
+    assert "Workspace" not in users[2]["content"] and users[2]["text"] == "third"  # nothing changed: no note
+
+
+def test_a_cut_tells_the_turn_what_left_and_carries_standing_instructions(tmp_path, monkeypatch):
+    from harness.agents import context
+    s = Setup(tmp_path, ["Oui.", "D'accord."])
+    s.say("From now on, always answer in French. " + "filler words here " * 300)
+    first = s.model.requests[0]
+    base = s.model.count_tokens(first["messages"][:1], first["tools"])
+    monkeypatch.setattr(context, "WINDOW", base + 600)
+    s.say("and now?")
+    turn2 = [m for m in s.store.messages(s.chat["id"]) if m["kind"] == "user"][-1]
+    assert "1 earlier turn of this chat is out of view" in turn2["content"] and "This chat started" in turn2["content"]
+    assert "always answer in French" in turn2["content"] and "[Workspace now:" in turn2["content"]
+    assert not any("filler words" in str(m.get("content")) for m in s.model.requests[-1]["messages"])
+
+
+def test_an_earlier_turns_bulk_goes_once_it_ends(tmp_path):
+    s = Setup(tmp_path, [call("read", path="big.txt"), "It is long.", "Next answer."])
+    s.ws.put("big.txt", b"a line of the long file\n" * 800)
+    s.say("read big.txt")
+    s.say("and then?")
+    tool = [m for m in s.model.requests[-1]["messages"] if m["role"] == "tool"][0]
+    assert len(tool["content"]) < 3_200 and "an earlier result, shortened" in tool["content"]
+
+
+def test_copies_of_the_apps_notes_are_taken_out_of_a_reply(tmp_path):
+    s = Setup(tmp_path, ["[Fri 04 Dec 2026, 14:05] The answer is 4.\n[Workspace now:\nx.csv: table, 3 bytes]"])
+    s.say("2+2?")
+    assert s.reply() == "The answer is 4."

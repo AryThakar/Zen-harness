@@ -223,7 +223,7 @@ def create_app(parts: Parts | None = None, hub: ModelHub | None = None) -> FastA
         hub_ = request.app.state.hub
         if hub_ is None or hub_.endpoint is None:
             return {"model": "not connected", "message": "Paste the Kaggle notebook's Zen code.", "levels": LEVELS}
-        model = hub_.model_for("main", None)
+        model = hub_.model_for(None)
         state, message = model.health()
         return {"model": state, "message": message, "slot_tokens": model.slot_tokens, "levels": LEVELS}
 

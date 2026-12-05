@@ -7,18 +7,22 @@ squeezed; the prompt is. WINDOW, not the whole slot: writing slows as the prompt
 on a short prompt, 39.4 at 16k, 27.4 at 68k), and a full re-read after a cut costs about a second per 1,000 tokens -
 so on the one 168k slot the prompt stops at 90k, and everything past it goes to the reply's room (thinking at Max).
 
-While the prompt fits, nothing changes: the conversation is append-only, so the server's prompt cache reuses it.
-When it passes the cap, the ladder (05-limits-tools-thinking.md, R3) removes what is worth least, in order:
+After the turn, its bulk goes - once, when the next turn starts (v1 measured why: a 15-turn chat carried two whole
+games and a 747-line program, 57k of its 64k tokens, and every cut then re-read 41k tokens, 58 s for one step):
 
-    1. thinking from earlier turns            (Qwen 4's template keeps it all by default)
-    2. earlier tool results -> a short stub    (the file or page still has them: read it again)
-    3. earlier long call arguments -> cut      (a written file's whole text: the file has it)
-    4. the oldest whole turns, down to 75% of the cap
+    1. its thinking                            (Qwen 4's template keeps every turn's by default)
+    2. its tool results -> their first STUB_RESULT characters   (the file or page still has them: read it again)
+    3. its long call arguments -> cut          (a written file's whole text: the file has it)
 
-Each step is sticky - the cut stays where it is (the chat's ``window``) until the prompt outgrows the cap again - so
-the prompt's beginning stays the same for many turns and the cache keeps working. A turn that alone outgrows the
-cap (a long job) shortens its own older results, newest kept whole. Dropped turns stay findable:
-every turn is indexed (search_knowledge in="chats"). Pictures: the newest PICTURES stay attached.
+So the prompt changes only at the turn just ended - the server re-reads that much, never the whole chat. Its answer
+and the user's words stay whole. Then, only when the prompt passes the cap:
+
+    4. the oldest whole turns, down to 75% of the cap - sticky (the chat's ``window``): the cut stays where it is until
+       the prompt outgrows the cap again, so the prompt's beginning stays the same for many turns and the cache works
+
+A turn that alone outgrows the cap (a long job) shortens its own older results, newest kept whole. Dropped turns stay
+findable: every turn is indexed (search_knowledge in="chats"), and the turn's message says how many left (notes.py).
+Pictures: the newest PICTURES stay attached, whichever turn they are in.
 
 How much to cut is found by binary search over exact counts (a few calls, only when the cap is passed).
 """
@@ -33,7 +37,7 @@ REPLY_ROOM = 16_384
 WINDOW = 90_000       # the prompt's cap in tokens, whatever the slot (see above)
 HEADROOM = 0.25
 PICTURES = 6
-STUB_RESULT = 1_000   # characters an earlier result keeps
+STUB_RESULT = 3_000   # characters an earlier turn's tool result keeps
 STUB_ARG = 400        # characters an earlier long argument keeps
 KEEP_WHOLE = 2        # inside one turn, the newest results kept whole
 
@@ -43,7 +47,7 @@ Count = Callable[[list[dict]], int]
 @dataclass
 class Window:
     """The sticky cut of one conversation (kept on the chat)."""
-    leaned: int = 0    # turns from the start with rungs 1-3 applied
+    leaned: int = 0    # turns from the start with their bulk gone (1-3): every turn before the current one
     dropped: int = 0   # turns from the start dropped (rung 4)
     inner: int = 0     # inside the current turn: older results shortened
 
@@ -84,11 +88,7 @@ def fit(system: list[dict], messages: list[dict], limit: int, count: Count, wind
             out += part
         return system + fewer_pictures(out)
 
-    sent = build(w.leaned, w.dropped, w.inner)
-    if count(sent) <= limit:
-        return sent, w
-    # rungs 1-3: every earlier turn leaned
-    w.leaned = current
+    w.leaned = current  # 1-3: every turn before the current one, after it ended
     sent = build(w.leaned, w.dropped, w.inner)
     if count(sent) <= limit:
         return sent, w
@@ -108,14 +108,12 @@ def fit(system: list[dict], messages: list[dict], limit: int, count: Count, wind
 
 
 def lean(m: dict) -> dict:
-    """An earlier turn's message with rungs 1-3 applied."""
+    """An earlier turn's message without its bulk (1-3). Pictures stay: fewer_pictures keeps the newest."""
     m = {k: v for k, v in m.items() if k != "reasoning_content"}
     if m["role"] == "tool" and len(str(m.get("content") or "")) > STUB_RESULT:
         m["content"] = str(m["content"])[:STUB_RESULT] + " ... [an earlier result, shortened: read the file or page again]"
     elif m["role"] == "assistant" and m.get("tool_calls"):
         m["tool_calls"] = [_short_call(c) for c in m["tool_calls"]]
-    elif m.get("kind") == "picture":
-        m = {**m, "content": _picture_text(m) + " [no longer shown: read it again to see it]"}
     return m
 
 
