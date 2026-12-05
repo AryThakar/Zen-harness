@@ -41,7 +41,7 @@ from harness.tools.core import ToolError
 from harness.tools.workspace import WORK, Workspace
 
 WEB = Path(__file__).resolve().parent.parent.parent / "web"
-PAGE = WEB / "v2" / "index.html"
+PAGE = WEB / "index.html"
 SAFE = {"Content-Security-Policy": "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'",
         "X-Content-Type-Options": "nosniff"}
 HEARTBEAT = 15  # seconds: a quiet stream says it is alive
@@ -197,7 +197,7 @@ def create_app(parts: Parts | None = None, hub: ModelHub | None = None) -> FastA
                   description="Two agents on one self-hosted model, joined by a task protocol.")
     app.add_middleware(SameSiteOnly)
     app.add_middleware(OwnAddressOnly, testing=testing)
-    if (WEB / "v2").exists():
+    if WEB.exists():
         app.mount("/static", PageFiles(directory=WEB), name="static")
 
     P = lambda request: request.app.state.parts  # noqa: E731

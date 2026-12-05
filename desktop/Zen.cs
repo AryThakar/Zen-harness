@@ -65,7 +65,7 @@ static class Zen
         {
             var settings = ReadSettings();
             splash.Say("Starting Zen…");
-            var app = Start(Python(), "-m uvicorn app.main:app --host 127.0.0.1 --port 8000", "zen.log", settings);
+            var app = Start(Python(), "-m uvicorn harness.api.app:app --host 127.0.0.1 --port 8000", "zen.log", settings);
             if (!WaitFor(Up, 120, app))
             {
                 splash.Hide();

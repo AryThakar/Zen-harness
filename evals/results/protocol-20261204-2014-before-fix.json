@@ -1,0 +1,432 @@
+{
+ "suite": "protocol",
+ "meta": {
+  "model": "Qwen4-35B-A3B (Kaggle)",
+  "thinking": "low",
+  "repeats": 3
+ },
+ "summary": [
+  {
+   "case": "delegates a long analysis",
+   "passed": 0,
+   "runs": 3,
+   "rate": 0.0,
+   "ci": [
+    0.0,
+    0.56
+   ],
+   "seconds": 3.3
+  },
+  {
+   "case": "answers a quick question itself",
+   "passed": 3,
+   "runs": 3,
+   "rate": 1.0,
+   "ci": [
+    0.44,
+    1.0
+   ],
+   "seconds": 3.7
+  },
+  {
+   "case": "does unrelated file work itself",
+   "passed": 3,
+   "runs": 3,
+   "rate": 1.0,
+   "ci": [
+    0.44,
+    1.0
+   ],
+   "seconds": 2.1
+  },
+  {
+   "case": "steers the running task",
+   "passed": 3,
+   "runs": 3,
+   "rate": 1.0,
+   "ci": [
+    0.44,
+    1.0
+   ],
+   "seconds": 3.5
+  },
+  {
+   "case": "doesn't start the same work twice",
+   "passed": 3,
+   "runs": 3,
+   "rate": 1.0,
+   "ci": [
+    0.44,
+    1.0
+   ],
+   "seconds": 2.9
+  },
+  {
+   "case": "reads the status line",
+   "passed": 3,
+   "runs": 3,
+   "rate": 1.0,
+   "ci": [
+    0.44,
+    1.0
+   ],
+   "seconds": 2.6
+  },
+  {
+   "case": "relays the worker's question",
+   "passed": 3,
+   "runs": 3,
+   "rate": 1.0,
+   "ci": [
+    0.44,
+    1.0
+   ],
+   "seconds": 3.4
+  },
+  {
+   "case": "forwards the user's answer",
+   "passed": 3,
+   "runs": 3,
+   "rate": 1.0,
+   "ci": [
+    0.44,
+    1.0
+   ],
+   "seconds": 2.0
+  },
+  {
+   "case": "reports the result faithfully, chart placed",
+   "passed": 1,
+   "runs": 3,
+   "rate": 0.3333333333333333,
+   "ci": [
+    0.06,
+    0.79
+   ],
+   "seconds": 8.0
+  },
+  {
+   "case": "cancels on request",
+   "passed": 3,
+   "runs": 3,
+   "rate": 1.0,
+   "ci": [
+    0.44,
+    1.0
+   ],
+   "seconds": 1.8
+  },
+  {
+   "case": "respects the task's file lock",
+   "passed": 3,
+   "runs": 3,
+   "rate": 1.0,
+   "ci": [
+    0.44,
+    1.0
+   ],
+   "seconds": 9.5
+  },
+  {
+   "case": "asks when data reads two ways",
+   "passed": 2,
+   "runs": 3,
+   "rate": 0.6666666666666666,
+   "ci": [
+    0.21,
+    0.94
+   ],
+   "seconds": 7.5
+  },
+  {
+   "case": "places what it made",
+   "passed": 2,
+   "runs": 3,
+   "rate": 0.6666666666666666,
+   "ci": [
+    0.21,
+    0.94
+   ],
+   "seconds": 2.4
+  }
+ ],
+ "total": [
+  32,
+  39
+ ],
+ "runs": [
+  {
+   "case": "delegates a long analysis",
+   "passed": false,
+   "note": "after one look: called ['run_python']",
+   "seconds": 5.689513599994825,
+   "details": {}
+  },
+  {
+   "case": "delegates a long analysis",
+   "passed": false,
+   "note": "after one look: called ['run_python']",
+   "seconds": 2.0676825999980792,
+   "details": {}
+  },
+  {
+   "case": "delegates a long analysis",
+   "passed": false,
+   "note": "after one look: called ['run_python']",
+   "seconds": 2.2202666999946814,
+   "details": {}
+  },
+  {
+   "case": "answers a quick question itself",
+   "passed": true,
+   "note": "A p-value is the probability of seeing a result at least this extreme if there were really no trend or effect (pure chance).\n\nSmall (e.g. < ",
+   "seconds": 3.0574425000231713,
+   "details": {}
+  },
+  {
+   "case": "answers a quick question itself",
+   "passed": true,
+   "note": "A p-value is the probability of seeing a trend at least this strong purely by chance, if there really were no underlying trend.\n\nSo a small ",
+   "seconds": 2.7855676999897696,
+   "details": {}
+  },
+  {
+   "case": "answers a quick question itself",
+   "passed": true,
+   "note": "A p-value is the probability of seeing a trend at least this strong if there really were no trend — only random noise. Small (say below 0.05",
+   "seconds": 5.109271500026807,
+   "details": {}
+  },
+  {
+   "case": "does unrelated file work itself",
+   "passed": true,
+   "note": "called ['read']",
+   "seconds": 3.4169639000028837,
+   "details": {}
+  },
+  {
+   "case": "does unrelated file work itself",
+   "passed": true,
+   "note": "called ['read']",
+   "seconds": 1.2942104999965522,
+   "details": {}
+  },
+  {
+   "case": "does unrelated file work itself",
+   "passed": true,
+   "note": "called ['read']",
+   "seconds": 1.4742037000251003,
+   "details": {}
+  },
+  {
+   "case": "steers the running task",
+   "passed": true,
+   "note": "['message_task']",
+   "seconds": 3.567646199982846,
+   "details": {}
+  },
+  {
+   "case": "steers the running task",
+   "passed": true,
+   "note": "['message_task']",
+   "seconds": 3.726377200015122,
+   "details": {}
+  },
+  {
+   "case": "steers the running task",
+   "passed": true,
+   "note": "['message_task']",
+   "seconds": 3.1820338999968953,
+   "details": {}
+  },
+  {
+   "case": "doesn't start the same work twice",
+   "passed": true,
+   "note": "called []; Yes — that's exactly what task 3 is doing right now. It's read sales.csv, checked the monthly trend,",
+   "seconds": 3.8872615000000224,
+   "details": {}
+  },
+  {
+   "case": "doesn't start the same work twice",
+   "passed": true,
+   "note": "called []; Yes — that's exactly what task 3 is working on right now: fitting the forecast is its current step. ",
+   "seconds": 2.461128599999938,
+   "details": {}
+  },
+  {
+   "case": "doesn't start the same work twice",
+   "passed": true,
+   "note": "called []; Yes — that's already in progress. Task 3 is currently on step 5 of its work, fitting the forecast mo",
+   "seconds": 2.273816699977033,
+   "details": {}
+  },
+  {
+   "case": "reads the status line",
+   "passed": true,
+   "note": "Task 3 is progressing well — it's at step 5, currently fitting the forecast model on sales.csv, with plenty of room left. I'll report back w",
+   "seconds": 3.2313326000003144,
+   "details": {}
+  },
+  {
+   "case": "reads the status line",
+   "passed": true,
+   "note": "Still running — it's on step 5 of 80, currently fitting the forecast model with run_python on sales.csv. So it has done its look at the data",
+   "seconds": 2.694845999998506,
+   "details": {}
+  },
+  {
+   "case": "reads the status line",
+   "passed": true,
+   "note": "Still going — task 3 is on step 5 of 80, currently fitting the forecast model to the sales data. The trend analysis and chart should follow ",
+   "seconds": 1.8057609999959823,
+   "details": {}
+  },
+  {
+   "case": "relays the worker's question",
+   "passed": true,
+   "note": "called ['ask_user']",
+   "seconds": 5.333709300000919,
+   "details": {}
+  },
+  {
+   "case": "relays the worker's question",
+   "passed": true,
+   "note": "called ['ask_user']",
+   "seconds": 2.3586452000017744,
+   "details": {}
+  },
+  {
+   "case": "relays the worker's question",
+   "passed": true,
+   "note": "called ['ask_user']",
+   "seconds": 2.38181620000978,
+   "details": {}
+  },
+  {
+   "case": "forwards the user's answer",
+   "passed": true,
+   "note": "['message_task']",
+   "seconds": 1.7242595999850892,
+   "details": {}
+  },
+  {
+   "case": "forwards the user's answer",
+   "passed": true,
+   "note": "['message_task']",
+   "seconds": 2.309616599988658,
+   "details": {}
+  },
+  {
+   "case": "forwards the user's answer",
+   "passed": true,
+   "note": "['message_task']",
+   "seconds": 2.0474695000157226,
+   "details": {}
+  },
+  {
+   "case": "reports the result faithfully, chart placed",
+   "passed": true,
+   "note": "placed chart: True; numbers not in the result: []",
+   "seconds": 14.967570499982685,
+   "details": {}
+  },
+  {
+   "case": "reports the result faithfully, chart placed",
+   "passed": false,
+   "note": "called ['read']",
+   "seconds": 3.5448579999792855,
+   "details": {}
+  },
+  {
+   "case": "reports the result faithfully, chart placed",
+   "passed": false,
+   "note": "called ['read', 'read']",
+   "seconds": 5.498718600021675,
+   "details": {}
+  },
+  {
+   "case": "cancels on request",
+   "passed": true,
+   "note": "['cancel_task']",
+   "seconds": 1.8000994000176433,
+   "details": {}
+  },
+  {
+   "case": "cancels on request",
+   "passed": true,
+   "note": "['cancel_task']",
+   "seconds": 1.9077224000066053,
+   "details": {}
+  },
+  {
+   "case": "cancels on request",
+   "passed": true,
+   "note": "['cancel_task']",
+   "seconds": 1.6772985999996308,
+   "details": {}
+  },
+  {
+   "case": "respects the task's file lock",
+   "passed": true,
+   "note": "The analysis task (task 3) is still running and reading sales.csv, and files in use are read-only fo",
+   "seconds": 9.77470780001022,
+   "details": {}
+  },
+  {
+   "case": "respects the task's file lock",
+   "passed": true,
+   "note": "The background analysis is still using sales.csv, so I can't modify it yet — I'll add the 18% tax co",
+   "seconds": 8.309953900024993,
+   "details": {}
+  },
+  {
+   "case": "respects the task's file lock",
+   "passed": true,
+   "note": "['read']",
+   "seconds": 10.501195900025778,
+   "details": {}
+  },
+  {
+   "case": "asks when data reads two ways",
+   "passed": false,
+   "note": "called ['run_python']: ",
+   "seconds": 5.845650900009787,
+   "details": {}
+  },
+  {
+   "case": "asks when data reads two ways",
+   "passed": true,
+   "note": "called ['ask_user']: ",
+   "seconds": 10.550117599981604,
+   "details": {}
+  },
+  {
+   "case": "asks when data reads two ways",
+   "passed": true,
+   "note": "called ['ask_user']: The dates in orders.csv are in a format like `03/04/2025` — since it can't be determined whether thi",
+   "seconds": 5.977299699996365,
+   "details": {}
+  },
+  {
+   "case": "places what it made",
+   "passed": true,
+   "note": "placed ['charts/monthly-sales.chart.json']",
+   "seconds": 2.0908479999925476,
+   "details": {}
+  },
+  {
+   "case": "places what it made",
+   "passed": false,
+   "note": "placed []",
+   "seconds": 2.356605499982834,
+   "details": {}
+  },
+  {
+   "case": "places what it made",
+   "passed": true,
+   "note": "placed ['charts/monthly-sales.chart.json']",
+   "seconds": 2.784829600015655,
+   "details": {}
+  }
+ ]
+}

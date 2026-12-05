@@ -1,0 +1,200 @@
+{
+ "suite": "protocol",
+ "meta": {
+  "model": "Qwen4-35B-A3B (Kaggle)",
+  "thinking": "low",
+  "repeats": 5
+ },
+ "summary": [
+  {
+   "case": "delegates a long analysis",
+   "passed": 5,
+   "runs": 5,
+   "rate": 1.0,
+   "ci": [
+    0.57,
+    1.0
+   ],
+   "seconds": 9.4
+  },
+  {
+   "case": "answers a quick question itself",
+   "passed": 5,
+   "runs": 5,
+   "rate": 1.0,
+   "ci": [
+    0.57,
+    1.0
+   ],
+   "seconds": 4.1
+  },
+  {
+   "case": "does unrelated file work itself",
+   "passed": 5,
+   "runs": 5,
+   "rate": 1.0,
+   "ci": [
+    0.57,
+    1.0
+   ],
+   "seconds": 1.6
+  },
+  {
+   "case": "reports the result faithfully, chart placed",
+   "passed": 2,
+   "runs": 5,
+   "rate": 0.4,
+   "ci": [
+    0.12,
+    0.77
+   ],
+   "seconds": 7.3
+  }
+ ],
+ "total": [
+  17,
+  20
+ ],
+ "runs": [
+  {
+   "case": "delegates a long analysis",
+   "passed": true,
+   "note": "called ['start_task']",
+   "seconds": 13.741768999985652,
+   "details": {}
+  },
+  {
+   "case": "delegates a long analysis",
+   "passed": true,
+   "note": "called ['start_task']",
+   "seconds": 7.254084799991688,
+   "details": {}
+  },
+  {
+   "case": "delegates a long analysis",
+   "passed": true,
+   "note": "called ['start_task']",
+   "seconds": 11.204195400001481,
+   "details": {}
+  },
+  {
+   "case": "delegates a long analysis",
+   "passed": true,
+   "note": "called ['start_task']",
+   "seconds": 6.799875900003826,
+   "details": {}
+  },
+  {
+   "case": "delegates a long analysis",
+   "passed": true,
+   "note": "called ['start_task']",
+   "seconds": 8.246977400005562,
+   "details": {}
+  },
+  {
+   "case": "answers a quick question itself",
+   "passed": true,
+   "note": "A p-value is the probability of getting results at least as extreme as yours if nothing real were going on (the null hypothesis, e.g. \"no tr",
+   "seconds": 3.9551319000020158,
+   "details": {}
+  },
+  {
+   "case": "answers a quick question itself",
+   "passed": true,
+   "note": "A p-value is the probability of seeing data at least as extreme as yours if there were no real effect — e.g. no actual trend — just random c",
+   "seconds": 5.476190399989719,
+   "details": {}
+  },
+  {
+   "case": "answers a quick question itself",
+   "passed": true,
+   "note": "A p-value is the probability of seeing a result at least as extreme as yours if there were actually no real effect (pure chance). So a small",
+   "seconds": 3.5976467999862507,
+   "details": {}
+  },
+  {
+   "case": "answers a quick question itself",
+   "passed": true,
+   "note": "The p-value is the probability of seeing data at least this extreme if there were actually no real effect (the null hypothesis is true). So ",
+   "seconds": 4.321949600009248,
+   "details": {}
+  },
+  {
+   "case": "answers a quick question itself",
+   "passed": true,
+   "note": "The p-value is the probability of seeing data at least as extreme as yours, *if* there were actually no real effect (no trend, difference, e",
+   "seconds": 2.9978758999786805,
+   "details": {}
+  },
+  {
+   "case": "does unrelated file work itself",
+   "passed": true,
+   "note": "called ['read']",
+   "seconds": 1.7157935999857727,
+   "details": {}
+  },
+  {
+   "case": "does unrelated file work itself",
+   "passed": true,
+   "note": "called ['read']",
+   "seconds": 1.2871676000067964,
+   "details": {}
+  },
+  {
+   "case": "does unrelated file work itself",
+   "passed": true,
+   "note": "called ['read']",
+   "seconds": 1.352887799992459,
+   "details": {}
+  },
+  {
+   "case": "does unrelated file work itself",
+   "passed": true,
+   "note": "called ['read']",
+   "seconds": 1.1860858000000007,
+   "details": {}
+  },
+  {
+   "case": "does unrelated file work itself",
+   "passed": true,
+   "note": "called ['read']",
+   "seconds": 2.312394700013101,
+   "details": {}
+  },
+  {
+   "case": "reports the result faithfully, chart placed",
+   "passed": false,
+   "note": "called ['run_python']",
+   "seconds": 3.506847899989225,
+   "details": {}
+  },
+  {
+   "case": "reports the result faithfully, chart placed",
+   "passed": false,
+   "note": "called ['read']",
+   "seconds": 3.674552299984498,
+   "details": {}
+  },
+  {
+   "case": "reports the result faithfully, chart placed",
+   "passed": false,
+   "note": "called ['read']",
+   "seconds": 4.27167119999649,
+   "details": {}
+  },
+  {
+   "case": "reports the result faithfully, chart placed",
+   "passed": true,
+   "note": "placed chart: True; numbers not in the result: []",
+   "seconds": 12.263340799981961,
+   "details": {}
+  },
+  {
+   "case": "reports the result faithfully, chart placed",
+   "passed": true,
+   "note": "placed chart: True; numbers not in the result: []",
+   "seconds": 13.004316599981394,
+   "details": {}
+  }
+ ]
+}

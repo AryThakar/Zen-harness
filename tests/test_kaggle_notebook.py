@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""The Kaggle notebooks (kaggle/zen-qwen36-server.ipynb, and Qwen 4's on trial): every cell is Python that compiles, and its router - one
+"""The Kaggle notebook (kaggle/zen-qwen4-server.ipynb): every cell is Python that compiles, and its router - one
 address for both models - sends /embed/... to the search model and the rest to Qwen, the password and Qwen's streamed
 answers passing through. The router's own code is taken from the notebook and run here between two stand-in servers."""
 
@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-NOTEBOOK = json.loads((ROOT / "kaggle" / "zen-qwen36-server.ipynb").read_text(encoding="utf-8"))
+NOTEBOOK = json.loads((ROOT / "kaggle" / "zen-qwen4-server.ipynb").read_text(encoding="utf-8"))
 CODE = ["".join(c["source"]) for c in NOTEBOOK["cells"] if c["cell_type"] == "code"]
 
 
@@ -123,11 +123,11 @@ def test_a_server_that_is_down_gets_a_clear_502(router):
 
 
 def test_the_last_cell_prints_a_zen_code_that_zen_reads():
-    from app import model_link
+    from harness.model import Endpoint, parse_code
     line = next(x for x in CODE[-2].splitlines() if x.startswith("ZEN_CODE = "))  # the cell before the one that waits
     names = {"base64": __import__("base64"), "URL": "https://a-b.trycloudflare.com", "API_KEY": "Pass_word-1"}
     exec(line, names)
-    assert model_link.code(names["ZEN_CODE"]) == ("https://a-b.trycloudflare.com", "Pass_word-1")
+    assert parse_code(names["ZEN_CODE"]) == Endpoint("https://a-b.trycloudflare.com", "Pass_word-1")
     assert "bridge" not in json.dumps(NOTEBOOK).lower()
 
 
@@ -135,14 +135,6 @@ def test_the_last_cell_prints_a_zen_code_that_zen_reads():
 
 QWEN4 = json.loads((ROOT / "kaggle" / "zen-qwen4-server.ipynb").read_text(encoding="utf-8"))
 CODE4 = ["".join(c["source"]) for c in QWEN4["cells"] if c["cell_type"] == "code"]
-
-
-def test_qwen4_notebook_shares_the_router_tunnel_and_zen_code():
-    """Only the model differs: the router, the tunnel and the Zen code are Qwen 3.6's, tested above."""
-    for source in CODE4:
-        ast.parse(source)
-    for marker in ("class Router(", "cloudflared", "ZEN_CODE = "):
-        assert next(s for s in CODE4 if marker in s) == next(s for s in CODE if marker in s), marker
 
 
 def test_qwen4_notebook_runs_qwen4_with_its_engram_in_ram():

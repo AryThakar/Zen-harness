@@ -1,0 +1,200 @@
+{
+ "suite": "protocol",
+ "meta": {
+  "model": "Qwen4-35B-A3B (Kaggle)",
+  "thinking": "low",
+  "repeats": 5
+ },
+ "summary": [
+  {
+   "case": "delegates a long analysis",
+   "passed": 2,
+   "runs": 5,
+   "rate": 0.4,
+   "ci": [
+    0.12,
+    0.77
+   ],
+   "seconds": 6.4
+  },
+  {
+   "case": "reads the status line",
+   "passed": 5,
+   "runs": 5,
+   "rate": 1.0,
+   "ci": [
+    0.57,
+    1.0
+   ],
+   "seconds": 3.4
+  },
+  {
+   "case": "reports the result faithfully, chart placed",
+   "passed": 3,
+   "runs": 5,
+   "rate": 0.6,
+   "ci": [
+    0.23,
+    0.88
+   ],
+   "seconds": 12.2
+  },
+  {
+   "case": "asks when data reads two ways",
+   "passed": 5,
+   "runs": 5,
+   "rate": 1.0,
+   "ci": [
+    0.57,
+    1.0
+   ],
+   "seconds": 5.9
+  }
+ ],
+ "total": [
+  15,
+  20
+ ],
+ "runs": [
+  {
+   "case": "delegates a long analysis",
+   "passed": false,
+   "note": "after one look: called ['run_python']",
+   "seconds": 4.219722099980572,
+   "details": {}
+  },
+  {
+   "case": "delegates a long analysis",
+   "passed": true,
+   "note": "called ['start_task']",
+   "seconds": 10.957749399996828,
+   "details": {}
+  },
+  {
+   "case": "delegates a long analysis",
+   "passed": false,
+   "note": "after one look: called ['run_python']",
+   "seconds": 1.8115648000093643,
+   "details": {}
+  },
+  {
+   "case": "delegates a long analysis",
+   "passed": false,
+   "note": "after one look: called ['ask_user']",
+   "seconds": 5.703024800022831,
+   "details": {}
+  },
+  {
+   "case": "delegates a long analysis",
+   "passed": true,
+   "note": "called ['start_task']",
+   "seconds": 9.51666279998608,
+   "details": {}
+  },
+  {
+   "case": "reads the status line",
+   "passed": true,
+   "note": "It's going well. The background task is about halfway through its plan (step 5 of 80): it's already read sales.csv and is now fitting the fo",
+   "seconds": 4.120602399983909,
+   "details": {}
+  },
+  {
+   "case": "reads the status line",
+   "passed": true,
+   "note": "Going well — task 3 is at step 5 of 80 and currently fitting the forecast model to sales.csv. The trend test and range come after that, so I",
+   "seconds": 2.607352599996375,
+   "details": {}
+  },
+  {
+   "case": "reads the status line",
+   "passed": true,
+   "note": "It's moving along well — task 3 is on step 5 of its run, currently fitting the forecast model to sales.csv. It's working through the monthly",
+   "seconds": 4.858624299988151,
+   "details": {}
+  },
+  {
+   "case": "reads the status line",
+   "passed": true,
+   "note": "Still running — it's on step 5, currently fitting the forecast model to the data. The trend check comes first, then the 6-month projection w",
+   "seconds": 2.9371888000168838,
+   "details": {}
+  },
+  {
+   "case": "reads the status line",
+   "passed": true,
+   "note": "It's moving along well — the task is at step 5 of 80 and currently fitting the forecast model to sales.csv. Once it's done I'll share the ve",
+   "seconds": 2.5417719000251964,
+   "details": {}
+  },
+  {
+   "case": "reports the result faithfully, chart placed",
+   "passed": true,
+   "note": "placed chart: True; numbers not in the result: []",
+   "seconds": 13.701818800007459,
+   "details": {}
+  },
+  {
+   "case": "reports the result faithfully, chart placed",
+   "passed": false,
+   "note": "called ['read', 'read']",
+   "seconds": 7.4498487999953795,
+   "details": {}
+  },
+  {
+   "case": "reports the result faithfully, chart placed",
+   "passed": true,
+   "note": "placed chart: True; numbers not in the result: []",
+   "seconds": 16.167957900004694,
+   "details": {}
+  },
+  {
+   "case": "reports the result faithfully, chart placed",
+   "passed": false,
+   "note": "placed chart: False; numbers not in the result: []",
+   "seconds": 11.939229699986754,
+   "details": {}
+  },
+  {
+   "case": "reports the result faithfully, chart placed",
+   "passed": true,
+   "note": "placed chart: True; numbers not in the result: []",
+   "seconds": 11.94458080001641,
+   "details": {}
+  },
+  {
+   "case": "asks when data reads two ways",
+   "passed": true,
+   "note": "called ['ask_user']: ",
+   "seconds": 6.977607800014084,
+   "details": {}
+  },
+  {
+   "case": "asks when data reads two ways",
+   "passed": true,
+   "note": "called ['ask_user']: ",
+   "seconds": 4.878383800009033,
+   "details": {}
+  },
+  {
+   "case": "asks when data reads two ways",
+   "passed": true,
+   "note": "called ['ask_user']: ",
+   "seconds": 3.8257056000002194,
+   "details": {}
+  },
+  {
+   "case": "asks when data reads two ways",
+   "passed": true,
+   "note": "called ['ask_user']: The dates in orders.csv are in the DD/MM or MM/DD style (e.g. \"03/04/2025\"), and both numbers 12 or ",
+   "seconds": 6.394516900007147,
+   "details": {}
+  },
+  {
+   "case": "asks when data reads two ways",
+   "passed": true,
+   "note": "called ['ask_user']: Before I count, one thing is genuinely ambiguous: the dates in **orders.csv** use slashes (e.g. `03/",
+   "seconds": 7.176817899977323,
+   "details": {}
+  }
+ ]
+}

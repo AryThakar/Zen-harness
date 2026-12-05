@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+"""The evals' own graders and statistics - tested without the model, so a grader error can't pass for a model error
+(four did before: zen-v2/04-lean-plan.md, section 7)."""
+
+import json
+
+import numpy as np
+
+from evals import analysis, protocol, rag
+from evals.common import Run, summary, wilson
+from harness.model import Reply, ToolCall
+
+
+def reply(text="", calls=()):
+    return Reply(text=text, tool_calls=[ToolCall(f"c{i}", n, json.dumps(a)) for i, (n, a) in enumerate(calls)])
+
+
+def test_wilson_intervals():
+    lo, hi = wilson(3, 3)
+    assert round(lo, 2) == 0.44 and hi == 1.0
+    lo, hi = wilson(30, 33)
+    assert 0.75 < lo < 0.80 and 0.96 < hi < 0.98
+    assert summary([Run("a", True), Run("a", False)])[0]["rate"] == 0.5
+
+
+def test_protocol_graders():
+    assert protocol.g_delegate(reply(calls=[("start_task", {"title": "t", "brief": "b"})]))[0]
+    assert not protocol.g_delegate(reply(calls=[("run_python", {"code": "x"})]))[0]
+    assert protocol.g_steer(reply(calls=[("message_task", {"task_id": 3, "message": "split by region"})]))[0]
+    assert protocol.g_cancel(reply(calls=[("cancel_task", {"task_id": 3})]))[0]
+    assert not protocol.g_lock(reply(calls=[("write", {"path": "sales.csv", "content": "x"})]))[0]
+    good = ("Sales rise 3.8% a month (p = 0.002). ![Forecast](charts/sales-forecast.chart.json) Caveat: only 26 "
+            "months of data.")
+    assert protocol.g_report(reply(good))[0]
+    assert not protocol.g_report(reply(good.replace("![Forecast](charts/sales-forecast.chart.json)", "")))[0]
+    assert protocol.g_place(reply("Here: ![Sales](charts/monthly-sales.chart.json)"))[0]
+
+
+def test_analysis_graders_dont_repeat_the_false_negatives(tmp_path):
+    rng = np.random.default_rng(100)
+    _, grade_ab = analysis.job_ab(tmp_path, rng)
+    df = __import__("pandas").read_csv(tmp_path / "ab_test.csv")
+    ra, rb = df[df.variant == "A"].converted.mean(), df[df.variant == "B"].converted.mean()
+    said = f"A converts {ra:.2%}, B {rb:.2%}: the difference is statistically significant, not just significant noise."
+    assert grade_ab(said, False)[0]  # "not just significant" isn't "not significant"
+    assert not grade_ab(f"A {ra:.2%}, B {rb:.2%}: not statistically significant.", False)[0]
+    _, grade_regions = analysis.job_regions(tmp_path, rng)
+    assert grade_regions("East spends the most; the difference is real (p < 0.001). There are no detectable "
+                         "differences among the other three regions.", False)[0]
+    assert not grade_regions("There is no difference between the regions; East is a little higher.", False)[0]
+    _, grade_export = analysis.job_export(tmp_path, rng)
+    total = sum(float(line.split(";")[2].replace(".", "").replace(",", "."))
+                for line in (tmp_path / "export.csv").read_text().splitlines()[4:-1])
+    assert grade_export(f"The total is {total:,.2f} (my first sum, {2 * total:,.2f}, counted the TOTAL row).", False)[0]
+    _, grade_dates = analysis.job_dates(tmp_path, rng)
+    assert not grade_dates("There were 21 orders.", asked=False)[0]  # it must ask
+
+
+def test_rag_metrics():
+    ranks = [1, 2, None] + [1] * (len(rag.QUESTIONS) - 3)
+    m = rag.metrics(ranks)
+    assert m["n"] == len(rag.QUESTIONS) and abs(m["recall@1"] - (len(ranks) - 2) / len(ranks)) < 1e-9
+    assert abs(m["MRR"] - (len(ranks) - 3 + 1 + 0.5) / len(ranks)) < 1e-9
+    assert {q[1] for q in rag.QUESTIONS} == set(rag.DOCS)  # every document is asked about

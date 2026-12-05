@@ -4,14 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "zen-harness"
-version = "1.3.0"
-description = "Zen harness: a personal assistant that gets real work out of an open model you run yourself - a main assistant with web, knowledge, data and coding helpers."
+version = "2.0.0"
+description = "Zen-harness v2: two agents on one self-hosted model (Qwen 4 on Kaggle), joined by a task protocol - main talks with you, a background worker does the long work."
 readme = "README.md"
 license = { file = "LICENSE" }  # PolyForm Noncommercial 1.0.0
 authors = [{ name = "AryThakar" }]
 requires-python = ">=3.11"
 dependencies = [
-    "charset-normalizer>=3.0",
     "ddgs>=9.16",
     "duckdb>=1.1",
     "fastapi>=0.115",
@@ -34,9 +33,6 @@ dependencies = [
     "rapidfuzz>=3.0",
     "scikit-learn>=1.4",
     "scipy>=1.11",
-    "simpleeval>=1.0",
-    "sqlglot>=30.0",
-    "statsforecast>=2.0",
     "uvicorn>=0.30",
 ]
 
@@ -53,7 +49,7 @@ sandbox = ["beautifulsoup4>=4.12", "imbalanced-learn>=0.12", "jinja2>=3.1", "lig
 dev = ["zen-harness[sandbox]", "httpx2>=2.0", "pytest>=8"]
 
 [tool.setuptools.packages.find]
-include = ["app*", "harness*"]
+include = ["harness*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

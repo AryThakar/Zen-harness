@@ -1,0 +1,461 @@
+{
+ "suite": "rag",
+ "meta": {
+  "embedding model": "EmbeddingGemma 2 (Kaggle)",
+  "questions": 24,
+  "metrics": {
+   "keywords": {
+    "all": {
+     "n": 24,
+     "recall@1": 0.7083333333333334,
+     "recall@5": 0.75,
+     "MRR": 0.7222222222222222,
+     "recall@1 CI": [
+      0.51,
+      0.85
+     ]
+    },
+    "same words": {
+     "n": 12,
+     "recall@1": 1.0,
+     "recall@5": 1.0,
+     "MRR": 1.0,
+     "recall@1 CI": [
+      0.76,
+      1.0
+     ]
+    },
+    "paraphrased": {
+     "n": 12,
+     "recall@1": 0.4166666666666667,
+     "recall@5": 0.5,
+     "MRR": 0.4444444444444444,
+     "recall@1 CI": [
+      0.19,
+      0.68
+     ]
+    }
+   },
+   "hybrid": {
+    "all": {
+     "n": 24,
+     "recall@1": 0.8333333333333334,
+     "recall@5": 0.875,
+     "MRR": 0.8472222222222222,
+     "recall@1 CI": [
+      0.64,
+      0.93
+     ]
+    },
+    "same words": {
+     "n": 12,
+     "recall@1": 1.0,
+     "recall@5": 1.0,
+     "MRR": 1.0,
+     "recall@1 CI": [
+      0.76,
+      1.0
+     ]
+    },
+    "paraphrased": {
+     "n": 12,
+     "recall@1": 0.6666666666666666,
+     "recall@5": 0.75,
+     "MRR": 0.6944444444444445,
+     "recall@1 CI": [
+      0.39,
+      0.86
+     ]
+    }
+   }
+  }
+ },
+ "summary": [
+  {
+   "case": "keywords: same words",
+   "passed": 12,
+   "runs": 12,
+   "rate": 1.0,
+   "ci": [
+    0.76,
+    1.0
+   ],
+   "seconds": 0.0
+  },
+  {
+   "case": "keywords: paraphrased",
+   "passed": 5,
+   "runs": 12,
+   "rate": 0.4166666666666667,
+   "ci": [
+    0.19,
+    0.68
+   ],
+   "seconds": 0.0
+  },
+  {
+   "case": "hybrid: same words",
+   "passed": 12,
+   "runs": 12,
+   "rate": 1.0,
+   "ci": [
+    0.76,
+    1.0
+   ],
+   "seconds": 0.0
+  },
+  {
+   "case": "hybrid: paraphrased",
+   "passed": 8,
+   "runs": 12,
+   "rate": 0.6666666666666666,
+   "ci": [
+    0.39,
+    0.86
+   ],
+   "seconds": 0.0
+  }
+ ],
+ "total": [
+  37,
+  48
+ ],
+ "runs": [
+  {
+   "case": "keywords: same words",
+   "passed": true,
+   "note": "How many days do customers have to return items? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "keywords: paraphrased",
+   "passed": false,
+   "note": "Can I get my money back if the thing I bought turns out to be unwanted? -> rank None",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "keywords: same words",
+   "passed": true,
+   "note": "What class can I fly on a long business flight? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "keywords: paraphrased",
+   "passed": false,
+   "note": "How much can I spend on a place to sleep when visiting Paris for work? -> rank None",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "keywords: same words",
+   "passed": true,
+   "note": "How long must passwords be? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "keywords: paraphrased",
+   "passed": false,
+   "note": "What do I do if my work computer gets stolen? -> rank None",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "keywords: same words",
+   "passed": true,
+   "note": "How many days of paid leave do we get? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "keywords: paraphrased",
+   "passed": true,
+   "note": "Can vacation I didn't use roll into next year? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "keywords: same words",
+   "passed": true,
+   "note": "What is the daily limit for meals when travelling? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "keywords: paraphrased",
+   "passed": false,
+   "note": "Will the company pay for wine at a client dinner? -> rank None",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "keywords: same words",
+   "passed": true,
+   "note": "Who is the buddy for new starters? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "keywords: paraphrased",
+   "passed": true,
+   "note": "What happens during my first three months at the company? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "keywords: same words",
+   "passed": true,
+   "note": "How many approving reviews does a change need? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "keywords: paraphrased",
+   "passed": false,
+   "note": "Who has to sign off before my pull request goes in? -> rank 3",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "keywords: same words",
+   "passed": true,
+   "note": "What happens in a severity-1 incident? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "keywords: paraphrased",
+   "passed": true,
+   "note": "How fast do we get people on a call when production is down? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "keywords: same words",
+   "passed": true,
+   "note": "When do orders ship the same day? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "keywords: paraphrased",
+   "passed": true,
+   "note": "How long until my parcel arrives if I don't pay extra? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "keywords: same words",
+   "passed": true,
+   "note": "How long is the warranty on electronics? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "keywords: paraphrased",
+   "passed": false,
+   "note": "My phone fell in the pool, will they fix it for free? -> rank None",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "keywords: same words",
+   "passed": true,
+   "note": "How many days a week can staff work from home? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "keywords: paraphrased",
+   "passed": true,
+   "note": "Is there money for a desk for my home office? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "keywords: same words",
+   "passed": true,
+   "note": "How long is customer data kept? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "keywords: paraphrased",
+   "passed": false,
+   "note": "Can a client ask us to erase everything we hold about them? -> rank None",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "hybrid: same words",
+   "passed": true,
+   "note": "How many days do customers have to return items? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "hybrid: paraphrased",
+   "passed": true,
+   "note": "Can I get my money back if the thing I bought turns out to be unwanted? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "hybrid: same words",
+   "passed": true,
+   "note": "What class can I fly on a long business flight? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "hybrid: paraphrased",
+   "passed": false,
+   "note": "How much can I spend on a place to sleep when visiting Paris for work? -> rank None",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "hybrid: same words",
+   "passed": true,
+   "note": "How long must passwords be? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "hybrid: paraphrased",
+   "passed": false,
+   "note": "What do I do if my work computer gets stolen? -> rank None",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "hybrid: same words",
+   "passed": true,
+   "note": "How many days of paid leave do we get? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "hybrid: paraphrased",
+   "passed": true,
+   "note": "Can vacation I didn't use roll into next year? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "hybrid: same words",
+   "passed": true,
+   "note": "What is the daily limit for meals when travelling? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "hybrid: paraphrased",
+   "passed": true,
+   "note": "Will the company pay for wine at a client dinner? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "hybrid: same words",
+   "passed": true,
+   "note": "Who is the buddy for new starters? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "hybrid: paraphrased",
+   "passed": true,
+   "note": "What happens during my first three months at the company? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "hybrid: same words",
+   "passed": true,
+   "note": "How many approving reviews does a change need? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "hybrid: paraphrased",
+   "passed": false,
+   "note": "Who has to sign off before my pull request goes in? -> rank 3",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "hybrid: same words",
+   "passed": true,
+   "note": "What happens in a severity-1 incident? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "hybrid: paraphrased",
+   "passed": true,
+   "note": "How fast do we get people on a call when production is down? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "hybrid: same words",
+   "passed": true,
+   "note": "When do orders ship the same day? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "hybrid: paraphrased",
+   "passed": true,
+   "note": "How long until my parcel arrives if I don't pay extra? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "hybrid: same words",
+   "passed": true,
+   "note": "How long is the warranty on electronics? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "hybrid: paraphrased",
+   "passed": false,
+   "note": "My phone fell in the pool, will they fix it for free? -> rank None",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "hybrid: same words",
+   "passed": true,
+   "note": "How many days a week can staff work from home? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "hybrid: paraphrased",
+   "passed": true,
+   "note": "Is there money for a desk for my home office? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "hybrid: same words",
+   "passed": true,
+   "note": "How long is customer data kept? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "hybrid: paraphrased",
+   "passed": true,
+   "note": "Can a client ask us to erase everything we hold about them? -> rank 1",
+   "seconds": 0.0,
+   "details": {}
+  }
+ ]
+}

@@ -33,3 +33,5 @@ kaggle/bridge.env
 
 # v2 runtime data: chats, tasks, workspaces, checkpoints
 data/v2/
+# eval run logs (the reports are kept)
+evals/results/_*.log
