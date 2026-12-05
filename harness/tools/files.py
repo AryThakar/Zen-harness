@@ -283,15 +283,71 @@ def _picture_for(ws: Workspace):
 
 
 def save(ws: Workspace, path: str, data: bytes, content: str, action: str):
-    """Write through the workspace's one write path, then say what the user sees and whether code parses."""
+    """Write through the workspace's one write path, then say what the user sees and whether code parses - and a
+    page, tried in a browser, with its picture as it opens."""
     path = ws.put(path, data, by="assistant")
     out = {"path": path, "bytes": len(data), "done": action}
     check = check_code(path, content)
     if check:
         out["check"] = check
+    pictures = []
+    if suffix(path) in (".html", ".htm") and not (check or "").startswith("broken"):
+        tried, pictures = try_page(path, content)
+        out.update(tried)
     if suffix(path) in (".html", ".htm") or suffix(path) in IMAGE:
         out["show"] = PLACE.format(path=path)
-    return ok(out, files=[path])
+    return ok(out, files=[path], pictures=pictures)
+
+
+def try_page(path: str, content: str) -> tuple[dict, list[Picture]]:
+    """A page tried in a headless browser (browser.try_page): opened, its controls clicked and keys pressed - its
+    errors, a game that is over before any key, a canvas that draws nothing - and its picture as it opens, shown to
+    the model, so it sees what it made. v1 measured why: a cup game whose script failed on line 478 was answered with
+    "Here's your game!", and a racing game's Start button stayed hidden through three fixes."""
+    from . import browser
+    with tempfile.TemporaryDirectory() as tmp:
+        shot = Path(tmp) / "page.png"
+        tried = browser.try_page(content, shot)
+        pictures = ([Picture("image/png", base64.b64encode(shot.read_bytes()).decode("ascii"), f"{path} as it opens")]
+                    if shot.is_file() else [])
+    if tried is None:
+        return {"tried": "Not tried (no browser here): you haven't seen it run - don't say how it behaves."}, []
+    if tried.get("errors"):
+        last = (tried.get("clicked") or ["opening it"])[-1]
+        return {"check": f"broken: {path} fails when used: {tried['errors'][0]} (tried in a browser, after '{last}'). "
+                         "Fix it before saying it works."}, pictures
+    if tried.get("over_at_start"):
+        return {"check": f"broken: {path} shows '{tried['over_at_start']}' within three seconds of opening, before any "
+                         "key or click: the game ends by itself before the player can start. Fix it before saying it "
+                         "works."}, pictures
+    if tried.get("flat"):
+        return {"check": f"broken: {path} opens without errors, but its canvas ({tried['flat'][0]}) still shows one "
+                         "flat colour after its controls were clicked and keys pressed: nothing is drawn on it. Fix it "
+                         "before saying it works."}, pictures
+    clicked = len(tried.get("clicked") or [])
+    return {"tried": f"Tried in a browser: opened, {clicked} controls clicked and keys pressed, no errors. Its picture "
+                     "as it opens is shown to you; how it plays beyond that is not known."}, pictures
+
+
+def pictures_of(ws: Workspace, paths: list[str]) -> list[Picture]:
+    """The pictures among these files (sent with a message), ready to show the model."""
+    out = []
+    for path in paths:
+        if ws.exists(path) and suffix(path) in IMAGE:
+            try:
+                out += _picture(ws.resolve(path), ws.read_bytes(path)).pictures
+            except ToolError:
+                continue
+    return out
+
+
+def move(ws: Workspace, path: str, to: str):
+    """A file moved or renamed - its content, versions and owner go with it."""
+    real = ws.resolve(path)
+    if real.casefold() == AGENT_FILE:
+        raise ToolError("agent.md stays where it is: it is your memory, read from that path.", field="path")
+    new = ws.move(real, clean_path(to, strict=True))
+    return ok({"done": f"moved {real} to {new}", "path": new}, files=[new])
 
 
 # ---------------------------------------------------------------- written code, checked without running it

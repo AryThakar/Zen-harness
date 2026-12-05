@@ -118,6 +118,22 @@ class Workspace:
         shutil.rmtree(self._versions(path), ignore_errors=True)
 
     @_locked
+    def move(self, path: str, to: str) -> str:
+        """A file moved or renamed: its content, versions, owner and facts go with it."""
+        path = self.resolve(path)
+        if self._key(to):
+            raise ToolError(f"{to} is already a file: choose another name, or delete that one first.", field="to")
+        (self.files / to).parent.mkdir(parents=True, exist_ok=True)
+        (self.files / path).replace(self.files / to)
+        old_versions = self._versions(path)
+        if old_versions.exists():
+            self._versions(to).parent.mkdir(parents=True, exist_ok=True)
+            old_versions.replace(self._versions(to))
+        self._reg[to] = {**self._reg.pop(path), "updated": _now()}
+        self._save()
+        return to
+
+    @_locked
     def set_meta(self, path: str, **facts) -> None:
         """Small facts kept on a file (a document's pages and words, from indexing)."""
         e = self.entry(path)

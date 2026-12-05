@@ -18,9 +18,10 @@ def ctx(tmp_path):
     return Context(Workspace(tmp_path / "ws"), SearchIndex(tmp_path / "i.db", HashEmbedder()))
 
 
-def test_the_agent_has_11_tools_in_a_fixed_order():
+def test_the_agent_has_12_tools_in_a_fixed_order():
     assert [s["function"]["name"] for s in registry.specs()] == [
-        "read", "write", "edit", "delete", "download", "run_python", "search_knowledge", "pin", "web_search", "web_fetch",
+        "read", "write", "edit", "move", "delete", "download", "run_python", "search_knowledge", "pin", "web_search",
+        "web_fetch",
         "ask_user"]
 
 

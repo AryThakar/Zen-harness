@@ -44,7 +44,7 @@ from langgraph.types import Command, interrupt
 from harness.config import settings
 from harness.model import Cancelled, Level, ModelError
 from harness.rag.memory import remember_turn
-from harness.tools import registry
+from harness.tools import files, registry
 from harness.tools.core import ToolResult, ok
 from harness.tools.workspace import AGENT_FILE
 
@@ -243,7 +243,8 @@ class Main:
         evidence += [c["function"]["arguments"] for m in messages if m["role"] == "assistant"  # this turn's code
                      for c in m.get("tool_calls") or [] if c["function"]["name"] == "run_python"]
         problems = validation.check_reply(str(reply.get("content") or ""), exists=ws.exists, evidence=evidence,
-                                          used_tools=any(m["role"] == "tool" for m in messages))
+                                          used_tools=any(m["role"] == "tool" for m in messages),
+                                          broken=validation.still_broken(messages))
         self._traces.setdefault(turn, {}).setdefault("checks", []).extend(problems)
         if problems and not state["checked"]:
             self._store(chat_id, turn, "check", {"role": "user", "content": "[App check] " + " ".join(problems)})
@@ -256,6 +257,14 @@ class Main:
         for payload in self._loop(chat_id).steers():
             self._store(chat_id, turn, "steer", {"role": "user", "content": user_content(payload),
                                                  "text": payload["text"], "attached": payload.get("attached") or []})
+            self._show_sent(chat_id, turn, self.open_workspace(self.store.chat(chat_id))[0],
+                            payload.get("attached") or [])
+
+    def _show_sent(self, chat_id: str, turn: str, ws, attached: list[str]) -> None:
+        """Pictures sent with a message go to the model with it, as the user sent them - no tool call first."""
+        pictures = files.pictures_of(ws, attached)
+        if pictures:
+            self._store(chat_id, turn, "picture", picture_message(pictures))
 
     def set_pin(self, chat_id: str, path: str, on: bool) -> list[str]:
         """Pin a file to the chat, or unpin it (the user from the page, or the agent's pin tool)."""
@@ -394,6 +403,7 @@ class _ChatLoop:
         base = "\n\n".join(x for x in (user_content(payload), note) if x)
         main._store(chat_id, turn, "user", {"role": "user", "content": base, "base": base, "text": payload["text"],
                                             "attached": payload.get("attached") or [], "seen": now})
+        main._show_sent(chat_id, turn, ws, payload.get("attached") or [])
         main.store.update_chat(chat_id, level=payload["level"],
                                **({"title": payload["text"][:TITLE_CHARS]} if chat["title"] == "New chat" else {}))
         level = payload["level"]

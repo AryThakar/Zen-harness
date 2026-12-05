@@ -62,7 +62,7 @@ def test_a_plain_reply_is_stored_named_and_traced(tmp_path):
     assert trace["how"] == "done" and len(trace["steps"]) == 1
     first = s.model.requests[0]
     assert first["messages"][0]["role"] == "system" and "Zen" in first["messages"][0]["content"]
-    assert len(first["tools"]) == 11
+    assert len(first["tools"]) == 12
 
 
 def test_a_tool_then_an_answer_and_the_turn_is_searchable_later(tmp_path):
@@ -252,3 +252,37 @@ def test_copies_of_the_apps_notes_are_taken_out_of_a_reply(tmp_path):
     s = Setup(tmp_path, ["[Fri 04 Dec 2026, 14:05] The answer is 4.\n[Workspace now:\nx.csv: table, 3 bytes]"])
     s.say("2+2?")
     assert s.reply() == "The answer is 4."
+
+
+def test_a_picture_sent_with_a_message_goes_to_the_model_with_it(tmp_path):
+    import io
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (20, 20), "green").save(buf, "PNG")
+    s = Setup(tmp_path, ["A green square."])
+    s.ws.put("photo.png", buf.getvalue(), by="user")
+    s.main.send(s.chat["id"], "what is this?", "low", ["photo.png"])
+    assert s.main.idle(s.chat["id"], 20)
+    assert s.kinds()[:2] == ["user", "picture"]  # no read call needed
+    parts = [m for m in s.model.requests[0]["messages"] if isinstance(m.get("content"), list)][0]["content"]
+    assert parts[1]["type"] == "image_url"
+
+
+def test_a_page_placed_while_still_broken_is_checked(tmp_path, monkeypatch):
+    from harness.tools import browser
+    monkeypatch.setattr(browser, "available", lambda: True)
+    monkeypatch.setattr(browser, "try_page", lambda html, shot: {"errors": ["Uncaught TypeError: x is null"],
+                                                                 "clicked": ["Start"]})
+    s = Setup(tmp_path, [call("write", path="game.html", content="<button>Start</button>"),
+                         "Here's your game! ![Game](game.html)", "It doesn't work yet: the Start button fails."])
+    s.say("make a game")
+    check = [m for m in s.store.messages(s.chat["id"]) if m["kind"] == "check"][0]
+    assert "game.html" in check["content"] and "x is null" in check["content"]
+    assert s.reply() == "It doesn't work yet: the Start button fails."
+
+
+def test_the_time_stamp_carries_the_time_zone():
+    from datetime import datetime, timedelta, timezone
+    from harness.agents import notes, prompts
+    stamped = prompts.stamp(datetime(2026, 12, 5, 9, 30, tzinfo=timezone(timedelta(hours=5, minutes=30))))
+    assert stamped == "[Sat 05 Dec 2026, 09:30 UTC+05:30]" and notes.without_notes(stamped + " Hello.") == "Hello."

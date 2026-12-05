@@ -58,3 +58,9 @@
 
 /* a message sent while the turn worked: it joined the turn between two steps */
 .user.steer { margin: 10px 0; }
+
+/* a page Zen made, running in the reply: its title, then the page at a window's shape (v1's compact card with Open
+   comes back with the file panel) */
+.reply .card.html-card { padding: 10px 10px 12px; max-width: 760px; }
+.html-card .card-head { padding: 2px 6px 8px; }
+.html-card .html-frame { height: auto; aspect-ratio: 16 / 10; border-radius: 10px; box-shadow: 0 0 0 1px var(--line); }

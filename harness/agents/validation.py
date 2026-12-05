@@ -8,6 +8,9 @@ says what to fix. (Guardrails as named techniques: zen-v2/03-blueprint.md, secti
                       and k/M/bn) - checked when the turn used tools, from MIN_UNGROUNDED numbers up
     currency          no currency sign the data never had (measured: "$" added to a cafe's sales in v1, and once in
                       v2's placement test)
+    still broken      a file this turn wrote whose latest check says broken (a page that failed in the browser, code
+                      that doesn't parse) isn't placed as if it worked (v1: "Here's your game!" for a game whose script
+                      failed on line 478)
     empty             a reply with nothing in it
 
 The worker's finish gets the same grounding and file checks (worker.py).
@@ -30,11 +33,16 @@ MONEY = re.compile(r"[$€£¥₹]")
 MIN_UNGROUNDED = 3
 
 
-def check_reply(text: str, *, exists, evidence: list[str], used_tools: bool) -> list[str]:
+def check_reply(text: str, *, exists, evidence: list[str], used_tools: bool,
+                broken: dict[str, str] | None = None) -> list[str]:
     """What is wrong with a reply, in words for the model; [] when nothing is."""
     if not text.strip():
         return ["Your reply was empty: answer the user."]
     problems = []
+    for path, why in (broken or {}).items():
+        if path in placed_paths(text):
+            problems.append(f"You place {path}, but its last check says: {why} Fix it first, or say plainly that it "
+                            "doesn't work yet.")
     missing = [p for p in placed_paths(text) if not exists(p)]
     if missing:
         problems.append(f"Your reply places {', '.join(missing)}, which isn't in the workspace: place only files that "
@@ -47,6 +55,23 @@ def check_reply(text: str, *, exists, evidence: list[str], used_tools: bool) -> 
     if used_tools:
         problems += grounding(text, evidence)
     return problems
+
+
+def still_broken(turn: list[dict]) -> dict[str, str]:
+    """path -> why, for each file this turn wrote whose latest write or edit was checked broken."""
+    import json
+    latest: dict[str, str | None] = {}
+    for m in turn:
+        if m.get("role") != "tool":
+            continue
+        try:
+            result = json.loads(m.get("content") or "{}")
+        except ValueError:
+            continue
+        if isinstance(result, dict) and result.get("path") and "done" in result:
+            check = str(result.get("check") or "")
+            latest[result["path"]] = check.removeprefix("broken: ") if check.startswith("broken") else None
+    return {p: why for p, why in latest.items() if why}
 
 
 def placed_paths(text: str) -> list[str]:

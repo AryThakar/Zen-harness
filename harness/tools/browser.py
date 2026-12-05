@@ -38,6 +38,7 @@ log = logging.getLogger(__name__)
 
 IDLE = 300  # seconds without a call before the server (and its browser) is closed
 CALL_TIMEOUT = 60  # seconds for one tool call
+APP_PORTS = (8000, 8001, 8002)  # the desktop app's port and the development ones
 START_TIMEOUT = 60
 SETTLE_MS = 1200  # a page drawn by JavaScript gets this long after it loads, before its HTML is taken
 READ_HTML = (f"async () => {{ await new Promise(r => setTimeout(r, {SETTLE_MS})); "
@@ -167,7 +168,8 @@ def _server() -> McpServer:
     with _made:
         if _browser is None:
             _output = Path(tempfile.mkdtemp(prefix="zen-browser-"))
-            local = sorted({_origin(u) for u in (settings.llamacpp_url, "http://127.0.0.1:8000", "http://localhost:8000")})
+            # this app's own addresses (the desktop app's port, and the development ones): a page can't reach Zen
+            local = sorted(f"http://{host}:{port}" for host in ("127.0.0.1", "localhost") for port in APP_PORTS)
             _browser = McpServer("the browser", "node", [
                 str(_cli()), "--headless", "--browser", settings.browser_channel, "--isolated",
                 "--snapshot-mode", "none", "--image-responses", "omit", "--block-service-workers",

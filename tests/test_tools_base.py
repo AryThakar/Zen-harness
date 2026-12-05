@@ -312,3 +312,32 @@ def test_search_pages_through_its_results(ws, tmp_path):
     rest = search_knowledge(index, "kiwi fruit", start=8, ws=ws).result
     seen = {p["source"] for p in first["passages"]} & {p["source"] for p in rest["passages"]}
     assert len(rest["passages"]) == 4 and not seen and "next" not in rest
+
+
+def test_a_page_is_tried_in_a_browser_and_its_picture_shown(ws, monkeypatch):
+    from harness.tools import browser
+
+    def tried(html, shot):
+        shot.write_bytes(png())
+        return {"errors": ["Uncaught ReferenceError: score is not defined (line 3)"], "clicked": ["Start"]}
+    monkeypatch.setattr(browser, "available", lambda: True)
+    monkeypatch.setattr(browser, "try_page", tried)
+    out = files.write(ws, "game.html", "<button>Start</button><script>start()</script>")
+    assert out.result["check"].startswith("broken: game.html fails when used") and "after 'Start'" in out.result["check"]
+    assert len(out.pictures) == 1 and out.pictures[0].label == "game.html as it opens"
+    monkeypatch.setattr(browser, "try_page", lambda html, shot: {"errors": [], "clicked": ["Start", "CANVAS"], "flat": []})
+    fixed = files.write(ws, "game.html", "<button>Start</button><script>let score = 0</script>")
+    assert "check" not in fixed.result and "2 controls clicked" in fixed.result["tried"]
+
+
+def test_a_file_moves_with_its_versions_and_agent_md_stays(ws):
+    ws.put("draft.md", b"one")
+    ws.put("draft.md", b"two")
+    out = files.move(ws, "Draft.md", "reports/final.md")
+    assert out.result["path"] == "reports/final.md" and not ws.exists("draft.md")
+    assert ws.read_bytes("reports/final.md") == b"two" and len(ws.versions("reports/final.md")) == 1
+    ws.put("agent.md", b"memory")
+    with pytest.raises(ToolError):
+        files.move(ws, "agent.md", "old.md")
+    with pytest.raises(ToolError):
+        files.move(ws, "reports/final.md", "agent.md")

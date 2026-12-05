@@ -45,7 +45,7 @@ async function place(img, path, caption, wsId) {
       spot.replaceWith(chartCard({ type: "chart", ...spec, title: spec.title || caption }));
     } else if (/\.html?$/i.test(path)) {
       const page = await (await fetch(url)).text();
-      spot.replaceWith(h("div", { class: "card page-card" }, h("div", { class: "card-head" }, h("h4", {}, caption || path)),
+      spot.replaceWith(h("div", { class: "card html-card" }, h("div", { class: "card-head" }, h("h4", {}, caption || path)),
         htmlFrame(page, caption || path, path)));
     } else if (PICTURE.test(path)) {
       const pic = h("img", { class: "placed", src: url, alt: caption, loading: "lazy", title: caption });

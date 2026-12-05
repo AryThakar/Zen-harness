@@ -76,9 +76,15 @@ _add(Tool("read", (
 
 _add(Tool("write", (
     "Create a file, or replace a file's whole text (its version before is kept). .docx and .pptx are built from "
-    "Markdown: # headings, - lists, | tables |, and a picture on its own line as ![caption](picture.png). Scratch "
-    "work goes in your work folder; what the user asked for goes at the top level. A file the user brought changes "
-    "only after they approve. Nothing you write shows in the chat until your reply places it."),
+    "Markdown: # headings, - lists, | tables |, and a picture on its own line as ![caption](picture.png). An .html "
+    "page - a game, a tool, a page to use - runs in the chat when your reply places it: write what is on the page (its "
+    "HTML, <style> and <script>, all inline); the app adds the head, a base style and Zen's colours as CSS variables "
+    "(--zen-bg, --zen-ink, --zen-muted, --zen-line, --zen-accent, --zen-on-accent, --zen-green, --zen-blue, --zen-red, "
+    "--zen-orange, --zen-yellow, --zen-purple), lays it out at least 720 px wide and scales it to fit; it runs as in a "
+    "browser (canvas, keys, localStorage kept for the page) but nothing loads from the internet (no CDN, web fonts or "
+    "linked images). A page is tried in a browser when you write it, and you see its picture. Scratch work goes in "
+    "your work folder; what the user asked for goes at the top level. A file the user brought changes only after they "
+    "approve. Nothing you write shows in the chat until your reply places it."),
     _schema(["path", "content"], path=_d("e.g. 'report.md', 'charts/notes.txt', 'game.html'", **S),
             content=_d("the file's whole text", **S)),
     run=lambda ctx, path, content: files.write(ctx.ws, path, content)))
@@ -93,6 +99,10 @@ _add(Tool("edit", (
     run=lambda ctx, path, new_text, old_text=None, start=None, end=None:
         files.edit(ctx.ws, path, new_text, old_text, start, end)))
 
+_add(Tool("move", "Move or rename a file; its earlier versions go with it.",
+          _schema(["path", "to"], path=S, to=_d("the new path, e.g. 'reports/2026-q3.md'", **S)),
+          run=lambda ctx, path, to: files.move(ctx.ws, path, to)))
+
 _add(Tool("delete", "Delete a file. The user is asked first, with a card; it is deleted only if they approve.",
           _schema(["path"], path=S), run=lambda ctx, path: files.delete(ctx.ws, path)))
 
@@ -106,7 +116,8 @@ _add(Tool("download", (
 _add(Tool("run_python", (
     "Run Python in the workspace's folder: open files by their paths (pd.read_csv('sales.csv')). Installed: "
     "pandas, numpy, scipy, statsmodels, scikit-learn, matplotlib, seaborn, duckdb, sympy, openpyxl, python-docx, "
-    "Pillow and more; no internet. Print what you need to see - only printed output comes back. For a chart in the "
+    "Pillow and more; no internet, and no other programs (no shell, no node: a page you write is tried in a browser "
+    "for you). Print what you need to see - only printed output comes back. For a chart in the "
     "app's theme: import zen; path = zen.chart('line', x=[...], y=[...], title='...') - then place that path in "
     "your reply. Pass code, or file= a .py file to run; input= for a program that reads typed input."),
     _schema([], code=_d("the Python to run", **S), file=_d("a .py file in the workspace to run instead", **S),
