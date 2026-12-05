@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+"""Speed eval: how fast the one slot writes and reads as the prompt grows - the measurement behind the window's cap
+(agents/context.py WINDOW = 90,000).
+
+For each prompt size: a prompt of that many tokens (counted exactly by the server: model.count_tokens), cold - so
+the server reads all of it - then the same prompt with one more line, warm - the cache holds all but that line, as in
+a chat's next turn. Each answer writes ~150 tokens. Recorded: writing speed (tokens a second), reading speed and the
+seconds a full re-read costs. Not graded pass/fail: each size is a measurement, "passed" when its run completed.
+"""
+
+from __future__ import annotations
+
+from harness.model import Level, ModelClient
+
+from .common import Run, Timer
+
+SIZES = (4_000, 16_000, 32_000, 64_000, 90_000)
+FILLER = ("The quarterly report covers revenue by region, the cost of shipping, staff numbers and the results of the "
+          "customer survey, with notes on what changed since the last quarter and why. ")
+ASK = "Write the numbers from 1 to 120, separated by spaces, and nothing else."
+
+
+def run(repeats: int = 1, level: str = "low", endpoint=None) -> tuple[list[Run], dict]:
+    client = ModelClient(endpoint, slot=0)
+    runs = []
+    for size in SIZES:
+        if size + 16_384 > client.slot_tokens:
+            continue
+        system = {"role": "system", "content": "You are a careful assistant."}
+        filler = _filler(client, system, size)
+        for warm in (False, True):
+            messages = [system, {"role": "user", "content": filler}, {"role": "assistant", "content": "Noted."},
+                        {"role": "user", "content": ASK + (" Then stop." if warm else "")}]
+            with Timer() as t:
+                reply = client.complete(messages, None, Level.parse(level))
+            u = reply.usage
+            reading = (u.prompt_tokens / u.prompt_seconds) if u.prompt_seconds else 0.0
+            note = (f"{size:,}-token prompt ({'warm: cache held' if warm else 'cold: read whole'}): wrote "
+                    f"{u.output_tokens} tokens at {u.tokens_per_second:.1f}/s; read {u.prompt_tokens:,} new tokens in "
+                    f"{u.prompt_seconds:.1f} s ({reading:,.0f}/s); {u.cached_tokens:,} from the cache")
+            runs.append(Run(f"{size // 1000}k {'warm' if warm else 'cold'}", True, note, t.seconds,
+                            {"prompt": size, "warm": warm, "write_tps": round(u.tokens_per_second, 1),
+                             "read_tokens": u.prompt_tokens, "read_seconds": round(u.prompt_seconds, 2),
+                             "cached": u.cached_tokens}))
+            print(note, flush=True)
+    return runs, {"model": "Qwen4-35B-A3B (Kaggle)", "thinking": level, "slot": client.slot_tokens}
+
+
+def _filler(client: ModelClient, system: dict, size: int) -> str:
+    """Text that makes the whole prompt about ``size`` tokens, counted by the server; numbered, so no two lines are
+    the same (a repeated block could be cached as one)."""
+    lines, n = [], 0
+    probe = [system, {"role": "user", "content": ""}]
+    while True:
+        chunk = [f"{n + i}. {FILLER}" for i in range(200)]
+        lines += chunk
+        n += 200
+        probe[1]["content"] = "\n".join(lines)
+        if client.count_tokens(probe) >= size:
+            break
+    while len(lines) > 1 and client.count_tokens(probe) > size:
+        lines = lines[: int(len(lines) * 0.97)]
+        probe[1]["content"] = "\n".join(lines)
+    return probe[1]["content"]

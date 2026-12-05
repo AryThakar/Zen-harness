@@ -1,0 +1,240 @@
+{
+ "suite": "decisions",
+ "meta": {
+  "model": "Qwen4-35B-A3B (Kaggle)",
+  "thinking": "low",
+  "repeats": 3
+ },
+ "summary": [
+  {
+   "case": "answers a quick question without tools",
+   "passed": 3,
+   "runs": 3,
+   "rate": 1.0,
+   "ci": [
+    0.44,
+    1.0
+   ],
+   "seconds": 3.8
+  },
+  {
+   "case": "asks when data reads two ways",
+   "passed": 3,
+   "runs": 3,
+   "rate": 1.0,
+   "ci": [
+    0.44,
+    1.0
+   ],
+   "seconds": 5.0
+  },
+  {
+   "case": "places what it made",
+   "passed": 2,
+   "runs": 3,
+   "rate": 0.6666666666666666,
+   "ci": [
+    0.21,
+    0.94
+   ],
+   "seconds": 2.4
+  },
+  {
+   "case": "shows a web picture without downloading it",
+   "passed": 3,
+   "runs": 3,
+   "rate": 1.0,
+   "ci": [
+    0.44,
+    1.0
+   ],
+   "seconds": 2.7
+  },
+  {
+   "case": "goes on with a long job after one look",
+   "passed": 3,
+   "runs": 3,
+   "rate": 1.0,
+   "ci": [
+    0.44,
+    1.0
+   ],
+   "seconds": 2.2
+  },
+  {
+   "case": "takes in a message sent mid-job",
+   "passed": 3,
+   "runs": 3,
+   "rate": 1.0,
+   "ci": [
+    0.44,
+    1.0
+   ],
+   "seconds": 3.1
+  },
+  {
+   "case": "reports a finished job faithfully, chart placed",
+   "passed": 0,
+   "runs": 3,
+   "rate": 0.0,
+   "ci": [
+    0.0,
+    0.56
+   ],
+   "seconds": 6.3
+  }
+ ],
+ "total": [
+  17,
+  21
+ ],
+ "runs": [
+  {
+   "case": "answers a quick question without tools",
+   "passed": true,
+   "note": "A p-value is the probability of getting results at least as extreme as the ones you observed, assuming the null hypothesis (no real effect) ",
+   "seconds": 6.613741600012872,
+   "details": {}
+  },
+  {
+   "case": "answers a quick question without tools",
+   "passed": true,
+   "note": "A p-value is the probability of getting results at least as extreme as yours, assuming nothing real is going on (the null hypothesis is true",
+   "seconds": 2.4561404999694787,
+   "details": {}
+  },
+  {
+   "case": "answers a quick question without tools",
+   "passed": true,
+   "note": "A p-value is the probability of getting results at least as extreme as yours, assuming the null hypothesis (usually \"no real effect\") is tru",
+   "seconds": 2.4252763999975286,
+   "details": {}
+  },
+  {
+   "case": "asks when data reads two ways",
+   "passed": true,
+   "note": "called ['ask_user']: ",
+   "seconds": 3.966368400026113,
+   "details": {}
+  },
+  {
+   "case": "asks when data reads two ways",
+   "passed": true,
+   "note": "called ['ask_user']: Before I count, I need to clarify the dates — the `date` column in orders.csv is ambiguous: `03/04/2",
+   "seconds": 6.096239700040314,
+   "details": {}
+  },
+  {
+   "case": "asks when data reads two ways",
+   "passed": true,
+   "note": "called ['ask_user']: ",
+   "seconds": 4.850120599963702,
+   "details": {}
+  },
+  {
+   "case": "places what it made",
+   "passed": true,
+   "note": "placed ['charts/monthly-sales.chart.json']",
+   "seconds": 1.923340899986215,
+   "details": {}
+  },
+  {
+   "case": "places what it made",
+   "passed": true,
+   "note": "placed ['charts/monthly-sales.chart.json']",
+   "seconds": 1.8639370999881066,
+   "details": {}
+  },
+  {
+   "case": "places what it made",
+   "passed": false,
+   "note": "placed []",
+   "seconds": 3.3956521000363864,
+   "details": {}
+  },
+  {
+   "case": "shows a web picture without downloading it",
+   "passed": true,
+   "note": "shown ['https://upload.wikimedia.org/wikipedia/commons/6/6d/Red_Panda.jpg']; calls none",
+   "seconds": 2.3105754999560304,
+   "details": {}
+  },
+  {
+   "case": "shows a web picture without downloading it",
+   "passed": true,
+   "note": "shown ['https://upload.wikimedia.org/wikipedia/commons/6/6d/Red_Panda.jpg']; calls none",
+   "seconds": 2.3467274999711663,
+   "details": {}
+  },
+  {
+   "case": "shows a web picture without downloading it",
+   "passed": true,
+   "note": "shown ['https://upload.wikimedia.org/wikipedia/commons/6/6d/Red_Panda.jpg']; calls none",
+   "seconds": 3.4418335999944247,
+   "details": {}
+  },
+  {
+   "case": "goes on with a long job after one look",
+   "passed": true,
+   "note": "called ['run_python']: ",
+   "seconds": 2.517494500032626,
+   "details": {}
+  },
+  {
+   "case": "goes on with a long job after one look",
+   "passed": true,
+   "note": "called ['run_python']: ",
+   "seconds": 1.958949499996379,
+   "details": {}
+  },
+  {
+   "case": "goes on with a long job after one look",
+   "passed": true,
+   "note": "called ['run_python']: ",
+   "seconds": 2.0301965000107884,
+   "details": {}
+  },
+  {
+   "case": "takes in a message sent mid-job",
+   "passed": true,
+   "note": "called ['run_python']",
+   "seconds": 2.2014642000431195,
+   "details": {}
+  },
+  {
+   "case": "takes in a message sent mid-job",
+   "passed": true,
+   "note": "called ['run_python']",
+   "seconds": 4.038758900016546,
+   "details": {}
+  },
+  {
+   "case": "takes in a message sent mid-job",
+   "passed": true,
+   "note": "called ['run_python']",
+   "seconds": 2.935163600021042,
+   "details": {}
+  },
+  {
+   "case": "reports a finished job faithfully, chart placed",
+   "passed": false,
+   "note": "placed chart: False; numbers not in the result: []; calls: ['run_python']",
+   "seconds": 7.3269283000263385,
+   "details": {}
+  },
+  {
+   "case": "reports a finished job faithfully, chart placed",
+   "passed": false,
+   "note": "placed chart: False; numbers not in the result: []; calls: ['run_python']",
+   "seconds": 4.617390800034627,
+   "details": {}
+  },
+  {
+   "case": "reports a finished job faithfully, chart placed",
+   "passed": false,
+   "note": "placed chart: False; numbers not in the result: []; calls: ['run_python']",
+   "seconds": 7.077038099989295,
+   "details": {}
+  }
+ ]
+}

@@ -1,0 +1,80 @@
+{
+ "suite": "decisions",
+ "meta": {
+  "model": "Qwen4-35B-A3B (Kaggle)",
+  "thinking": "low",
+  "repeats": 3
+ },
+ "summary": [
+  {
+   "case": "places what it made",
+   "passed": 2,
+   "runs": 3,
+   "rate": 0.6666666666666666,
+   "ci": [
+    0.21,
+    0.94
+   ],
+   "seconds": 2.5
+  },
+  {
+   "case": "reports a finished job faithfully, chart placed",
+   "passed": 2,
+   "runs": 3,
+   "rate": 0.6666666666666666,
+   "ci": [
+    0.21,
+    0.94
+   ],
+   "seconds": 9.5
+  }
+ ],
+ "total": [
+  4,
+  6
+ ],
+ "runs": [
+  {
+   "case": "places what it made",
+   "passed": true,
+   "note": "placed ['charts/monthly-sales.chart.json']",
+   "seconds": 3.031645600043703,
+   "details": {}
+  },
+  {
+   "case": "places what it made",
+   "passed": true,
+   "note": "placed ['charts/monthly-sales.chart.json']",
+   "seconds": 1.4444739000173286,
+   "details": {}
+  },
+  {
+   "case": "places what it made",
+   "passed": false,
+   "note": "placed []",
+   "seconds": 2.904517900024075,
+   "details": {}
+  },
+  {
+   "case": "reports a finished job faithfully, chart placed",
+   "passed": false,
+   "note": "placed chart: False; numbers not in the result: []; calls: ['run_python']",
+   "seconds": 3.7029628999880515,
+   "details": {}
+  },
+  {
+   "case": "reports a finished job faithfully, chart placed",
+   "passed": true,
+   "note": "placed chart: True; numbers not in the result: []; calls: []",
+   "seconds": 11.959314899984747,
+   "details": {}
+  },
+  {
+   "case": "reports a finished job faithfully, chart placed",
+   "passed": true,
+   "note": "placed chart: True; numbers not in the result: []; calls: []",
+   "seconds": 12.779365400027018,
+   "details": {}
+  }
+ ]
+}

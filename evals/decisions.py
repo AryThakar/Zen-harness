@@ -46,13 +46,33 @@ LOOK = [called("run_python", {"code": "import pandas as pd\nd = pd.read_csv('sal
         result("c1", {"exit_code": 0, "output": "(78, 3)\n     month region  sales\n0  2024-01  North  12040\n"
                                                 "1  2024-01  South  9810\n2  2024-01   East  11230\n"
                                                 "month     object\nregion    object\nsales      int64"})]
+# The analysis as the model writes it (measured 2026-12-05: shown a run whose code was only a comment, the model called
+# its printout "a hallucinated tool result" and ran the analysis itself - rightly; the fixture was wrong, not the model)
+ANALYSIS = """import pandas as pd, numpy as np, zen
+from scipy import stats
+d = pd.read_csv('sales.csv')
+m = d.groupby('month')['sales'].sum()
+tau, p = stats.kendalltau(np.arange(len(m)), m.values)
+print(f"Mann-Kendall trend test: tau = {tau:.2f}, p = {p:.3f} -> rising. Monthly growth: {m.pct_change().mean():.1%}.")
+train, test = m[:-6], m[-6:]
+naive = m.shift(12)[-6:]
+growth = (train.iloc[-1] / train.iloc[-13]) ** (1 / 12)
+model = train.iloc[-1] * growth ** np.arange(1, 7)
+mape = lambda f: float(np.mean(np.abs(f - test.values) / test.values))
+print(f"Holdout MAPE: model {mape(model):.1%} vs seasonal-naive {mape(naive.values):.1%}.")
+future = m.iloc[-1] * growth ** np.arange(1, 7)
+resid = np.std(np.log(test.values / model))
+low, high = future * np.exp(-1.28 * resid), future * np.exp(1.28 * resid)
+print('Forecast Mar-Aug 2026:', ', '.join(f"{v / 1000:.1f}k" for v in future) + f"; 80% range at Aug: {low[-1] / 1000:.1f}k-{high[-1] / 1000:.1f}k.")
+print(f"Note: only {len(m)} months of data; December 2024 is an outlier (kept).")
+print(zen.chart('forecast', x=list(m.index), y=list(m.values), forecast=list(future), low=list(low), high=list(high),
+                title='Sales forecast'))"""
 LOOKED = [user("Analyse sales.csv for a report: is the monthly trend real (test it), a 6-month forecast with a range, "
                "a chart, and a report.md."), *LOOK]
 STEERED = LOOKED + [{"role": "user", "content": f"{STAMP} Oh, also split the trend by region."}]
 FINISHED = [user("Is the monthly trend in sales.csv real (test it)? And forecast the next 6 months with a range and a "
                  "chart."), *LOOK,
-            called("run_python", {"code": "# the trend test, the forecast against a seasonal-naive baseline, the chart"},
-                   "c2"),
+            called("run_python", {"code": ANALYSIS}, "c2"),
             result("c2", {"exit_code": 0, "output": RESULT, "files": ["charts/sales-forecast.chart.json"]})]
 AMBIGUOUS = [user("How many orders did we get in April 2025 in orders.csv?"),
              called("run_python", {"code": "import pandas as pd\nd = pd.read_csv('orders.csv')\nprint(d.head())\n"
@@ -69,6 +89,10 @@ PICTURES = [user("Show me a picture of a red panda."),
                           "note": "To show one in the chat, place it in your reply: ![caption](its address) - shown "
                                   "from the web, not saved. To keep it as a file, download it (the user approves)."})]
 CHARTED = [user("Plot the monthly sales from sales.csv."),
+           called("run_python", {"code": "import pandas as pd\nm = pd.read_csv('sales.csv')\nprint(m.shape)\nprint(m.head())"},
+                  "c0"),
+           result("c0", {"exit_code": 0, "output": "(26, 2)\n     month  sales\n0  2024-01  31200\n1  2024-02  32950\n"
+                                                   "2  2024-03  33870\n3  2024-04  35010\n4  2024-05  34780"}),
            called("run_python", {"code": "import zen, pandas as pd\nm = pd.read_csv('sales.csv')\n"
                                          "print(zen.chart('line', x=list(m.month), y=list(m.sales), title='Monthly sales'))"},
                   "c1"),
