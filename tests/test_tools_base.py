@@ -216,3 +216,69 @@ def test_the_index_follows_the_workspace(ws, tmp_path):
     ws.delete("a.md")
     sync(ws, index)
     assert search_knowledge(index, "kiwi").result["passages"] == []
+
+
+def test_scratch_files_stay_out_of_the_index(ws, tmp_path):
+    index = SearchIndex(tmp_path / "index.db", HashEmbedder())
+    ws.put("notes.md", b"the kiwi harvest is in May")
+    ws.put("work/draft.md", b"the kiwi harvest draft, scratch")
+    sync(ws, index)
+    found = search_knowledge(index, "kiwi harvest").result["passages"]
+    assert [p["source"] for p in found] == ["notes.md"]
+
+
+class Flaky(HashEmbedder):
+    """A search model that is off until switched on (Kaggle asleep, then back)."""
+
+    def __init__(self):
+        super().__init__()
+        self.on = False
+
+    def embed_documents(self, texts, titles=None):
+        from harness.rag.embed import EmbedderUnavailable
+        if not self.on:
+            raise EmbedderUnavailable("off")
+        return super().embed_documents(texts, titles)
+
+
+def test_the_indexer_runs_in_the_background_and_fills_in_vectors_later(ws, tmp_path):
+    from harness.rag.indexer import Indexer
+    model = Flaky()
+    index = SearchIndex(tmp_path / "index.db", model)
+    indexer = Indexer(ws, index)
+    ws.put("policy.md", b"Refunds are paid within five working days.")
+    assert indexer.sync_now(10)
+    assert index.count(("document",)) == 1 and indexer.state["keyword_only"] == 1  # stored: keywords only
+    model.on = True
+    assert indexer.sync_now(10)  # nothing changed in the files, but the vectors come now
+    assert indexer.state["keyword_only"] == 0 and index.stale() == 0
+
+
+def test_a_search_waits_for_a_pass_that_is_running(ws, tmp_path, monkeypatch):
+    import time as _time
+    from harness.rag import indexer as indexer_module
+    from harness.rag.indexer import indexer_for
+
+    class Slow(HashEmbedder):
+        def embed_documents(self, texts, titles=None):
+            _time.sleep(0.5)
+            return super().embed_documents(texts, titles)
+
+    index = SearchIndex(tmp_path / "index.db", Slow())
+    ws.put("orchard.md", b"The orchard has 40 apple trees.")
+    indexer_for(ws, index).request()  # an upload: returns at once
+    found = search_knowledge(index, "apple trees").result
+    assert found["passages"] and found["passages"][0]["source"] == "orchard.md" and "indexing" not in found
+    monkeypatch.setattr(indexer_module, "_INDEXERS", {})
+
+
+def test_a_scanned_pdf_is_shown_as_pictures_of_its_pages(ws):
+    pages = [Image.new("RGB", (600, 800), c) for c in ("white", "ivory", "beige", "linen")]
+    buf = io.BytesIO()
+    pages[0].save(buf, "PDF", save_all=True, append_images=pages[1:])
+    ws.put("scan.pdf", buf.getvalue())
+    out = files.read(ws, "scan.pdf")
+    assert out.ok and len(out.pictures) == 3 and out.result["shown"] == "pages 1-3 of 4"
+    assert "start=4" in out.result["next"] and "scanned" in out.result["note"]
+    rest = files.read(ws, "scan.pdf", start=4)
+    assert len(rest.pictures) == 1 and "next" not in rest.result

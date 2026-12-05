@@ -34,7 +34,7 @@ from harness.model import (ContextTooLong, Endpoint, Level, ModelClient, ModelUn
 from harness.rag.embed import kaggle_embedder
 from harness.rag.index import SearchIndex
 from harness.rag.ingest import remove as unindex
-from harness.rag.ingest import sync
+from harness.rag.indexer import indexer_for, indexer_of
 from harness.store import Store
 from harness.tools.core import ToolError
 from harness.tools.workspace import WORK, Workspace
@@ -84,6 +84,9 @@ class ModelHub:
             self.endpoint, self._clients = endpoint, {}
         for index in self.indexes:
             index.embedder = self.embedder()
+            indexer = indexer_of(index)
+            if indexer is not None:
+                indexer.request()  # passages stored while the search model was off get their vectors
 
 
 # ---------------------------------------------------------------- the parts, wired
@@ -104,7 +107,7 @@ class Parts:
             ws = Workspace(folder)
             index = SearchIndex(folder / "index.db", self._embedder_for())
             self.indexes.append(index)
-            sync(ws, index)
+            indexer_for(ws, index).request()  # in the background: opening a workspace never waits on it
             self._workspaces[ws_id] = (ws, index)
         return self._workspaces[ws_id]
 
@@ -331,7 +334,7 @@ def create_app(parts: Parts | None = None, hub: ModelHub | None = None) -> FastA
             path = ws.put(file.filename or "upload", data, by="user", strict=False, unique=True)
         except ToolError as exc:
             raise HTTPException(400, exc.message) from exc
-        sync(ws, P(request).workspace(ws_id)[1])
+        indexer_for(ws, P(request).workspace(ws_id)[1]).request()  # returns at once; GET .../index shows progress
         return {"path": path, "bytes": len(data)}
 
     @app.get("/api/workspaces/{ws_id}/files/{path:path}", tags=["files"])
@@ -367,8 +370,16 @@ def create_app(parts: Parts | None = None, hub: ModelHub | None = None) -> FastA
         for p in gone:
             ws.delete(p)
         shutil.rmtree(ws.files / WORK, ignore_errors=True)
-        sync(ws, P(request).workspace(ws_id)[1])
+        indexer_for(ws, P(request).workspace(ws_id)[1]).request()
         return {"deleted": len(gone)}
+
+    @app.get("/api/workspaces/{ws_id}/index", tags=["files"])
+    def index_state(ws_id: str, request: Request) -> dict:
+        """The search index: what is being indexed now, and how many passages each kind of source has."""
+        ws = ws_or_404(request, ws_id)
+        index = P(request).workspace(ws_id)[1]
+        sources = ("document", "code", "chart", "image", "table", "chat", "web")
+        return {**indexer_for(ws, index).state, "passages": {s: index.count((s,)) for s in sources}}
 
     # ------------------------------------------------------------------ traces (evals, a developer's view)
     @app.get("/api/chats/{chat_id}/traces", tags=["evals"])

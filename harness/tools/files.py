@@ -53,6 +53,8 @@ def read(ws: Workspace, path: str = "", start: int = 1):
         try:
             text_lines = lines(extract(path, data))
         except DocumentError as exc:
+            if ext == ".pdf" and "No text found" in str(exc):
+                return _scanned(path, data, start)
             raise ToolError(f"{path} can't be read: {exc}", invalid=False) from exc
         return _page_lines(path, text_lines, start)
     if ext in (".xlsx", ".xlsm", ".xls", ".parquet"):
@@ -116,6 +118,45 @@ def _picture(path: str, data: bytes):
         raise ToolError(f"{path} is not a readable picture.", invalid=False) from exc
     return ok({"path": path, "picture": f"{size[0]}x{size[1]}", "note": "The picture is shown to you below."},
               pictures=[Picture(mime, base64.b64encode(data).decode("ascii"), path)])
+
+
+SCAN_PAGES = 3      # scanned pages shown a read (each a picture: ~500-1,500 tokens)
+SCAN_SIDE = 1_600   # pixels on a scan's long side: small print stays legible
+
+
+def _scanned(path: str, data: bytes, start: int):
+    """A PDF with no text layer - pictures of pages, a scan: its pages are shown to the model, which reads them
+    (Qwen 4 sees pictures). No hidden model call reads them at upload: the agent reads what it needs, when it needs
+    it, and can write a transcript to make the document searchable."""
+    from pypdf import PdfReader
+    reader = PdfReader(io.BytesIO(data))
+    total = len(reader.pages)
+    if start > total:
+        raise ToolError(f"{path} has {total} pages; start is past the end.", field="start")
+    pictures, shown = [], []
+    for n in range(start, min(total, start + SCAN_PAGES - 1) + 1):
+        try:
+            images = list(reader.pages[n - 1].images)
+        except Exception:  # noqa: BLE001 - a page whose picture can't be decoded is skipped, and said
+            images = []
+        if not images:
+            continue
+        with max(images, key=lambda im: len(im.data)).image as im:  # the scan: the page's largest picture
+            page = im.convert("RGB")
+            page.thumbnail((SCAN_SIDE, SCAN_SIDE))
+            out = io.BytesIO()
+            page.save(out, "JPEG", quality=85)
+        pictures.append(Picture("image/jpeg", base64.b64encode(out.getvalue()).decode("ascii"), f"{path} page {n}"))
+        shown.append(n)
+    if not pictures:
+        raise ToolError(f"{path} has no text and no page pictures to show: it can't be read.", invalid=False)
+    result = {"path": path, "pages": total, "shown": f"pages {shown[0]}-{shown[-1]} of {total}",
+              "note": ("A scanned PDF (pictures of pages, no text layer): the pages are shown to you below - read "
+                       "them. Search can't find what is in it; to make it searchable, write what it says to a .md "
+                       "file.")}
+    if start + SCAN_PAGES <= total:
+        result["next"] = f"read again with start={start + SCAN_PAGES} for the next pages"
+    return ok(result, pictures=pictures)
 
 
 def _sheet(ws: Workspace, path: str):

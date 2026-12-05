@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 
 from harness.rag import ingest
+from harness.rag.indexer import indexer_for
 from harness.tools import files, registry, web
 from harness.tools.core import ToolResult, failed, ok
 
@@ -37,7 +38,7 @@ def run(ctx: registry.Context, name: str, arguments: dict | None, failed_before:
     if result.status in ("failed", "invalid"):
         failed_before[call_key(name, arguments)] = str(result.result.get("error", ""))[:300]
     if result.files and ctx.index is not None:
-        ingest.sync(ctx.ws, ctx.index)
+        indexer_for(ctx.ws, ctx.index).sync_now()  # searchable at the next step
     return result
 
 
@@ -60,7 +61,7 @@ def carry_out(ctx: registry.Context, approval: dict, approved: bool) -> ToolResu
     else:
         return failed(f"Unknown action {action}.")
     if result.files and ctx.index is not None:
-        ingest.sync(ctx.ws, ctx.index)
+        indexer_for(ctx.ws, ctx.index).sync_now()
     return result
 
 

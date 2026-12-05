@@ -23,7 +23,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from harness.tools import filetypes
-from harness.tools.workspace import Workspace, kind_of
+from harness.tools.workspace import WORK, Workspace, kind_of
 
 from .chunking import _split_long, chunk
 from .extract import DocumentError, extract
@@ -52,12 +52,14 @@ def source_of(path: str) -> str | None:
     return None
 
 
-def sync(ws: Workspace, index: SearchIndex) -> int:
-    """Bring the index in step with the workspace; returns how many files were (re)indexed."""
+def sync(ws: Workspace, index: SearchIndex, progress=None) -> int:
+    """Bring the index in step with the workspace; returns how many files were (re)indexed. ``progress(path, done,
+    total)`` is told before each file. Scratch files (work/) stay out: they are the agent's drafts, and they crowded
+    the user's documents out of the results."""
     expire_web(index)
     model = index.embedder.name if getattr(index.embedder, "images", False) else None
-    current = {p: source_of(p) for p in ws.paths()}
-    done = 0
+    current = {p: source_of(p) for p in ws.paths() if not scratch(p)}
+    todo = []
     for source in FILE_SOURCES:
         have = index.stamps(source)
         mine = {p for p, s in current.items() if s == source}
@@ -74,9 +76,16 @@ def sync(ws: Workspace, index: SearchIndex) -> int:
                 continue
             if ws.entry(path).get("meta", {}).get("unreadable") == stamp:
                 continue  # a document that doesn't read: tried again only when it changes
-            index_file(ws, index, path, source, stamp)
-            done += 1
-    return done
+            todo.append((path, source, stamp))
+    for done, (path, source, stamp) in enumerate(todo):
+        if progress:
+            progress(path, done, len(todo))
+        index_file(ws, index, path, source, stamp)
+    return len(todo)
+
+
+def scratch(path: str) -> bool:
+    return path.casefold().startswith(WORK + "/")
 
 
 def index_file(ws: Workspace, index: SearchIndex, path: str, source: str, stamp: str) -> None:

@@ -84,3 +84,14 @@ def test_a_wrong_zen_code_is_refused_plainly(setup):
     client, parts, models, ws, chat = setup
     out = client.post("/api/zen-code", json={"code": "not a code"})
     assert out.status_code == 400 and "Zen code" in out.json()["detail"]
+
+
+def test_an_upload_returns_at_once_and_the_index_shows_its_progress(setup):
+    from harness.rag.indexer import indexer_for
+    client, parts, models, ws, chat = setup
+    up = client.post(f"/api/workspaces/{ws['id']}/files", files={"file": ("notes.md", b"The kiwi harvest is in May.",
+                                                                          "text/markdown")})
+    assert up.status_code == 201
+    assert indexer_for(*parts.workspace(ws["id"])).wait(10)
+    state = client.get(f"/api/workspaces/{ws['id']}/index").json()
+    assert state["running"] is False and state["passages"]["document"] == 1 and state["error"] is None
