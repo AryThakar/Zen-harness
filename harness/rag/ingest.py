@@ -35,6 +35,7 @@ CODE_LINES = 40
 PICTURE_SIDE = 1024  # a picture is shrunk to this before it is embedded
 WEB_DAYS = 30
 TABLE_EXAMPLES, TABLE_TEXT_COLUMNS = 3, 8
+OUTLINE_KEPT = 60  # headings kept of a document's outline
 
 
 def source_of(path: str) -> str | None:
@@ -99,7 +100,7 @@ def index_file(ws: Workspace, index: SearchIndex, path: str, source: str, stamp:
             return
         passages = [Passage(c.text, c.page, c.section) for c in chunk(doc.blocks)]
         index.replace(DOCUMENT, path, path, passages, meta=stamp)
-        ws.set_meta(path, pages=doc.pages, words=doc.words, passages=len(passages))
+        ws.set_meta(path, pages=doc.pages, words=doc.words, passages=len(passages), outline=outline(doc.blocks))
     elif source == PICTURE:
         index.add_picture(path, path, path, _picture_bytes(disk), stamp)
     elif source == CODE:
@@ -108,6 +109,18 @@ def index_file(ws: Workspace, index: SearchIndex, path: str, source: str, stamp:
         index.replace(CHART, path, path, [Passage(_chart_text(path, disk))], meta=stamp)
     else:
         index.replace(TABLE, path, path, [Passage(_table_text(path, disk))], meta=stamp)
+
+
+def outline(blocks) -> list[list]:
+    """A document's headings with the page each starts on - its coordinates, for a pinned file's view."""
+    out, seen = [], set()
+    for b in blocks:
+        if b.section and b.section not in seen:
+            seen.add(b.section)
+            out.append([b.section, b.page])
+            if len(out) == OUTLINE_KEPT:
+                break
+    return out
 
 
 def remove(index: SearchIndex, path: str) -> None:

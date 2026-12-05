@@ -160,6 +160,10 @@ class Message(BaseModel):
     attached: list[str] = []
 
 
+class Pins(BaseModel):
+    pins: list[str]
+
+
 class Answer(BaseModel):
     approved: bool | None = None
     choice: str | None = None
@@ -290,6 +294,24 @@ def create_app(parts: Parts | None = None, hub: ModelHub | None = None) -> FastA
         chat_or_404(request, chat_id)
         P(request).main.answer(chat_id, body.model_dump(exclude_none=True))
         return {"queued": True}
+
+    @app.put("/api/chats/{chat_id}/pins", tags=["chats"])
+    def pins(chat_id: str, body: Pins, request: Request) -> dict:
+        """The files pinned to the chat: what in them matches each message goes with every turn (agents/snapshot.py)."""
+        chat = chat_or_404(request, chat_id)
+        ws, _ = P(request).workspace(chat["workspace"])
+        try:
+            wanted = list(dict.fromkeys(ws.resolve(p) for p in body.pins))
+        except ToolError as exc:
+            raise HTTPException(404, exc.message) from exc
+        main = P(request).main
+        for path in chat["pins"]:
+            if path not in wanted:
+                main.set_pin(chat_id, path, False)
+        for path in wanted:
+            if path not in P(request).store.chat(chat_id)["pins"]:
+                main.set_pin(chat_id, path, True)
+        return {"pins": P(request).store.chat(chat_id)["pins"]}
 
     @app.post("/api/chats/{chat_id}/stop", status_code=202, tags=["chats"])
     def stop(chat_id: str, request: Request) -> dict:

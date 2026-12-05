@@ -48,7 +48,7 @@ from harness.tools import registry
 from harness.tools.core import ToolResult, ok
 from harness.tools.workspace import AGENT_FILE
 
-from . import context, notes, permissions, prompts, validation
+from . import context, notes, permissions, prompts, snapshot, validation
 from .events import EventBus
 
 MAX_ROUNDS = 60  # model steps a turn: a long analysis took 9-20, building and testing a program up to ~30
@@ -79,6 +79,7 @@ class Main:
         self._loops: dict[str, _ChatLoop] = {}
         self._failed: dict[str, dict] = {}  # turn -> failed calls (loop detection)
         self._traces: dict[str, dict] = {}
+        self._snapshots: dict[str, str] = {}  # turn -> the pinned and sent files' view, made once a turn
         self._lock = threading.Lock()
 
     # ------------------------------------------------------------------ the inbox (what the API calls)
@@ -129,14 +130,14 @@ class Main:
     def _agent(self, state: TurnState) -> dict:
         chat_id, level = state["chat_id"], Level.parse(state["level"])
         chat = self.store.chat(chat_id)
-        ws, _ = self.open_workspace(chat)
+        ws, index = self.open_workspace(chat)
         self._steer(chat_id, state["turn"])
         model = self._model(chat_id)
         tools = registry.specs()
         system = [{"role": "system", "content": prompts.MAIN.format(
             name=settings.assistant_name, user=settings.user_name or "the user", steps=MAX_ROUNDS,
             agent_md=_agent_md(ws))}]
-        history = self.store.messages(chat_id, sent_only=True)
+        history = self._with_snapshot(chat, ws, index, state["turn"], self.store.messages(chat_id, sent_only=True))
         last_round = state["steps"] >= MAX_ROUNDS
         if last_round or state["steps"] >= STEPS_WARN:  # the app's note to this step only: never stored
             history = history + [{"role": "user", "kind": "check", "content": prompts.NO_TOOLS_LEFT if last_round else
@@ -145,7 +146,7 @@ class Main:
         before = context.Window.load(chat["window"])
         sent, window = context.fit(system, history, context.cap(model.slot_tokens), count, before)
         if window.dropped > before.dropped:  # old turns just left the window: the turn's message says so, once
-            history = self._note_cut(ws, history, window.dropped)
+            history = self._with_snapshot(chat, ws, index, state["turn"], self._note_cut(ws, history, window.dropped))
             sent, window = context.fit(system, history, context.cap(model.slot_tokens), count, window)
         self.store.update_chat(chat_id, window=window.dump())
         writer = get_stream_writer()
@@ -177,7 +178,8 @@ class Main:
         chat_id, turn = state["chat_id"], state["turn"]
         chat = self.store.chat(chat_id)
         ws, index = self.open_workspace(chat)
-        ctx = registry.Context(ws, index, chat_id, _since(self.store, chat_id, chat["window"]))
+        ctx = registry.Context(ws, index, chat_id, _since(self.store, chat_id, chat["window"]),
+                               set_pin=lambda path, on: self.set_pin(chat_id, path, on))
         writer = get_stream_writer()
         card, pictures = None, []
         for call in self._last(chat_id, "assistant")["tool_calls"]:
@@ -254,6 +256,28 @@ class Main:
         for payload in self._loop(chat_id).steers():
             self._store(chat_id, turn, "steer", {"role": "user", "content": user_content(payload),
                                                  "text": payload["text"], "attached": payload.get("attached") or []})
+
+    def set_pin(self, chat_id: str, path: str, on: bool) -> list[str]:
+        """Pin a file to the chat, or unpin it (the user from the page, or the agent's pin tool)."""
+        pins = [p for p in self.store.chat(chat_id)["pins"] if p != path] + ([path] if on else [])
+        self.store.update_chat(chat_id, pins=pins)
+        self.bus.publish(chat_id, {"type": "pins", "pins": pins})
+        return pins
+
+    def _with_snapshot(self, chat: dict, ws, index, turn: str, history: list[dict]) -> list[dict]:
+        """The turn's message with what the pinned files and the files sent with it hold for it (snapshot.py) - made
+        once a turn, never stored."""
+        at = next((i for i in range(len(history) - 1, -1, -1) if history[i].get("kind") == "user"), None)
+        if at is None:
+            return history
+        message = history[at]
+        if turn not in self._snapshots:
+            self._snapshots[turn] = snapshot.build(ws, index, chat.get("pins") or [], message.get("attached") or [],
+                                                   str(message.get("text") or message.get("content") or ""))
+        view = self._snapshots[turn]
+        if not view:
+            return history
+        return [*history[:at], {**message, "content": f"{message['content']}\n\n{view}"}, *history[at + 1:]]
 
     def _note_cut(self, ws, history: list[dict], dropped: int) -> list[dict]:
         """The turn's own message gets the cut's note (notes.cut_note) - stored, so the prompt stays the same from
@@ -428,6 +452,7 @@ class _ChatLoop:
             trace.update(how=how, error=error, seconds=round(time.time() - trace.get("started", time.time()), 2))
             main.store.add_trace(chat_id, turn, trace)
             main._failed.pop(turn, None)
+            main._snapshots.pop(turn, None)
             main.saver.delete_thread(config["configurable"]["thread_id"])
             main.bus.publish(chat_id, {"type": "turn", "turn": turn, "state": how})
 
@@ -437,7 +462,7 @@ def user_content(payload: dict) -> str:
     """A user's message as the model reads it: its local time first, then the words and any files sent with it."""
     content = f"{prompts.stamp()} {payload['text']}"
     if payload.get("attached"):
-        content += f"\n[Attached: {', '.join(payload['attached'])}]"
+        content += f"\n[Files with this message: {', '.join(payload['attached'])}]"
     return content
 
 

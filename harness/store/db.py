@@ -3,7 +3,8 @@
 
     workspaces  id, name, times
     chats       id, workspace, title, times, window (the context's sticky cut, JSON), level (the last thinking
-                level), pending (a turn waiting for the user's answer: its id and card, JSON)
+                level), pending (a turn waiting for the user's answer: its id and card, JSON), pins (the files
+                pinned to the chat, JSON)
     messages    id, chat, turn, kind, body (an OpenAI chat message, JSON), time
                 kind: user (the user's words: a turn starts) · steer (words the user sent while a turn ran: sent
                 inside that turn, between its steps) · check (the app's note after a reply, sent, not shown) ·
@@ -31,7 +32,7 @@ CREATE TABLE IF NOT EXISTS workspaces (id TEXT PRIMARY KEY, name TEXT NOT NULL, 
     updated TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS chats (id TEXT PRIMARY KEY, workspace TEXT NOT NULL REFERENCES workspaces(id)
     ON DELETE CASCADE, title TEXT NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL,
-    window TEXT NOT NULL DEFAULT '{}', level TEXT NOT NULL DEFAULT 'low', pending TEXT);
+    window TEXT NOT NULL DEFAULT '{}', level TEXT NOT NULL DEFAULT 'low', pending TEXT, pins TEXT NOT NULL DEFAULT '[]');
 CREATE INDEX IF NOT EXISTS chats_workspace ON chats (workspace, updated);
 CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY, chat TEXT NOT NULL REFERENCES chats(id)
     ON DELETE CASCADE, turn TEXT, kind TEXT NOT NULL, body TEXT NOT NULL, created TEXT NOT NULL);
@@ -58,6 +59,8 @@ class Store:
         self._db.execute("PRAGMA foreign_keys = ON")
         self._db.execute("PRAGMA journal_mode = WAL")
         self._db.executescript(SCHEMA)
+        if "pins" not in {r[1] for r in self._db.execute("PRAGMA table_info(chats)")}:  # a store made before pins
+            self._db.execute("ALTER TABLE chats ADD COLUMN pins TEXT NOT NULL DEFAULT '[]'")
         self._db.commit()
 
     def close(self) -> None:
@@ -116,10 +119,11 @@ class Store:
         out = dict(row)
         out["window"] = json.loads(out["window"] or "{}")
         out["pending"] = json.loads(out["pending"]) if out.get("pending") else None
+        out["pins"] = json.loads(out.get("pins") or "[]")
         return out
 
     def update_chat(self, chat_id: str, **fields) -> None:
-        for key in ("window", "pending"):
+        for key in ("window", "pending", "pins"):
             if key in fields and fields[key] is not None and not isinstance(fields[key], str):
                 fields[key] = json.dumps(fields[key], ensure_ascii=False)
         fields["updated"] = now()

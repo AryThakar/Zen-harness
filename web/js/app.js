@@ -7,9 +7,11 @@ import { redrawCharts } from "./charts.js";
 import { $, confirmDialog, copyText, fileSize, h, load, promptDialog, save, svg, toast } from "./util.js";
 import { wireViewer } from "./viewer.js";
 import { fileUrl, redrawDiagrams, renderReply } from "./render.js";
+import { hooks as mentionHooks, wireMention } from "./mention.js";
+import { hooks as pinHooks, isPinned, pinsChanged, renderPins, togglePin } from "./pins.js";
 
-const S = { ws: null, chat: null, source: null, busy: false, attached: [], turns: new Map(), chips: new Map(),
-            live: null, levels: [], cardEls: new Map() };
+const S = { ws: null, chat: null, source: null, busy: false, attached: [], pointed: [], files: [], turns: new Map(),
+            chips: new Map(), live: null, levels: [], cardEls: new Map() };
 const thread = $("#thread"), scroller = $("#scroller"), input = $("#input");
 
 // ---------------------------------------------------------------- the server
@@ -30,6 +32,13 @@ async function boot() {
   wireViewer();
   wireComposer();
   wireFiles();
+  wireMention();
+  mentionHooks.files = () => S.files.filter(f => !f.path.startsWith("work/"));
+  mentionHooks.point = path => { if (!S.pointed.includes(path)) S.pointed.push(path); showTray(); };
+  pinHooks.chat = () => S.chat;
+  pinHooks.put = pins => api(`/api/chats/${S.chat.id}/pins`, { method: "PUT", headers: { "Content-Type": "application/json" },
+                                                              body: JSON.stringify({ pins }) });
+  pinHooks.open = path => window.open(fileUrl(S.ws.id, path), "_blank", "noopener");
   $("#themeBtn").onclick = toggleTheme;
   $("#newChat").onclick = () => newChat();
   $("#modelState").onclick = connect;
@@ -42,6 +51,7 @@ async function boot() {
   $("#projectTile").textContent = S.ws.name[0].toUpperCase();
   const chats = await loadChats();
   const last = chats.find(c => c.id === load("zen2.chat")) || chats[0];
+  refreshFiles();
   last ? openChat(last.id) : newChat();
 }
 
@@ -123,6 +133,7 @@ async function openChat(id) {
   thread.replaceChildren();
   const { chat, messages } = await api(`/api/chats/${id}/messages`);
   S.chat = chat;
+  renderPins();
   save("zen2.chat", id);
   $("#chatTitle").textContent = chat.title;
   document.body.classList.toggle("empty", messages.length === 0);
@@ -146,7 +157,7 @@ function onEvent(e) {
     case "message": return show({ ...e.message, kind: e.kind, turn: e.turn, id: e.id });
     case "turn":
       if (e.state === "running") { liveOf(e.turn); setBusy(true); }
-      else { endLive(e.turn); setBusy(false); if (e.state === "stopped") note(e.turn, "Stopped."); loadChats(); }
+      else { endLive(e.turn); setBusy(false); if (e.state === "stopped") note(e.turn, "Stopped."); loadChats(); refreshFiles(); }
       return;
     case "progress": return e.total > 2000 && liveSay(`Reading the conversation… ${Math.round(100 * e.done / e.total)}%`);
     case "thinking": return liveThink(e.text);
@@ -157,6 +168,7 @@ function onEvent(e) {
       if (e.state === "waiting") cardEl(e.card, null, false);
       else S.cardEls.get(e.id)?.classList.add("answered");
       return;
+    case "pins": return pinsChanged(e.pins);
     case "error": return toast(e.message, true);
   }
 }
@@ -295,7 +307,8 @@ function wireComposer() {
     input.value = "";
     autosize();
     try {
-      const attached = await uploadAttached();
+      const attached = [...await uploadAttached(), ...S.pointed.splice(0)];  // uploaded now, and pointed at with @
+      showTray();
       await post(`/api/chats/${S.chat.id}/messages`, { text, level: $("#level").value, attached });
     } catch (err) { toast(err.message, true); input.value = text; }
   };
@@ -307,8 +320,13 @@ function wireComposer() {
 
 function showTray() {
   const tray = $("#tray");
-  tray.hidden = !S.attached.length;
-  tray.replaceChildren(...S.attached.map((f, i) => {
+  tray.hidden = !S.attached.length && !S.pointed.length;
+  $("#composer").classList.toggle("has-files", !tray.hidden);  // the chips get their own row (v1's layout)
+  tray.replaceChildren(...S.pointed.map((p, i) => {
+    const x = h("button", { type: "button", class: "chip-x", html: svg("cross") });
+    x.onclick = () => { S.pointed.splice(i, 1); showTray(); };
+    return h("span", { class: "chip pointed", title: `${p}: already here - it goes with this message` }, `@${p}`, x);
+  }), ...S.attached.map((f, i) => {
     const x = h("button", { type: "button", class: "chip-x", html: svg("cross") });
     x.onclick = () => { S.attached.splice(i, 1); showTray(); };
     return h("span", { class: "chip" }, f.name, x);
@@ -355,8 +373,13 @@ function wireFiles() {
   };
 }
 
+async function refreshFiles() {  // the @ menu's list, kept current
+  try { S.files = await api(`/api/workspaces/${S.ws.id}/files`); } catch { /* the next refresh tries again */ }
+  return S.files;
+}
+
 async function fillFiles() {
-  const files = await api(`/api/workspaces/${S.ws.id}/files`);
+  const files = await refreshFiles();
   $("#drawerSub").textContent = `${files.length} files`;
   $("#drawerBody").replaceChildren(...files.map(f => {
     const del = h("button", { class: "icon-btn", type: "button", title: "Delete", html: svg("trash") });
@@ -365,9 +388,13 @@ async function fillFiles() {
       await api(`/api/workspaces/${S.ws.id}/files/${f.path.split("/").map(encodeURIComponent).join("/")}`, { method: "DELETE" });
       fillFiles();
     };
+    const pin = h("button", { class: `icon-btn pin-act${isPinned(f.path) ? " on" : ""}`, type: "button", html: svg("pin"),
+                              title: isPinned(f.path) ? "Unpin from this chat" : "Pin to this chat: what in it matches each message goes with it" });
+    pin.onclick = () => togglePin(f.path).then(fillFiles);
     return h("div", { class: `file-row${f.path.startsWith("work/") ? " scratch" : ""}` },
       h("a", { href: fileUrl(S.ws.id, f.path), target: "_blank" }, f.path),
-      h("small", { class: "muted" }, `${fileSize(f.bytes || 0)}${f.by === "user" ? " · yours" : ""}`), del);
+      h("small", { class: "muted" }, `${fileSize(f.bytes || 0)}${f.by === "user" ? " · yours" : ""}`),
+      f.path.startsWith("work/") ? null : pin, del);
   }));
 }
 

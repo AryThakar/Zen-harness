@@ -29,7 +29,8 @@ STANDING = re.compile(r"\b(always|never(?! mind)|from now on|every time|whenever
 SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
 STAMP = re.compile(r"^\[[A-Z][a-z]{2} \d{2} [A-Z][a-z]{2} \d{4}, \d{2}:\d{2}\]")
 NOTE = re.compile(r"\[(?:Workspace now:|Workspace changes since the last message:|The user's standing instructions|"
-                  r"\d+ earlier turns? of this chat|Attached:).*?\](?=[ \t]*(?:\n|$))\s*", re.S)
+                  r"\d+ earlier turns? of this chat|Files with this message:|"
+                  r"Pinned files and files with this message).*?\](?=[ \t]*(?:\n|$))\s*", re.S)
 
 
 def seen(ws) -> dict[str, str]:

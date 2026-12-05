@@ -49,6 +49,7 @@
     <div class="glass" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
     <div class="top-left">
       <span class="chat-title" id="chatTitle">New chat</span>
+      <span class="pins" id="pins" aria-label="Files pinned to this chat" hidden></span>
       <button class="model-state" id="modelState" type="button" title="The model: click to paste the notebook's Zen code"></button>
     </div>
     <div class="top-right">
@@ -67,8 +68,9 @@
   </div>
 
   <div class="dock">
+    <div class="pins pins-dock" id="pinsDock" aria-label="Files pinned to this chat" hidden></div>
     <form class="composer" id="composer" autocomplete="off">
-      <div class="tray" id="tray" hidden aria-label="Attached files"></div>
+      <div class="tray" id="tray" hidden aria-label="Files with this message"></div>
       <button type="button" class="round plus" id="attachBtn" title="Add files" aria-label="Add files"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
       <textarea id="input" rows="1" placeholder="Ask anything" aria-label="Message"></textarea>
       <label class="level" title="How much Zen thinks before it answers - your choice, for this message">

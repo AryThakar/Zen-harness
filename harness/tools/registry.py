@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from harness.rag import search as rag_search
 
 from . import files, sandbox, web
-from .core import ToolError, ToolResult, failed
+from .core import ToolError, ToolResult, failed, ok
 
 @dataclass
 class Context:
@@ -27,6 +27,7 @@ class Context:
     chat_id: str | None = None
     visible_since: str | None = None  # this chat's turns from here on are in view (search leaves them out)
     work: str = "work"  # the scratch folder
+    set_pin: Callable | None = None  # (path, on) -> the chat's pins: the agent's own pin calls
 
 
 @dataclass
@@ -65,12 +66,13 @@ def _add(tool: Tool) -> None:
 # ---------------------------------------------------------------- files
 _add(Tool("read", (
     "Read a file or a folder of the workspace. A text file comes a page at a time (code with line numbers, a PDF, "
-    "Word or PowerPoint file with its [page N] markers): call again with start for the next page. A folder - or "
-    "'' for the whole workspace - lists its files. A picture is shown to you. A spreadsheet shows its columns and "
-    "first rows."),
+    "Word or PowerPoint file with its [page N] markers): call again with start for the next page, or give page= to "
+    "open a document at a page. A folder - or '' for the whole workspace - lists its files. A picture is shown to "
+    "you. A spreadsheet shows its columns and first rows."),
     _schema([], path=_d("a file's or folder's path; '' for the whole workspace", **S),
-            start=_d("the line to start from (1 = the top), as the last read said", **I)),
-    run=lambda ctx, path="", start=1: files.read(ctx.ws, path, start)))
+            start=_d("the line to start from (1 = the top), as the last read said", **I),
+            page=_d("a document's page or slide to start at (e.g. from a search result's 'page 12')", **I)),
+    run=lambda ctx, path="", start=1, page=None: files.read(ctx.ws, path, start, page)))
 
 _add(Tool("write", (
     "Create a file, or replace a file's whole text (its version before is kept). .docx and .pptx are built from "
@@ -122,6 +124,22 @@ _add(Tool("search_knowledge", (
             **{"in": _d("files, chats, web or all (default)", **S, enum=["files", "chats", "web", "all"])}),
     run=lambda ctx, query, **kw: rag_search.search_knowledge(ctx.index, query, kw.get("in", "all"),
                                                               chat_id=ctx.chat_id, visible_since=ctx.visible_since)))
+
+_add(Tool("pin", (
+    "Pin a file to this chat (or unpin it: on=false). While it is pinned, the parts of it that match each message - "
+    "and its outline, its functions or its columns - go with every turn, so you work with it in view. Pin a file the "
+    "user will keep asking about ('use the contract for my next questions')."),
+    _schema(["path"], path=S, on=_d("true to pin (the default), false to unpin", type="boolean")),
+    run=lambda ctx, path, on=True: _pin(ctx, path, on)))
+
+
+def _pin(ctx: Context, path: str, on: bool):
+    real = ctx.ws.resolve(path)
+    if ctx.set_pin is None:
+        raise ToolError("Pins belong to a chat; there is none here.")
+    pins = ctx.set_pin(real, bool(on))
+    return ok({"pinned": pins, "done": f"{'pinned' if on else 'unpinned'} {real}"})
+
 
 _add(Tool("web_search", (
     "Search the web: titles, links and snippets. recent = day, week, month or year for 'latest' questions. "
@@ -183,9 +201,9 @@ def check_arguments(tool: Tool, arguments: dict) -> str | None:
         if value is None:
             continue
         ok = {"string": isinstance(value, str), "integer": isinstance(value, int) and not isinstance(value, bool),
-              "array": isinstance(value, list)}.get(want, True)
+              "array": isinstance(value, list), "boolean": isinstance(value, bool)}.get(want, True)
         if not ok:
-            return f"{key} must be {'a number' if want == 'integer' else 'a list' if want == 'array' else 'text'}."
+            return f"{key} must be " + {"integer": "a number", "array": "a list", "boolean": "true or false"}.get(want, "text") + "."
         if "enum" in props[key] and value not in props[key]["enum"]:
             return f"{key} must be one of {', '.join(props[key]['enum'])}."
     return None

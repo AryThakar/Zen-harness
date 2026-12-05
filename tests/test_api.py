@@ -108,3 +108,12 @@ def test_the_status_asks_the_connected_model(tmp_path):
     with TestClient(create_app(parts, Hub())) as client:
         status = client.get("/api/status").json()
     assert status["slot_tokens"] == 168_448 and [lvl["value"] for lvl in status["levels"]] == ["low", "high", "max"]
+
+
+def test_pins_are_set_from_the_page(setup):
+    client, parts, models, ws, chat = setup
+    client.post(f"/api/workspaces/{ws['id']}/files", files={"file": ("report.md", b"# Harvest\n\n41 tonnes.", "text/markdown")})
+    assert client.put(f"/api/chats/{chat['id']}/pins", json={"pins": ["Report.md"]}).json()["pins"] == ["report.md"]
+    assert client.get(f"/api/chats/{chat['id']}/messages").json()["chat"]["pins"] == ["report.md"]
+    assert client.put(f"/api/chats/{chat['id']}/pins", json={"pins": ["missing.md"]}).status_code == 404
+    assert client.put(f"/api/chats/{chat['id']}/pins", json={"pins": []}).json()["pins"] == []

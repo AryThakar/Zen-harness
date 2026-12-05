@@ -62,7 +62,7 @@ def test_a_plain_reply_is_stored_named_and_traced(tmp_path):
     assert trace["how"] == "done" and len(trace["steps"]) == 1
     first = s.model.requests[0]
     assert first["messages"][0]["role"] == "system" and "Zen" in first["messages"][0]["content"]
-    assert len(first["tools"]) == 10
+    assert len(first["tools"]) == 11
 
 
 def test_a_tool_then_an_answer_and_the_turn_is_searchable_later(tmp_path):

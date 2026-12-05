@@ -39,7 +39,8 @@ PLACE = "It shows in the chat only where your reply places it: ![caption]({path}
 
 
 # ---------------------------------------------------------------- read
-def read(ws: Workspace, path: str = "", start: int = 1):
+def read(ws: Workspace, path: str = "", start: int = 1, page: int | None = None):
+    """``page``: a document's page (or slide) to start at - the coordinate search results and pinned files give."""
     start = max(1, int(start or 1))
     if str(path).strip() in ("", ".", "/") or _is_folder(ws, path):
         return _listing(ws, str(path).strip().strip("/").strip("."), start)
@@ -56,6 +57,8 @@ def read(ws: Workspace, path: str = "", start: int = 1):
             if ext == ".pdf" and "No text found" in str(exc):
                 return _scanned(path, data, start)
             raise ToolError(f"{path} can't be read: {exc}", invalid=False) from exc
+        if page:
+            start = _page_start(path, text_lines, int(page))
         return _page_lines(path, text_lines, start)
     if ext in (".xlsx", ".xlsm", ".xls", ".parquet"):
         return _sheet(ws, path)
@@ -64,6 +67,17 @@ def read(ws: Workspace, path: str = "", start: int = 1):
     text = data.decode("utf-8", errors="replace")
     numbered = ext in CODE
     return _page_lines(path, text.splitlines(), start, numbered)
+
+
+def _page_start(path: str, text_lines: list[str], page: int) -> int:
+    """The line where a document's page (or slide) begins."""
+    marks = {f"[page {page}]", f"[slide {page}]"}
+    at = next((n for n, line in enumerate(text_lines, start=1) if line in marks), None)
+    if at is None:
+        pages = sum(1 for line in text_lines if line.startswith(("[page ", "[slide ")))
+        raise ToolError(f"{path} has no page {page}" + (f" (it has {pages})." if pages else " (it has no pages)."),
+                        field="page")
+    return at
 
 
 def _is_folder(ws: Workspace, path: str) -> bool:
