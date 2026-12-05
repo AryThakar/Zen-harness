@@ -1,0 +1,651 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The project's files: the Files & data panel (everything in the project), the file panel beside the chat
+// (code like an editor, Markdown as a page, text, tables as a grid, HTML running in a sealed frame - a page or
+// game the coder made can be played - PDFs in the browser's viewer), the sandbox in it (a text file edited
+// and saved by the user, a Python file run with typed input, its output and the files it made shown below)
+// and uploads (drop, paste or pick), each showing its progress.
+
+import { api, itemUrl, KEYS, pngUrl, rowsUrl, send, state, uploadFile } from "./api.js";
+import { chartCard } from "./charts.js";
+import { consoleEl } from "./console.js";
+import { isPinned, togglePin } from "./pins.js";
+import { openViewer, viewerOpen } from "./viewer.js";
+import { $, confirmDialog, count, ext, escapeHtml, fileSize, fileTile, h, isPicture, load, markdown, noteTile, plural, polish, save, svg, codeBlocks, copyText, toast } from "./util.js";
+import { pdfView } from "./pdf.js";
+
+export const hooks = { thread: null, stick: () => {}, loadItems: async () => {}, submit: () => {}, hideHello: () => {}, updateComposer: () => {} };
+
+/* ═══ What a file is, and whether it can be viewed here ═════════════════ */
+const CODE = { py: "python", js: "javascript", mjs: "javascript", ts: "typescript", sql: "sql", json: "json", css: "css", sh: "bash",
+  ps1: "powershell", yaml: "yaml", yml: "yaml", toml: "ini", ini: "ini", xml: "xml", r: "r", java: "java", c: "c", cpp: "cpp", h: "c",
+  go: "go", rs: "rust", rb: "ruby", ipynb: "json" };
+const TEXT = new Set(["txt", "log", "csv", "tsv", "rst", "tex"]);
+const VIDEO = new Set(["mp4", "webm", "mov", "m4v", "ogv"]);
+const LANG = { python: "Python", javascript: "JavaScript", typescript: "TypeScript", sql: "SQL", json: "JSON", css: "CSS", bash: "Shell",
+  powershell: "PowerShell", yaml: "YAML", ini: "TOML", xml: "XML", r: "R", java: "Java", c: "C", cpp: "C++", go: "Go", rust: "Rust", ruby: "Ruby",
+  markdown: "Markdown", plaintext: "Plain text" };
+const DOT = { python: "#3b7ddd", javascript: "#e5c07b", typescript: "#3b7ddd", sql: "#c678dd", json: "#d19a66", markdown: "#8e8e8e", plaintext: "#8e8e8e", xml: "#e8784a" };
+function shape(item) {
+  if (item.kind === "table") return "table";
+  if (/\.chart\.json$/i.test(item.name || "")) return "chart";
+  if (item.kind === "image") return "image";
+  const e = ext(item.name || item.id);
+  if (CODE[e]) return "code";
+  if (e === "md" || e === "markdown") return "md";
+  if (e === "html" || e === "htm") return "html";
+  if (e === "pdf") return "pdf";
+  if (VIDEO.has(e)) return "video";
+  if (TEXT.has(e)) return "text";
+  return null;
+}
+export const canView = item => !!shape(item);
+export const isHtml = name => /\.html?$/i.test(name || "");
+const LIMIT = 4 << 20;  // larger text files are downloaded, not shown
+// An HTML file runs - its scripts, styles and inline pictures - in a frame sealed two ways: the sandbox gives it
+// an origin of its own (no access to this app, its storage or its API), and this policy, read before anything
+// in the file, lets it load nothing from anywhere (no network, no other pages).
+const SEALED = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; ` +
+  `script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; ` +
+  `font-src data:; connect-src 'none'; form-action 'none'; frame-src 'none'">`;
+
+// The page around the HTML a model writes: the head, a base style and Zen's own colours as CSS variables - so the
+// model writes only what is on the page (its HTML, <style> and <script>) and it looks like Zen in either theme. A
+// whole document keeps its own head, the base first so its own styles win. (The contract, for the model: the files
+// tool's HTML_PAGE in registry.py.)
+const TOKENS = { bg: "--surface", ink: "--ink", muted: "--muted", line: "--line", accent: "--accent", "on-accent": "--on-accent",
+  green: "--k-green", blue: "--k-blue", red: "--k-red", orange: "--k-orange", yellow: "--k-yellow", purple: "--k-purple" };
+// store: the page's own storage, from before (the sealed frame has none - localStorage threw, and a 2048 game was
+// edited twice to catch it, measured 2026-10-17): its localStorage stands in, kept by this app for that file
+const pageStore = store => `zen.page.${store}`;
+function zenHead(store) {
+  const css = getComputedStyle(document.documentElement);
+  const vars = Object.entries(TOKENS).map(([k, v]) => `--zen-${k}:${css.getPropertyValue(v).trim()}`).join(";");
+  const scheme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+  let saved = "{}";
+  try { const raw = store && localStorage.getItem(pageStore(store)); if (raw && JSON.parse(raw)) saved = raw; } catch {}
+  return `<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
+    `<style>:root{${vars};color-scheme:${scheme};scrollbar-width:thin;scrollbar-color:rgba(127,127,127,.4) transparent}` +
+    `*,*::before,*::after{box-sizing:border-box}::-webkit-scrollbar{width:10px;height:10px}` +
+    `::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:rgba(127,127,127,.4);` +
+    `border-radius:8px;border:2px solid transparent;background-clip:padding-box}` +
+    `html,body{margin:0}body{background:var(--zen-bg);color:var(--zen-ink);` +
+    `font:16px/1.5 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}img,video{max-width:100%;height:auto}` +
+    `button,input,select,textarea{font:inherit}</style>` +
+    `<script>(()=>{try{localStorage.length;return}catch(e){}const d=Object.assign(Object.create(null),` +
+    `${saved.replace(/</g, "\\u003c")}),keep=()=>parent.postMessage({zenStore:{...d}},"*"),` +
+    `s={getItem:k=>k in d?d[k]:null,setItem:(k,v)=>{d[k]=String(v);keep()},removeItem:k=>{delete d[k];keep()},` +
+    `clear:()=>{for(const k in d)delete d[k];keep()},key:i=>Object.keys(d)[i]??null,get length(){return Object.keys(d).length}};` +
+    `try{Object.defineProperty(window,"localStorage",{value:s,configurable:true})}catch(e){}})()</script>`;
+}
+export function pageOf(text, store = null) {
+  const head = zenHead(store);
+  if (/<head[\s>]/i.test(text)) return text.replace(/<head(\s[^>]*)?>/i, m => m + head);
+  if (/<html[\s>]/i.test(text)) return text.replace(/<html(\s[^>]*)?>/i, m => `${m}<head>${head}</head>`);
+  return `<html><head>${head}</head><body>${text}</body></html>`;
+}
+// The narrowest a page is laid out: in a narrower card it is shown scaled down, whole - never cut (measured: a cup
+// game's side cups cut off in a 419 px chat)
+const DESIGN_W = 720;
+
+// An HTML file running in the sealed frame, with a full-screen button (the file panel); store: whose page storage
+// it keeps (zenHead)
+export function htmlFrame(text, title, store = null) {
+  const frame = h("iframe", { class: "html-view", sandbox: "allow-scripts allow-modals allow-pointer-lock",
+    srcdoc: SEALED + pageOf(text, store), title: title || "HTML preview" });
+  const full = h("button", { class: "frame-full", type: "button", title: "Full screen", "aria-label": `Show ${title || "the page"} full screen`,
+    html: svg("expand") });
+  const wrap = h("div", { class: "html-frame" }, frame, full);
+  const fit = () => {
+    const w = wrap.clientWidth, ht = wrap.clientHeight, s = Math.min(1, w / DESIGN_W);
+    if (!w || !ht) return;
+    Object.assign(frame.style, s < 1 ? { width: `${w / s}px`, height: `${ht / s}px`, transform: `scale(${s})` }
+      : { width: "", height: "", transform: "" });
+  };
+  new ResizeObserver(fit).observe(wrap);
+  // what the page keeps in its storage, kept here for it (until its frame is gone)
+  if (store) addEventListener("message", function kept(e) {
+    if (!wrap.isConnected && wrap.dataset.shown) return removeEventListener("message", kept);
+    if (wrap.isConnected) wrap.dataset.shown = "1";
+    if (e.source !== frame.contentWindow || !e.data?.zenStore) return;
+    try { localStorage.setItem(pageStore(store), JSON.stringify(e.data.zenStore).slice(0, 200_000)); } catch {}
+  });
+  // Where the browser refuses full screen (an embedded browser: "Permissions check failed"), the page fills the
+  // window instead; the button or Esc puts it back
+  const fill = on => {
+    wrap.classList.toggle("max", on);
+    full.innerHTML = svg(on ? "cross" : "expand");
+    full.setAttribute("aria-label", on ? "Back to the chat" : `Show ${title || "the page"} full screen`);
+    if (on) addEventListener("keydown", esc); else removeEventListener("keydown", esc);
+  };
+  const esc = e => { if (e.key === "Escape") fill(false); };
+  full.addEventListener("click", () => {
+    if (wrap.classList.contains("max")) return fill(false);
+    frame.requestFullscreen?.()?.catch(() => {});  // granted, refused, or neither (measured): filled unless granted
+    setTimeout(() => { if (!document.fullscreenElement) fill(true); }, 300);
+  });
+  return wrap;
+}
+
+/* ═══ The file panel ════════════════════════════════════════════════════ */
+const fv = { item: null, mode: "preview", text: null, table: null, blob: null, editing: false, draft: "", output: null, versions: [] };
+export const fileOpen = () => document.body.classList.contains("viewing");
+// The sandbox: a text file the user can change and save, and a Python file they can run
+const editable = item => item?.kind === "file" && ["code", "text", "md", "html"].includes(shape(item));
+const runnable = item => item?.kind === "file" && ext(item.name) === "py";
+const dirty = () => fv.editing && fv.draft !== fv.text;
+const keepOrDrop = async () => !dirty() || await confirmDialog("Discard your changes?", `${fv.item.name} has changes that aren't saved.`, "Discard");
+
+export async function openItem(item, from, { page = null } = {}) {  // page: where a PDF opens (a source tag's)
+  const kind = shape(item);
+  if (kind !== "image" && kind !== "video" && fileOpen() && !await keepOrDrop()) return;
+  if (kind === "video") return openViewer(from || null, "video", { src: itemUrl(item.id), name: item.name, title: item.name });
+  if (kind === "image") {  // pictures open in the viewer
+    const img = from?.tagName === "IMG" ? from : Object.assign(new Image(), { src: itemUrl(item.id), alt: item.name || item.id });
+    if (!from) { await img.decode().catch(() => {}); }
+    return openViewer(img, "image");
+  }
+  if (!kind) { location.href = itemUrl(item.id); return; }
+  closeDrawer();
+  fv.item = item; fv.mode = "preview"; fv.text = fv.table = null; fv.editing = false; fv.output = null; fv.versions = [];
+  fv.page = page;
+  if (fv.blob) { URL.revokeObjectURL(fv.blob); fv.blob = null; }
+  const name = item.name || item.title || item.id;
+  const icon = fileTile(item.kind === "table" ? `${name}.csv`.replace(/\.csv\.csv$/, ".csv") : name);
+  $("#fvIcon").replaceWith(Object.assign(icon, { id: "fvIcon" }));
+  $("#fvName").textContent = name;
+  $("#fvDelete").hidden = !!item.memory;  // agent.md is the project's memory: its text is cleared, not the file
+  $("#fvMeta").textContent = "Loading…";
+  $("#fvModes").hidden = !(kind === "md" || kind === "html");
+  $("#fvActions").hidden = true;
+  $("#fvBody").replaceChildren(h("p", { class: "muted", style: "padding:20px" }, "Loading…"));
+  $("#fvStatus").replaceChildren();
+  $("#fvTabs").hidden = true;
+  document.body.classList.add("viewing");
+  try {
+    if (kind === "table") {
+      fv.table = await api(rowsUrl(item.id));
+    } else if (kind === "chart") {
+      fv.chart = await (await fetch(itemUrl(item.id))).json();
+    } else {
+      const r = await fetch(itemUrl(item.id));
+      if (!r.ok) throw new Error("Couldn't open the file");
+      if (kind === "pdf") fv.blob = URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: "application/pdf" }));
+      else {
+        const size = Number(r.headers.get("content-length")) || item.bytes || 0;
+        if (size > LIMIT) throw new Error(`It's ${fileSize(size)}: download it to read it`);
+        fv.text = await r.text();
+      }
+    }
+  } catch (e) {
+    $("#fvBody").replaceChildren(h("p", { class: "muted", style: "padding:20px" }, e.message));
+    $("#fvMeta").textContent = whose(item);
+    return;
+  }
+  if (fv.item !== item) return;  // another file was opened meanwhile
+  const bytes = fv.text != null ? new Blob([fv.text]).size : item.bytes;
+  $("#fvMeta").textContent = [whose(item), kind === "table" ? `${count(fv.table.total_rows)} rows × ${fv.table.columns.length} columns` : fileSize(bytes), editable(item) ? "editable" : "view only"].filter(Boolean).join(" · ");
+  const link = $("#fvDownload");
+  const base = (item.name || "").split("/").pop() || item.id;
+  link.href = kind === "chart" ? pngUrl(item.id) : itemUrl(item.id);  // the file itself (a table: its CSV or Excel file,
+  link.download = kind === "chart" ? base.replace(/\.chart\.json$/i, ".png") : base;  // every row); a chart: its picture
+  if (item.versions) fv.versions = await api(`/workspaces/${state.ws.id}/items/${encodeURIComponent(item.id)}/versions`).catch(() => []);
+  if (fv.item !== item) return;
+  $("#fvActions").hidden = !editable(item);
+  show();
+}
+
+// The user deletes a file themselves (before, only asking Zen could), after saying yes
+async function deleteOpen() {
+  const item = fv.item;
+  if (!item || !await confirmDialog(`Delete ${item.name}?`, "It is removed from the project with its earlier versions, "
+      + "and Zen can no longer find it. This can't be undone.", "Delete")) return;
+  try { await api(`/workspaces/${state.ws.id}/items/${encodeURIComponent(item.id)}`, { method: "DELETE" }); }
+  catch (e) { toast(e.message, true); return; }
+  closeFile();
+  toast(`Deleted ${item.name}`);
+  await hooks.loadItems();
+}
+
+function show() {
+  const item = fv.item, kind = shape(item), body = $("#fvBody");
+  const lang = kind === "code" ? CODE[ext(item.name)] : kind === "md" ? "markdown" : kind === "html" ? "xml" : "plaintext";
+  const source = fv.editing || kind === "code" || kind === "text" || (fv.mode === "source" && (kind === "md" || kind === "html"));
+  document.querySelectorAll("#fvModes button").forEach(b => b.classList.toggle("on", b.dataset.mode === fv.mode));
+  $("#fvModes").hidden = fv.editing || !(kind === "md" || kind === "html");
+  $("#fvEdit").textContent = fv.editing ? "Done" : "Edit";
+  $("#fvEdit").title = fv.editing ? "Back to the view" : "Change this file here";
+  $("#fvSave").hidden = !fv.editing;
+  $("#fvSave").disabled = !dirty();
+  $("#fvRun").hidden = !runnable(item);
+  $("#fvTabs").hidden = !source;
+  $("#fvTabName").textContent = item.name || item.title || item.id;
+  $("#fvDot").style.background = DOT[lang] || "#8e8e8e";
+  body.replaceChildren();
+  body.scrollTop = 0;
+  let status;
+  if (kind === "table") {
+    const t = fv.table;
+    body.append(gridView(t.columns, t.rows));
+    status = ["Table", `${count(t.total_rows)} rows`, plural(t.columns.length, "column"), t.rows.length < t.total_rows ? `first ${count(t.rows.length)} shown` : null];
+  } else if (kind === "chart") {
+    body.append(h("div", { class: "chart-view" }, chartCard({ type: "chart", ...fv.chart, id: item.id })));
+    status = ["Chart", fv.chart.chart, "drawn live"];
+  } else if (kind === "pdf") {  // drawn in the app's colours (pdf.js); the page in view on the status line
+    body.append(pdfView(fv.blob, { page: fv.page, name: item.name, onPage: (n, of) => {
+      const first = $("#fvStatus").firstElementChild;
+      if (first && fv.item === item) first.textContent = `PDF · page ${n} of ${of}`;
+    } }));
+    status = ["PDF"];
+  } else if (fv.editing) {
+    body.append(editPane());
+    status = [LANG[lang], plural(fv.draft.replace(/\n$/, "").split("\n").length, "line"), dirty() ? "not saved" : "saved"];
+  } else if (source) {
+    body.append(editorView(fv.text, lang));
+    status = [LANG[lang], plural(fv.text.replace(/\n$/, "").split("\n").length, "line"), fileSize(new Blob([fv.text]).size), "UTF-8"];
+  } else if (kind === "md") {
+    const page = h("div", { class: "md-view", html: markdown(fv.text) });
+    polish(page);
+    codeBlocks(page);
+    body.append(page);
+    status = ["Markdown", "preview"];
+  } else {
+    body.append(htmlFrame(fv.text, item.name, `${state.ws.id}:${item.id}`));
+    status = ["HTML", "runs here", "no network"];
+  }
+  if (fv.output && !fv.editing && runnable(item)) body.append(fv.output);  // the last run stays in view
+  if (fv.versions.length && !fv.editing) body.append(versionsView(item));
+  const mode = fv.editing ? "Editing" : editable(item) ? "Edit to change it" : "View only";
+  $("#fvStatus").innerHTML = status.filter(Boolean).map(s => `<span>${escapeHtml(s)}</span>`).join("") + `<span>${mode}</span>`;
+}
+
+// Who brought the file, as its meta line says it (keys stay inside the app)
+const whose = item => item.by === "user" ? "yours" : "made by Zen";
+
+// Earlier versions, newest first: each kept before a change (the last 10); restoring one keeps the current one too
+function versionsView(item) {
+  const when = s => { const d = new Date(s); return Number.isNaN(d.getTime()) ? s : d.toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); };
+  return h("div", { class: "run-out versions" }, h("div", { class: "run-out-head" }, `Earlier versions (${fv.versions.length})`),
+    fv.versions.map(v => h("div", { class: "version" }, h("span", {}, when(v.saved)), h("span", { class: "muted" }, fileSize(v.bytes)),
+      h("button", { class: "btn-s", type: "button", onclick: () => restore(item, v) }, "Restore"))));
+}
+
+async function restore(item, v) {
+  if (!await confirmDialog(`Restore this version of ${item.name}?`, "The current version is kept as well, so you can come back to it.", "Restore")) return;
+  try { await send("POST", `/workspaces/${state.ws.id}/items/${encodeURIComponent(item.id)}/restore`, { version: v.version }); }
+  catch (e) { toast(`Couldn't restore: ${e.message}`, true); return; }
+  toast(`Restored ${item.name}`);
+  await hooks.loadItems();
+  openItem(state.items.find(i => i.id === item.id) || item);
+}
+
+// Editing: the file's text in a plain editor (Tab indents, Ctrl+S saves); a Python file's console stays below
+function editPane() {
+  const area = h("textarea", { class: "edit-area", spellcheck: "false", autocapitalize: "off", "aria-label": `Edit ${fv.item.name}` });
+  area.value = fv.draft;
+  area.addEventListener("input", () => {
+    fv.draft = area.value;
+    $("#fvSave").disabled = !dirty();
+    const [, lines, saved] = $("#fvStatus").children;
+    if (lines) lines.textContent = plural(fv.draft.replace(/\n$/, "").split("\n").length, "line");
+    if (saved) saved.textContent = dirty() ? "not saved" : "saved";
+  });
+  area.addEventListener("keydown", e => {
+    if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey) {
+      e.preventDefault();
+      area.setRangeText("    ", area.selectionStart, area.selectionEnd, "end");
+      area.dispatchEvent(new Event("input"));
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); saveEdit(); }
+  });
+  setTimeout(() => area.focus({ preventScroll: true }));
+  return h("div", { class: "edit-pane" }, area, runnable(fv.item) ? fv.output : null);
+}
+
+async function saveEdit() {
+  if (!fv.editing || !dirty()) return true;
+  const item = fv.item, text = fv.draft;
+  try { await send("PUT", `/workspaces/${state.ws.id}/items/${encodeURIComponent(item.id)}/text`, { text }); }
+  catch (e) { toast(`Couldn't save: ${e.message}`, true); return false; }
+  if (fv.item !== item) return true;
+  fv.text = text;
+  $("#fvMeta").textContent = [whose(item), fileSize(new Blob([text]).size), "editable"].join(" · ");
+  show();
+  toast(`Saved ${item.name}`);
+  hooks.loadItems();
+  return true;
+}
+
+// Run: the program in a console under its code - its output as it comes, the user typing its input() (console.js)
+async function runFile() {
+  const item = fv.item;
+  if (fv.editing && !await saveEdit()) return;
+  fv.output = consoleEl(item, { openFile: f => openItem({ id: f.id, name: f.path, kind: madeKind(f) }),
+    onEnd: files => { if (files.length) hooks.loadItems(); }, onClose: () => { fv.output = null; } });
+  show();
+  fv.output.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
+function editorView(text, lang) {
+  const content = text.replace(/\n$/, ""), lines = content.split("\n"), LH = 13 * 1.7, TOP = 12;
+  const code = h("code"), cur = h("div", { class: "cur-line" });
+  if (lang !== "plaintext" && window.hljs && content.length < 400_000 && hljs.getLanguage(lang)) {
+    code.innerHTML = hljs.highlight(content, { language: lang, ignoreIllegals: true }).value;
+  } else code.textContent = content;
+  const ed = h("div", { class: "editor" }, cur, h("div", { class: "gutter" }, lines.map((_, i) => i + 1).join("\n")), h("pre", {}, code));
+  ed.addEventListener("mousemove", e => {  // the line under the pointer, lit
+    const i = Math.max(0, Math.min(lines.length - 1, Math.floor((e.clientY - ed.getBoundingClientRect().top - TOP) / LH)));
+    cur.style.top = `${TOP + i * LH}px`;
+  });
+  return ed;
+}
+
+function gridView(columns, rows) {
+  const id = columns.map(c => /(^|_)id$/i.test(c));  // ids stay as written; other numbers line up right, one count of decimals each
+  const num = columns.map((_, j) => !id[j] && rows.length && rows.every(r => r[j] == null || typeof r[j] === "number"));
+  const dec = columns.map((_, j) => Math.min(4, Math.max(0, ...rows.map(r => typeof r[j] === "number" ? (String(r[j]).split(".")[1] || "").length : 0))));
+  const show = (v, j) => v == null ? "" : typeof v !== "number" || id[j] ? String(v)
+    : v.toLocaleString(undefined, { minimumFractionDigits: dec[j], maximumFractionDigits: dec[j] });
+  return h("table", { class: "grid-view" },
+    h("thead", {}, h("tr", {}, h("th", { class: "rn" }, "#"), columns.map((c, j) => h("th", { class: num[j] ? "num" : null }, c)))),
+    h("tbody", {}, rows.map((r, i) => h("tr", {}, h("td", { class: "rn" }, i + 1), r.map((v, j) => h("td", { class: num[j] ? "num" : null }, show(v, j)))))));
+}
+const toCsv = t => [t.columns, ...t.rows].map(r => r.map(v => v == null ? "" : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v).join(",")).join("\n") + "\n";
+
+export function closeFile() { fv.editing = false; document.body.classList.remove("viewing", "fv-full"); }
+export async function closeAsked() { if (await keepOrDrop()) closeFile(); }  // unsaved edits are asked about first
+
+function wireFilePanel() {
+  $("#fvClose").addEventListener("click", closeAsked);
+  $("#fvDelete").addEventListener("click", deleteOpen);
+  $("#fvEdit").addEventListener("click", async () => {
+    if (fv.editing && !await keepOrDrop()) return;
+    fv.editing = !fv.editing;
+    fv.draft = fv.text ?? "";
+    show();
+  });
+  $("#fvSave").addEventListener("click", saveEdit);
+  $("#fvRun").addEventListener("click", runFile);
+  $("#fvWide").addEventListener("click", e => {
+    const wide = document.body.classList.toggle("fv-full");
+    e.currentTarget.title = wide ? "Back to the side" : "Full width";
+    e.currentTarget.setAttribute("aria-label", e.currentTarget.title);
+  });
+  $("#fvCopy").addEventListener("click", e => copyText(fv.table ? toCsv(fv.table) : fv.editing ? fv.draft : fv.text ?? "", e.currentTarget));
+  document.querySelectorAll("#fvModes button").forEach(b => b.addEventListener("click", () => { fv.mode = b.dataset.mode; show(); }));
+  // its width: drag the left edge (the chat keeps 380px, the panel 360px), arrows nudge, double-click resets
+  const MIN = 360, CHAT = 380, handle = $(".fv-resize");
+  const width = (w, remember = true) => {
+    const side = Math.max(0, $(".side").getBoundingClientRect().right), max = Math.max(MIN, innerWidth - side - CHAT);
+    if (w == null) { document.body.style.removeProperty("--fv-w"); save(KEYS.fileWidth, null); return; }
+    w = Math.round(Math.min(max, Math.max(MIN, w)));
+    document.body.style.setProperty("--fv-w", `${w}px`);
+    handle.setAttribute("aria-valuenow", w);
+    if (remember) save(KEYS.fileWidth, w);
+  };
+  let from = null;
+  handle.addEventListener("pointerdown", e => {
+    e.preventDefault();
+    handle.setPointerCapture(e.pointerId);
+    from = { x: e.clientX, w: $(".fileview").getBoundingClientRect().width };
+    document.body.classList.add("resizing");
+  });
+  handle.addEventListener("pointermove", e => { if (from) width(from.w + (from.x - e.clientX), false); });
+  const done = () => { if (!from) return; from = null; document.body.classList.remove("resizing"); width($(".fileview").getBoundingClientRect().width); };
+  handle.addEventListener("pointerup", done);
+  handle.addEventListener("pointercancel", done);
+  handle.addEventListener("dblclick", () => width(null));
+  handle.addEventListener("keydown", e => {
+    const now = $(".fileview").getBoundingClientRect().width;
+    if (e.key === "ArrowLeft") { e.preventDefault(); width(now + 24); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); width(now - 24); }
+    else if (e.key === "Home" || e.key === "Enter") { e.preventDefault(); width(null); }
+  });
+  const saved = Number(load(KEYS.fileWidth));
+  if (saved) width(saved, false);
+  addEventListener("resize", () => { const w = parseFloat(document.body.style.getPropertyValue("--fv-w")); if (w) width(w, false); });
+}
+
+/* ═══ The Files & data panel ════════════════════════════════════════════ */
+export const drawerOpen = () => document.body.classList.contains("drawer-open");
+export function openDrawer() { closeSide(); fillDrawer(); document.body.classList.add("drawer-open"); $("#drawerClose").focus(); }
+export function closeDrawer() { document.body.classList.remove("drawer-open"); }
+const closeSide = () => document.body.classList.remove("side-open");
+// work/: what a helper made only to get an answer (its scripts, in-between tables) - kept, but out of the way
+// A file a program made, as the file panel knows it: the server says its kind (a chart is a file drawn live); a run
+// stored before it did is read from its key
+export const madeKind = f => f.kind === "chart" ? "file"
+  : f.kind || (f.id.startsWith("data_") ? "table" : f.id.startsWith("image_") ? "image" : "file");
+export const isWorking = name => /^work\//i.test(name || "");
+const itemsOf = kind => state.items.filter(i => i.kind === kind && !isWorking(i.name));
+
+// The search box: the model's own find (names, what is in them, meaning), so the user finds what Zen would
+let finding = 0;
+async function findFiles() {
+  const q = $("#drawerFind").value.trim(), mine = ++finding, body = $("#drawerBody");
+  if (q.length < 2) return fillDrawer();
+  let r;
+  try { r = await api(`/workspaces/${state.ws.id}/find?q=${encodeURIComponent(q)}`); }
+  catch (e) { if (mine === finding) body.replaceChildren(h("div", { class: "drawer-empty" }, e.message)); return; }
+  if (mine !== finding) return;  // a newer search is on its way
+  const rows = r.files.map(f => {
+    const item = state.items.find(i => i.id === f.id) || { id: f.id, name: f.path, kind: "file" };
+    const icon = item.kind === "image" ? h("img", { class: "zoomable", src: itemUrl(item.id), alt: f.path, loading: "lazy" })
+      : item.memory ? noteTile() : fileTile(item.kind === "table" && !/\.(csv|tsv|xlsx?|xlsm)$/i.test(f.path) ? "table.csv" : f.path);
+    return h("div", { class: "item found" }, icon, h("div", {}, h("div", { class: "nm", title: f.path }, f.path),
+      h("div", { class: "mt", title: f.match || f.about }, f.match ? `Matched ${f.match}` : f.about)),
+      h("button", { class: "act", type: "button", onclick: () => item.kind === "image" ? openViewer(icon, "image") : openItem(item) },
+        item.memory ? "Open" : "View"));
+  });
+  body.replaceChildren(h("div", { class: "sec" }, h("span", {}, r.found ? `Matching “${q}”` : `Nothing matches “${q}”`),
+    h("span", {}, String(r.found))), ...rows, ...(r.more ? [h("div", { class: "drawer-empty" }, r.more)] : []));
+}
+
+export function fillDrawer() {
+  $("#drawerSub").textContent = state.ws ? `In ${state.ws.name} · ${plural(state.items.length, "item")}` : "";
+  if ($("#drawerFind").value.trim().length >= 2) return findFiles();  // a search stays until it is cleared
+  const body = $("#drawerBody");
+  if (!state.items.length) {
+    body.replaceChildren(h("div", { class: "drawer-empty" }, "Nothing here yet. Add spreadsheets, documents or any file, or ask Zen for charts, pictures and notes."));
+    return;
+  }
+  const act = (label, onclick, title) => h("button", { class: "act", type: "button", title, onclick }, label);
+  // Pinned to the open chat (or to a new one): what in it matches each message goes with every turn
+  const pin = i => h("button", { class: `act pin-act${isPinned(i.id) ? " on" : ""}`, type: "button", html: svg("pin"),
+    title: isPinned(i.id) ? "Unpin from this chat" : "Pin to this chat: what in it matches each message goes with it",
+    "aria-label": `${isPinned(i.id) ? "Unpin" : "Pin"} ${i.name}`, onclick: () => togglePin(i) });
+  const row = (icon, name, meta, ...actions) => h("div", { class: "item" }, icon, h("div", {}, h("div", { class: "nm", title: name }, name), h("div", { class: "mt", title: meta }, meta)), ...actions);
+  const named = id => state.items.find(i => i.id === id)?.name;  // a file's source, by its name
+  const from = i => i.parent && named(i.parent) ? ` · from ${named(i.parent)}` : "";
+  const kept = i => i.versions ? ` · ${plural(i.versions, "earlier version")}` : "";
+  const sections = [
+    ["Memory", state.items.filter(i => i.memory), i => row(noteTile(), i.name, "What Zen keeps in mind in every chat · you and Zen edit it",
+      act("Open", () => openItem(i)))],
+    ["Tables", itemsOf("table"), i => row(fileTile(/\.(csv|tsv|xlsx?|xlsm)$/i.test(i.name || "") ? i.name : "table.csv"), i.name, `${count(i.rows)} rows × ${i.columns} columns${from(i)}${kept(i)}`,
+      pin(i), act("View", () => openItem(i)))],
+    ["Charts", itemsOf("file").filter(i => shape(i) === "chart"), i => row(fileTile(i.name), i.title || i.name,
+      `${i.name} · drawn live${from(i)}${kept(i)}`, act("View", () => openItem(i)))],
+    ["Documents & files", itemsOf("file").filter(i => shape(i) !== "chart" && !i.memory), i => row(isPicture(i.name) ? h("img", { class: "zoomable", src: itemUrl(i.id), alt: i.name, loading: "lazy" }) : fileTile(i.name || ""), i.name,
+      `${i.passages != null ? `${i.pages ? plural(i.pages, "page") : plural(i.words || 0, "word")} · searchable` : fileSize(i.bytes)}${kept(i)}${i.report ? ` · ${i.report}` : ""}`,
+      pin(i), canView(i) ? act("View", () => openItem(i)) : h("a", { class: "act", href: itemUrl(i.id), download: i.name || "" }, "Download"))],
+    ["Images", itemsOf("image"), i => {
+      const thumb = h("img", { class: "zoomable", src: itemUrl(i.id), alt: i.name || i.id, loading: "lazy" });
+      return row(thumb, i.name || i.id, `${i.caption || (i.width ? `${i.width}×${i.height}` : "image")}${from(i)}${kept(i)}`,
+                 pin(i), act("View", () => openViewer(thumb, "image")));
+    }],
+  ];
+  const working = state.items.filter(i => isWorking(i.name));
+  const generic = i => row(i.kind === "image" ? h("img", { src: itemUrl(i.id), alt: i.name, loading: "lazy" }) : fileTile(i.name || ""),
+    i.name, i.kind === "table" ? `${count(i.rows)} rows × ${i.columns} columns` : fileSize(i.bytes),
+    canView(i) ? act("View", () => openItem(i)) : h("a", { class: "act", href: itemUrl(i.id), download: i.name || "" }, "Download"));
+  body.replaceChildren(...sections.filter(([, list]) => list.length).flatMap(([title, list, make]) => [
+    h("div", { class: "sec" }, h("span", {}, title), h("span", {}, String(list.length))), ...list.map(make)]),
+    ...(working.length ? [h("details", { class: "work-sec" },  // closed until opened: the answers are above
+      h("summary", { class: "sec", title: "What Zen's helpers made along the way: their scripts and in-between tables" },
+        h("span", {}, "Zen's working files"), h("span", { class: "work-count" }, String(working.length),
+          h("button", { class: "work-clear", type: "button", title: "Delete Zen's working files", onclick: clearWorking },
+            "Clear"))), ...working.map(generic))] : []));
+}
+
+// Zen's working files deleted at once, after the user says yes (the scripts and in-between tables piled up)
+async function clearWorking(e) {
+  e.preventDefault(); e.stopPropagation();  // a button in the summary: not a toggle of the section
+  const n = state.items.filter(i => isWorking(i.name)).length;
+  if (!await confirmDialog(`Delete Zen's ${plural(n, "working file")}?`, "The scripts and in-between tables its helpers "
+      + "made along the way (work/). Your own files and the results stay; a picture an earlier answer showed from them "
+      + "won't show any more. This can't be undone.", "Delete")) return;
+  let r;
+  try { r = await api(`/workspaces/${state.ws.id}/working`, { method: "DELETE" }); } catch (err) { toast(err.message, true); return; }
+  toast(`Deleted ${plural(r.deleted, "working file")}`);
+  await hooks.loadItems();
+}
+
+/* ═══ Attachments ═══════════════════════════════════════════════════════ */
+// Files wait in the message box until the message is sent (removable till then); on sending they go into
+// the project, their progress shown on the message, and the message keeps them, so they show on it again.
+const waiting = [];
+const pointed = [];  // files of the project pointed at with @: they go with the message, nothing is uploaded
+let sent = [];  // ids uploaded and not yet sent with a message (files alone go with the next one)
+export const attachedCount = () => waiting.length + pointed.length;
+export function point(item) {  // a file picked in the @ menu
+  if (!pointed.some(p => p.id === item.id)) pointed.push(item);
+  renderTray();
+  $("#input").focus();
+}
+const pointedChip = (item, remove) => chip({ name: item.name, line: "In this project",
+  url: item.kind === "image" ? itemUrl(item.id) : null }, remove);
+export const takeSent = () => sent.splice(0);
+export const forgetSent = () => { sent = []; };
+const typeLine = (name, size) => `${(ext(name) || "file").toUpperCase()} · ${size}`;
+// A file as a chip: a picture's thumbnail, or its icon, name and type (as a picture no longer there is shown)
+function chip({ name, line, url }, remove) {
+  const text = () => h("div", { class: "chip-text" }, h("b", {}, name), h("small", {}, line));
+  const thumb = url && h("img", { class: "chip-thumb", src: url, alt: "", onerror: () => {
+    el.classList.remove("is-pic");
+    thumb.replaceWith(fileTile(name), text());
+  } });
+  const el = h("div", { class: `chip${url ? " is-pic" : ""}`, title: name }, thumb || fileTile(name), url ? null : text());
+  if (remove) el.append(h("button", { class: "chip-x", type: "button", title: "Remove", "aria-label": `Remove ${name}`, html: svg("cross"), onclick: remove }));
+  return el;
+}
+const waitingChip = ({ file, url }, remove) => chip({ name: file.name, line: typeLine(file.name, fileSize(file.size)), url }, remove);
+// A sent file's chip opens it, as the Files panel would
+function opens(el, item) {
+  if (!canView(item)) return el;
+  el.setAttribute("role", "button");
+  el.tabIndex = 0;
+  el.addEventListener("click", () => openItem(item, el.querySelector("img.chip-thumb")));
+  el.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); el.click(); } });
+  return el;
+}
+// The files a saved message was sent with, as they were then
+export const sentFiles = files => h("div", { class: "user-files" }, files.map(f => opens(chip({
+  name: f.name || f.id, url: f.kind === "image" ? itemUrl(f.id) : null,
+  line: typeLine(f.name, f.rows != null ? plural(f.rows, "row") : f.bytes != null ? fileSize(f.bytes) : f.kind) }), f)));
+function renderTray() {
+  const tray = $("#tray");
+  tray.replaceChildren(...waiting.map(entry => waitingChip(entry, () => {
+    waiting.splice(waiting.indexOf(entry), 1);
+    if (entry.url) URL.revokeObjectURL(entry.url);
+    renderTray();
+    $("#input").focus();
+  })), ...pointed.map(item => pointedChip(item, () => {
+    pointed.splice(pointed.indexOf(item), 1);
+    renderTray();
+    $("#input").focus();
+  })));
+  tray.hidden = !attachedCount();
+  $("#composer").classList.toggle("has-files", attachedCount() > 0);
+  hooks.updateComposer();
+}
+export function addFiles(files) {
+  if (!state.ws || !files.length) return;
+  closeDrawer();
+  for (const file of files) waiting.push({ file, url: isPicture(file.name) ? URL.createObjectURL(file) : null });
+  renderTray();
+  $("#input").focus();
+}
+// On sending: each waiting file uploads into the project, its progress on the message (bubble); returns
+// what came of each - and the follow-ups worth offering when the message had no words
+export async function sendFiles(bubble) {
+  const entries = waiting.splice(0), named = pointed.splice(0);
+  renderTray();
+  const row = h("div", { class: "user-files" });
+  bubble.prepend(row);
+  for (const item of named) {  // already in the project: shown as sent at once
+    row.append(opens(pointedChip(item), item));
+    sent.push(item.id);
+  }
+  const marks = entries.map(entry => {
+    const c = waitingChip(entry), mark = h("span", { class: "chip-state" });
+    c.classList.add("sending");
+    c.style.setProperty("--p", "0");
+    c.append(mark);
+    row.append(c);
+    return { c, mark };
+  });
+  hooks.stick(true);
+  const follow = [];
+  for (const [i, entry] of entries.entries()) {
+    const { c, mark } = marks[i];
+    try {
+      const r = await uploadFile(`/workspaces/${state.ws.id}/files`, entry.file, p => {
+        c.style.setProperty("--p", String(p));
+        c.classList.toggle("reading", p >= 1);  // uploaded; the server is reading it
+      });
+      c.classList.remove("sending", "reading");
+      c.classList.add("done");
+      mark.innerHTML = svg("check");
+      const id = r.id ?? r.file;  // a document answers with its id as "file"
+      sent.push(id);
+      opens(c, { id, kind: r.kind === "document" ? "file" : r.kind, name: r.name });
+      c.title = r.kind === "table" ? `${r.name}: ${count(r.rows)} rows`
+        : r.kind === "document" ? `${r.name}: ${plural(r.passages, "passage")} searchable` : r.name;
+      if (r.kind === "table") follow.push(`Give me an overview of ${r.name}`);
+      else if (r.kind === "document") follow.push(`Summarise ${r.name}`);
+      if (r.note) bubble.after(h("div", { class: "user-note" }, r.note));
+    } catch (e) {
+      c.classList.remove("sending", "reading");
+      c.classList.add("failed");
+      mark.innerHTML = svg("cross");
+      c.title = e.message;
+      bubble.after(h("div", { class: "user-note err" }, `Couldn't add ${entry.file.name}: ${e.message}`));
+    }
+  }
+  hooks.loadItems();
+  return follow;
+}
+// A message that was only files: the next steps worth a click, under it
+export function offerFollowUps(bubble, follow) {
+  if (!follow.length) return;
+  bubble.after(h("div", { class: "user-follow" }, follow.map(q => h("button", { class: "btn-s", type: "button", onclick: () => hooks.submit(q) }, q))));
+  hooks.stick();
+}
+
+export function wireFiles() {
+  wireFilePanel();
+  $("#drawerClose").addEventListener("click", closeDrawer);
+  let pause = 0;  // search once the typing pauses; Esc clears the box first, then closes the panel
+  $("#drawerFind").addEventListener("input", () => { clearTimeout(pause); pause = setTimeout(findFiles, 280); });
+  $("#drawerFind").addEventListener("keydown", e => {
+    if (e.key === "Escape" && e.target.value) { e.stopPropagation(); e.target.value = ""; fillDrawer(); }
+  });
+  $("#drawerScrim").addEventListener("click", closeDrawer);
+  $("#drawerAdd").addEventListener("click", () => $("#fileInput").click());
+  $("#attachBtn").addEventListener("click", () => $("#fileInput").click());
+  $("#fileInput").addEventListener("change", e => { addFiles([...e.target.files]); e.target.value = ""; });
+  let depth = 0;
+  const hasFiles = e => [...(e.dataTransfer?.types || [])].includes("Files");
+  addEventListener("dragenter", e => { if (!hasFiles(e) || !state.ws) return; e.preventDefault(); depth++; $("#drop").classList.add("show"); });
+  addEventListener("dragover", e => { if (hasFiles(e)) e.preventDefault(); });
+  addEventListener("dragleave", e => { if (!hasFiles(e)) return; if (--depth <= 0) { depth = 0; $("#drop").classList.remove("show"); } });
+  addEventListener("drop", e => {
+    if (!hasFiles(e)) return;
+    e.preventDefault(); depth = 0; $("#drop").classList.remove("show");
+    addFiles([...e.dataTransfer.files]);
+  });
+  $("#input").addEventListener("paste", e => {
+    const files = [...(e.clipboardData?.files || [])];
+    if (files.length) { e.preventDefault(); addFiles(files); }
+  });
+}
+
+export { viewerOpen };

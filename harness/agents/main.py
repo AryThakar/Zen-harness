@@ -93,6 +93,16 @@ class Main:
     def stop(self, chat_id: str) -> None:
         self._loop(chat_id).cancel.set()
 
+    def running(self, chat_id: str) -> bool:
+        """Whether a turn of this chat is working now (not waiting for the user) - the page's live dot."""
+        loop = self._loops.get(chat_id)
+        return bool(loop and loop._busy.is_set() and not loop.waiting)
+
+    def waiting(self, chat_id: str) -> dict | None:
+        """The card a paused turn waits on ({turn, card}), or None."""
+        loop = self._loops.get(chat_id)
+        return loop.waiting if loop else None
+
     def idle(self, chat_id: str, timeout: float = 30) -> bool:
         """Wait until the chat's inbox is empty and no turn runs (tests, shutdown)."""
         return self._loop(chat_id).wait_idle(timeout)

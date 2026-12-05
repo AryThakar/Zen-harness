@@ -1,66 +1,23 @@
 /* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 */
-/* v2's additions to v1's styles (app.css): the thinking level, the live reply, steps, cards. All
-   colours come from the theme's tokens, so both themes work. */
+/* v2's additions to v1's page (app.css is v1's, whole): the thinking level, words sent while a turn works, a search's
+   pictures, and what an answer shows from the web. Colours from the theme's tokens, so both themes work. */
 
-.level { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12.5px; margin-right: 6px; }
-.level select { background: var(--surface); color: var(--ink); border: 1px solid var(--line);
-  border-radius: 10px; padding: 4px 8px; font: inherit; cursor: pointer; }
-.level-label { white-space: nowrap; }
-#sendBtn .stop-ic { display: none; }
-#sendBtn.stop .send-ic { display: none; }
-#sendBtn.stop .stop-ic { display: inline; }
+.level { display: flex; align-items: center; gap: 6px; color: var(--soft); font-size: 12.5px; margin: 0 4px 0 2px; flex: none; }
+.level select { background: transparent; color: var(--ink); border: 1px solid var(--line); border-radius: 10px;
+  padding: 4px 6px; font: inherit; cursor: pointer; }
+.level select option { background: var(--surface); color: var(--ink); }
+@media (max-width: 560px) { .level-label { display: none; } }
+.composer.asking .level { display: none; }
 
-.model-state { font-size: 12.5px; color: var(--muted); background: var(--accent-wash); border: 0; border-radius: 999px;
-  padding: 4px 12px; cursor: pointer; }
-.model-state.down { color: var(--red); }
+/* words the user sent while the turn worked: they joined it here, between two steps */
+.reply .user.steer { margin: 12px 0; }
 
-.chat-row { display: flex; align-items: center; gap: 6px; padding: 7px 10px; border-radius: 10px; cursor: pointer; }
-.chat-row:hover, .chat-row.active { background: var(--hover); }
-.chat-row .chat-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chat-row .chat-del { opacity: 0; }
-.chat-row:hover .chat-del { opacity: .7; }
+/* an image search's pictures, inside its step */
+.pics { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; margin-top: 6px; }
+.pics a { display: block; aspect-ratio: 4 / 3; border-radius: 8px; overflow: hidden; background: var(--hover); }
+.pics img { width: 100%; height: 100%; object-fit: cover; display: block; }
 
-.turn .steps-line { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
-.turn .steps-line:empty { display: none; }
-.step-chip { font-size: 12px; color: var(--muted); background: var(--accent-wash); border-radius: 8px; padding: 2px 8px;
-  max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.step-chip.failed { color: var(--red); }
-.muted.between { font-size: 14px; }
-
-.live { margin: 6px 0; }
-.live-head { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13.5px; }
-.live-head .loader { width: 18px; height: 18px; }
-.live-think { margin: 6px 0; font-size: 12.5px; color: var(--soft); }
-.live-think pre { white-space: pre-wrap; max-height: 220px; overflow: auto; margin: 6px 0 0; font-size: 12px; }
-
-.ask-card { padding: 14px 16px; margin: 10px 0; }
-.ask-card p { margin: 0 0 10px; }
-.card-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
-.card-buttons button { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 10px;
-  padding: 6px 14px; cursor: pointer; font: inherit; }
-.card-buttons button.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
-.ask-card.answered { opacity: .55; pointer-events: none; }
-
-.placed-figure { margin: 12px 0; }
-.placed-figure img { max-width: 100%; border-radius: 12px; }
-.placed-figure figcaption { font-size: 13px; color: var(--muted); margin-top: 4px; }
-.file-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 10px;
-  background: var(--accent-wash); color: var(--ink); text-decoration: none; }
-.file-chip svg { width: 16px; height: 16px; }
-.missing { color: var(--red); font-size: 13px; }
-.page-card .html-frame { height: 440px; }
-
-
-.file-row { display: flex; align-items: center; gap: 10px; padding: 8px 4px; border-bottom: 1px solid var(--line); }
-.file-row a { flex: 1; color: var(--ink); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file-row.scratch a { color: var(--muted); }
-.drawer-foot { display: flex; gap: 8px; }
-
-/* a message sent while the turn worked: it joined the turn between two steps */
-.user.steer { margin: 10px 0; }
-
-/* a page Zen made, running in the reply: its title, then the page at a window's shape (v1's compact card with Open
-   comes back with the file panel) */
-.reply .card.html-card { padding: 10px 10px 12px; max-width: 760px; }
-.html-card .card-head { padding: 2px 6px 8px; }
-.html-card .html-frame { height: auto; aspect-ratio: 16 / 10; border-radius: 10px; box-shadow: 0 0 0 1px var(--line); }
+/* a picture or video an answer shows from the web (shown, never saved) */
+.answer .web-pic { max-width: 100%; max-height: 420px; border-radius: 12px; display: block; margin: 8px 0; }
+.video-card { padding: 8px; max-width: 560px; }
+.video-card .vthumb { width: 100%; }

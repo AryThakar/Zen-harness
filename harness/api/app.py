@@ -28,6 +28,7 @@ from pydantic import BaseModel, Field
 
 from harness.agents.events import EventBus
 from harness.agents.main import Main
+from harness.api import page as page_api
 from harness.config import settings
 from harness.model import (ContextTooLong, Endpoint, Level, ModelClient, ModelUnavailable, check, estimate_tokens, load,
                            parse_code, save)
@@ -220,6 +221,7 @@ def create_app(parts: Parts | None = None, hub: ModelHub | None = None) -> FastA
     app.add_middleware(OwnAddressOnly, testing=testing)
     if WEB.exists():
         app.mount("/static", PageFiles(directory=WEB), name="static")
+    app.include_router(page_api.router)  # the page's own contract (v1's /assistant routes): api/page.py
 
     P = lambda request: request.app.state.parts  # noqa: E731
 

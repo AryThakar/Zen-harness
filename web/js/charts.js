@@ -2,6 +2,7 @@
 // Charts: the analyst's chart artifacts, drawn in the answer itself (no boxes). One series takes the data
 // colour; groups take the series colours. Each chart can open larger in the viewer.
 
+import { csvUrl, pngUrl } from "./api.js";
 import { addExpand } from "./viewer.js";
 import { css, formatter, h, nf2, plural, xLabels, cap, escapeHtml, svg } from "./util.js";
 
@@ -76,11 +77,19 @@ export function forgetCharts() {  // the thread was cleared
 }
 const plotHost = (cls = "") => h("div", { class: `plot ${cls}`.trim() });
 
-// A chart file a reply placed (render.js): drawn live in the theme, with a button to open it larger.
+// A chart kept as a chart file (a.id): the card says which file it is (an answer naming it then shows it once),
+// and its picture downloads - drawn by the server from the same file.
 export function chartCard(a) {
   const el = drawChart(a);
   if (!el) return el;
   const acts = h("div", { class: "card-acts" });
+  if (a.id) {
+    el.dataset.item = a.id;
+    acts.append(h("a", { class: "card-act", href: pngUrl(a.id), download: "", title: "Download as a picture (PNG)",
+      "aria-label": "Download the chart as a picture", html: svg("download") }),
+    h("a", { class: "card-act", href: csvUrl(a.id), download: "", title: "Download its numbers (CSV)",
+      "aria-label": "Download the chart's numbers as a table", html: svg("table") }));
+  }
   const open = el.querySelector(".expand");  // addExpand's button joins the cluster instead of floating on the plot
   if (open) {
     open.closest(".has-expand")?.classList.remove("has-expand");
