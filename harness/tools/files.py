@@ -292,14 +292,19 @@ def save(ws: Workspace, path: str, data: bytes, content: str, action: str):
         out["check"] = check
     pictures = []
     if suffix(path) in (".html", ".htm") and not (check or "").startswith("broken"):
-        tried, pictures = try_page(path, content)
+        tried, pictures = try_page(path, content, preview_path(ws, path))
         out.update(tried)
     if suffix(path) in (".html", ".htm") or suffix(path) in IMAGE:
         out["show"] = PLACE.format(path=path)
     return ok(out, files=[path], pictures=pictures)
 
 
-def try_page(path: str, content: str) -> tuple[dict, list[Picture]]:
+def preview_path(ws: Workspace, path: str) -> Path:
+    """Where a page's picture as it opened is kept (its card in the chat shows it)."""
+    return ws.zen / "previews" / (re.sub(r"[^\w.-]+", "_", path) + ".png")
+
+
+def try_page(path: str, content: str, keep: Path | None = None) -> tuple[dict, list[Picture]]:
     """A page tried in a headless browser (browser.try_page): opened, its controls clicked and keys pressed - its
     errors, a game that is over before any key, a canvas that draws nothing - and its picture as it opens, shown to
     the model, so it sees what it made. v1 measured why: a cup game whose script failed on line 478 was answered with
@@ -310,6 +315,9 @@ def try_page(path: str, content: str) -> tuple[dict, list[Picture]]:
         tried = browser.try_page(content, shot)
         pictures = ([Picture("image/png", base64.b64encode(shot.read_bytes()).decode("ascii"), f"{path} as it opens")]
                     if shot.is_file() else [])
+        if keep is not None and shot.is_file():
+            keep.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(shot, keep)
     if tried is None:
         return {"tried": "Not tried (no browser here): you haven't seen it run - don't say how it behaves."}, []
     if tried.get("errors"):

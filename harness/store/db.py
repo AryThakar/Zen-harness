@@ -87,6 +87,9 @@ class Store:
         rows = self._run("SELECT * FROM workspaces WHERE id = ?", (ws_id,))
         return dict(rows[0]) if rows else None
 
+    def rename_workspace(self, ws_id: str, name: str) -> None:
+        self._run("UPDATE workspaces SET name = ?, updated = ? WHERE id = ?", (name, now(), ws_id))
+
     def folder(self, ws_id: str) -> Path:
         return self.root / "workspaces" / ws_id
 

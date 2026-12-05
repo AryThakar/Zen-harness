@@ -218,7 +218,7 @@ static class Zen
         // the window draws its own title bar, dark or light only as it opens - dark, as Zen's page is, unless light was
         // picked in it (the page tells the app, which keeps it here)
         string theme = "";
-        try { theme = File.ReadAllText(Path.Combine(Data, "assistant", "window-theme")).Trim(); } catch (Exception) { }
+        try { theme = File.ReadAllText(Path.Combine(Data, "v2", "window-theme")).Trim(); } catch (Exception) { }
         if (theme != "light") args += " --force-dark-mode";
         // 1320 x 880 where the screen has room, in the middle of it (Edge's sizes are 100 % pixels, the screen's real)
         var area = Screen.PrimaryScreen.WorkingArea;

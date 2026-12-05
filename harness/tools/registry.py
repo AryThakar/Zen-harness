@@ -37,6 +37,7 @@ class Tool:
     parameters: dict
     kind: str = "action"
     run: Callable | None = None  # (ctx, **arguments) -> ToolResult, for kind "action"
+    labels: tuple[str, str] = ("", "")  # how the page names a step: while it works, when done ("a file": its name)
 
     def spec(self) -> dict:
         return {"type": "function", "function": {"name": self.name, "description": self.description,
@@ -202,6 +203,23 @@ _add(Tool("ask_user", (
     "to 6 short options (they can also type their own). Your turn waits for the answer. Don't ask what you can find "
     "out or decide yourself."),
     _schema(["question", "options"], question=S, options=_d("2-6 short answers", **LIST)), kind="human"))
+
+
+LABELS = {
+    "read": ("Reading a file", "Read a file"), "write": ("Writing a file", "Wrote a file"),
+    "edit": ("Changing a file", "Changed a file"), "move": ("Moving a file", "Moved a file"),
+    "delete": ("Deleting a file", "Deleted a file"), "download": ("Downloading a file", "Downloaded a file"),
+    "run_python": ("Running code", "Ran code"), "search_knowledge": ("Searching your files", "Searched your files"),
+    "pin": ("Pinning a file", "Pinned a file"), "web_search": ("Searching the web", "Searched the web"),
+    "web_fetch": ("Reading a page", "Read a page"), "weather": ("Checking the weather", "Checked the weather"),
+    "generate_image": ("Making a picture", "Made a picture"), "ask_user": ("Asking you", "Asked you")}
+for _name, _pair in LABELS.items():
+    TOOLS[_name].labels = _pair
+
+
+def labels() -> dict:
+    """Every tool's words for the page (GET /api/tools): defined here, so the page keeps no list of its own."""
+    return {t.name: {"doing": t.labels[0], "done": t.labels[1]} for t in TOOLS.values()}
 
 
 def specs() -> list[dict]:

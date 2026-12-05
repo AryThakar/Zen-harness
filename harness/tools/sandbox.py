@@ -43,6 +43,7 @@ from .core import PAGE_CHARS, ToolError, failed, ok
 from .workspace import Workspace
 
 TIME = (120, 600)  # seconds: (default, most)
+WORK_DIR = "work"
 MAX_CODE = 50_000
 MAX_NEW_FILES = 50
 MAX_FILE_BYTES = settings.max_upload_mb * 1024 * 1024
@@ -319,6 +320,32 @@ def run_python(ws: Workspace, code: str | None = None, *, file: str | None = Non
     if "[refused] the internet" in errors:
         result["note"] = NO_INTERNET
     return ok(result, files=files)
+
+
+def start(ws: Workspace, code: str, name: str, run_dir: Path) -> tuple[subprocess.Popen, dict, float]:
+    """A program started for the console (console.py): the same set-up and rules as a run, its output unbuffered (each
+    print and input() prompt comes as it is written) and its input open for the lines the user types. Returns the
+    process, the folder as it was and when it started - for finish() when it ends."""
+    argv = _prepare(ws, code, name, run_dir, WORK_DIR)
+    before, wall = _snapshot(ws.files), time.time()
+    proc = subprocess.Popen([argv[0], "-u", *argv[1:]], cwd=ws.files, env=_env(run_dir), stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, **_new_group())
+    return proc, before, wall
+
+
+def finish(ws: Workspace, run_dir: Path, before: dict, started: float) -> list[str]:
+    """What a console's program wrote, registered as a run's files are; its folder cleared."""
+    files, _ = _register(ws, run_dir, before, started)
+    _cleanup(run_dir)
+    return files
+
+
+def stop(proc: subprocess.Popen) -> None:
+    _kill_tree(proc)
+
+
+def own_errors(errors: str, ws: Workspace, run_dir: Path) -> str:
+    return _own_errors(errors, ws, run_dir)
 
 
 def _error_result(result: dict):

@@ -131,3 +131,44 @@ def test_a_web_picture_is_shown_through_the_server_and_never_kept(setup, monkeyp
     assert client.get(f"/api/workspaces/{ws['id']}/files").json() == []  # shown, not kept
     monkeypatch.setattr(webpage, "_fetch_image", lambda *a, **k: None)
     assert client.get("/api/web/image", params={"url": "http://127.0.0.1/x.png"}).status_code == 404
+
+
+def test_the_routes_the_file_panel_uses(setup):
+    client, parts, models, ws, chat = setup
+    base = f"/api/workspaces/{ws['id']}"
+    labels = client.get("/api/tools").json()
+    assert labels["web_fetch"] == {"doing": "Reading a page", "done": "Read a page"} and len(labels) == 14
+    assert client.patch(base, json={"name": "Cafe"}).json()["name"] == "Cafe"
+    client.post(f"{base}/files", files={"file": ("notes.md", b"first", "text/markdown")})
+    assert client.put(f"{base}/text/notes.md", json={"text": "second"}).json()["bytes"] == 6
+    versions = client.get(f"{base}/versions/notes.md").json()
+    assert len(versions) == 1
+    assert client.post(f"{base}/restore/notes.md", json={"version": versions[0]["version"]}).json()["versions"] == 2
+    assert client.get(f"{base}/files/notes.md").content == b"first"
+    client.post(f"{base}/files", files={"file": ("sales.csv", b"region,amount\nNorth,10\nSouth,20\n", "text/csv")})
+    grid = client.get(f"{base}/rows/sales.csv", params={"limit": 1}).json()
+    assert grid == {"columns": ["region", "amount"], "rows": [["North", 10]], "total_rows": 2}
+    assert [f["path"] for f in client.get(f"{base}/find", params={"q": "sales"}).json()["files"]][0] == "sales.csv"
+    assert client.get(f"{base}/preview/notes.md").status_code == 404  # no page tried
+
+
+def test_the_console_runs_a_program_the_user_types_into(setup):
+    import json as _json
+    client, parts, models, ws, chat = setup
+    base = f"/api/workspaces/{ws['id']}"
+    program = b"name = input('Your name? ')\nprint('Hello,', name)\nopen('greeted.txt', 'w').write(name)\n"
+    client.post(f"{base}/files", files={"file": ("hello.py", program, "text/x-python")})
+    session = client.post(f"{base}/console", json={"path": "hello.py"}).json()["session"]
+    assert client.post(f"{base}/console/{session}/input", json={"line": "Ary"}).json() == {"typed": True}
+    events = []
+    with client.stream("GET", f"{base}/console/{session}") as r:
+        for line in r.iter_lines():
+            if line.startswith("data: "):
+                events.append(_json.loads(line[6:]))
+                if events[-1]["type"] == "end":
+                    break
+    out = "".join(e["text"] for e in events if e["type"] == "out")
+    assert "Your name? " in out and "Hello, Ary" in out and events[-1]["exit_code"] == 0
+    assert events[-1]["files"] == ["greeted.txt"]
+    w, _ = parts.workspace(ws["id"])
+    assert "Hello, Ary" in w.entry("hello.py")["meta"]["console"]["session"]  # kept, so Zen can read it

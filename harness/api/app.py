@@ -24,7 +24,7 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from harness.agents.events import EventBus
 from harness.agents.main import Main
@@ -36,7 +36,10 @@ from harness.rag.index import SearchIndex
 from harness.rag.ingest import remove as unindex
 from harness.rag.indexer import indexer_for, indexer_of
 from harness.store import Store
-from harness.tools.core import ToolError
+from harness.rag import search as rag_search
+from harness.tools import console, registry
+from harness.tools import files as files_tool
+from harness.tools.core import ToolError, jsonable
 from harness.tools.workspace import WORK, Workspace
 
 WEB = Path(__file__).resolve().parent.parent.parent / "web"
@@ -164,6 +167,26 @@ class Pins(BaseModel):
     pins: list[str]
 
 
+class Version(BaseModel):
+    version: str = Field(max_length=80)
+
+
+class Text(BaseModel):
+    text: str = Field(max_length=2_000_000)
+
+
+class Line(BaseModel):
+    line: str = Field(max_length=2_000)
+
+
+class Run(BaseModel):
+    path: str
+
+
+class Theme(BaseModel):
+    theme: str = Field(pattern="^(dark|light)$")
+
+
 class Answer(BaseModel):
     approved: bool | None = None
     choice: str | None = None
@@ -231,6 +254,19 @@ def create_app(parts: Parts | None = None, hub: ModelHub | None = None) -> FastA
         state, message = model.health()
         return {"model": state, "message": message, "slot_tokens": model.slot_tokens, "levels": LEVELS}
 
+    @app.get("/api/tools", tags=["model"])
+    def tool_labels() -> dict:
+        """How the page names each step ('Reading a page' / 'Read a page')."""
+        return registry.labels()
+
+    @app.put("/api/window-theme", status_code=204, tags=["model"])
+    def window_theme(body: Theme) -> Response:
+        """The desktop app's own window takes the page's theme for its title bar (desktop/Zen.cs reads it)."""
+        path = Path(settings.data_dir) / "window-theme"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(body.theme, encoding="utf-8")
+        return Response(status_code=204)
+
     @app.post("/api/zen-code", tags=["model"])
     def zen_code(body: Code, request: Request) -> dict:
         endpoint = parse_code(body.code)
@@ -250,6 +286,12 @@ def create_app(parts: Parts | None = None, hub: ModelHub | None = None) -> FastA
     @app.post("/api/workspaces", status_code=201, tags=["chats"])
     def new_workspace(body: Named, request: Request) -> dict:
         return P(request).store.create_workspace(body.name.strip()[:80] or "Project")
+
+    @app.patch("/api/workspaces/{ws_id}", tags=["chats"])
+    def rename_workspace(ws_id: str, body: Named, request: Request) -> dict:
+        ws_or_404(request, ws_id)
+        P(request).store.rename_workspace(ws_id, body.name.strip() or "Project")
+        return P(request).store.workspace(ws_id)
 
     @app.delete("/api/workspaces/{ws_id}", status_code=204, tags=["chats"])
     def delete_workspace(ws_id: str, request: Request) -> Response:
@@ -394,6 +436,128 @@ def create_app(parts: Parts | None = None, hub: ModelHub | None = None) -> FastA
         shutil.rmtree(ws.files / WORK, ignore_errors=True)
         indexer_for(ws, P(request).workspace(ws_id)[1]).request()
         return {"deleted": len(gone)}
+
+    @app.get("/api/workspaces/{ws_id}/find", tags=["files"])
+    def find(ws_id: str, q: str, request: Request) -> dict:
+        """The files drawer's search: the agent's own search, each matching file once - by name, what is in it and
+        its meaning."""
+        ws, index = P(request).workspace(ws_id)
+        try:
+            out = rag_search.search_knowledge(index, q, "files", results="files", ws=ws)
+        except ToolError as exc:
+            raise HTTPException(422, exc.message) from exc
+        named = [p for p in ws.paths() if q.casefold() in p.casefold()]  # a name that holds the words, first
+        found = {f["path"]: f for f in out.result.get("files", [])}
+        return {"files": [{"path": p, **({k: v for k, v in found[p].items() if k != "path"} if p in found else {})}
+                          for p in dict.fromkeys([*named, *found])]}
+
+    @app.get("/api/workspaces/{ws_id}/versions/{path:path}", tags=["files"])
+    def versions(ws_id: str, path: str, request: Request) -> list[dict]:
+        """A file's earlier versions, newest first (kept before each change, the last 10)."""
+        try:
+            return ws_or_404(request, ws_id).versions(path)
+        except ToolError as exc:
+            raise HTTPException(404, exc.message) from exc
+
+    @app.post("/api/workspaces/{ws_id}/restore/{path:path}", tags=["files"])
+    def restore(ws_id: str, path: str, body: Version, request: Request) -> dict:
+        """An earlier version made the current one; the current one is kept as a version (a restore can be undone)."""
+        ws = ws_or_404(request, ws_id)
+        try:
+            real = ws.restore(path, body.version)
+        except ToolError as exc:
+            raise HTTPException(404, exc.message) from exc
+        indexer_for(ws, P(request).workspace(ws_id)[1]).request()
+        return {"path": real, "versions": len(ws.versions(real))}
+
+    @app.get("/api/workspaces/{ws_id}/rows/{path:path}", tags=["files"])
+    def rows(ws_id: str, path: str, request: Request, limit: int = 50) -> dict:
+        """A table's first rows, for the file panel's grid."""
+        import pandas as pd
+        ws = ws_or_404(request, ws_id)
+        try:
+            real = ws.resolve(path)
+            disk = ws.disk_path(real)
+            ext = disk.suffix.lower()
+            df = (pd.read_parquet(disk) if ext == ".parquet" else pd.read_excel(disk) if ext in (".xlsx", ".xlsm", ".xls")
+                  else pd.read_csv(disk, sep=None, engine="python"))
+        except ToolError as exc:
+            raise HTTPException(404, exc.message) from exc
+        except Exception as exc:  # noqa: BLE001 - not a table pandas reads
+            raise HTTPException(422, f"{path} can't be read as a table: {exc}") from exc
+        head = df.head(max(1, min(limit, 500)))
+        return jsonable({"columns": [str(c) for c in df.columns],
+                         "rows": head.astype(object).where(head.notna(), None).values.tolist(), "total_rows": len(df)})
+
+    @app.put("/api/workspaces/{ws_id}/text/{path:path}", tags=["files"])
+    def save_text(ws_id: str, path: str, body: Text, request: Request) -> dict:
+        """The user's own edit of a text file, from the file panel: saved as it is (the version before is kept)."""
+        ws = ws_or_404(request, ws_id)
+        try:
+            real = ws.resolve(path)
+            data = files_tool.render(ws, real, body.text)
+            ws.put(real, data, by="user")
+        except ToolError as exc:
+            raise HTTPException(422, exc.message) from exc
+        indexer_for(ws, P(request).workspace(ws_id)[1]).request()
+        return {"path": real, "bytes": len(data)}
+
+    @app.get("/api/workspaces/{ws_id}/preview/{path:path}", tags=["files"])
+    def preview(ws_id: str, path: str, request: Request) -> Response:
+        """A page Zen wrote, as it opened when it was tried in the browser - its card in the chat shows it. None for a
+        page changed since (its next try takes a new one)."""
+        ws = ws_or_404(request, ws_id)
+        try:
+            real = ws.resolve(path)
+        except ToolError as exc:
+            raise HTTPException(404, exc.message) from exc
+        shot = files_tool.preview_path(ws, real)
+        if not shot.is_file() or shot.stat().st_mtime < ws.disk_path(real).stat().st_mtime:
+            raise HTTPException(404, "No picture of this page.")
+        return FileResponse(shot, media_type="image/png", headers={**SAFE, "Cache-Control": "no-cache"})
+
+    # ------------------------------------------------------------------ the console: a Python file run by the user
+    @app.post("/api/workspaces/{ws_id}/console", tags=["files"])
+    def console_start(ws_id: str, body: Run, request: Request) -> dict:
+        ws = ws_or_404(request, ws_id)
+        try:
+            session = console.start(ws, body.path)
+        except ToolError as exc:
+            raise HTTPException(422, exc.message) from exc
+        return {"session": session.id, "path": session.path}
+
+    @app.get("/api/workspaces/{ws_id}/console/{session_id}", tags=["files"])
+    async def console_follow(ws_id: str, session_id: str, request: Request, start: int = 0) -> StreamingResponse:
+        session = _console(request, ws_id, session_id)
+        events = session.follow(start)
+
+        async def stream():
+            while not await request.is_disconnected():
+                event = await asyncio.to_thread(next, events, "done")
+                if event == "done":
+                    return
+                yield ": alive\n\n" if event is None else f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+        return StreamingResponse(stream(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    @app.post("/api/workspaces/{ws_id}/console/{session_id}/input", tags=["files"])
+    def console_input(ws_id: str, session_id: str, body: Line, request: Request) -> dict:
+        try:
+            _console(request, ws_id, session_id).type(body.line)
+        except ToolError as exc:
+            raise HTTPException(409, exc.message) from exc
+        return {"typed": True}
+
+    @app.post("/api/workspaces/{ws_id}/console/{session_id}/stop", tags=["files"])
+    def console_stop(ws_id: str, session_id: str, request: Request) -> dict:
+        _console(request, ws_id, session_id).stop()
+        return {"stopping": True}
+
+    def _console(request: Request, ws_id: str, session_id: str) -> console.Session:
+        try:
+            return console.get(session_id, ws_or_404(request, ws_id))
+        except ToolError as exc:
+            raise HTTPException(404, exc.message) from exc
 
     @app.get("/api/workspaces/{ws_id}/index", tags=["files"])
     def index_state(ws_id: str, request: Request) -> dict:
