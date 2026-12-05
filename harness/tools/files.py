@@ -7,9 +7,11 @@
     edit    one exact passage replaced - or lines start..end, as read numbered them
     delete  a file, after the user's approval
 
-A file the user brought (an upload, a download) is changed only after they approve it; agent.md is the standing
-memory (at most AGENT_MD_CHARS). Written code is checked without running it: Python must parse, a page's scripts
-must parse (node --check) - the result says so, so a broken file is never called ready.
+A file the user brought (an upload, a download) is changed only after they approve it. agent.md is the project's
+memory (at most AGENT_MD_CHARS), made the first time the project opens (v1's), in two parts: "Your instructions",
+the user's - the agent follows them and code refuses any change to them - and "What Zen remembers", the agent's own,
+changed without asking. Written code is checked without running it: Python must parse, a page's scripts must parse
+(node --check) - the result says so, so a broken file is never called ready.
 """
 
 from __future__ import annotations
@@ -30,6 +32,15 @@ from .workspace import AGENT_FILE, Workspace, clean_path
 
 MAX_WRITE = 1_000_000
 AGENT_MD_CHARS = 4_000
+AGENT_USER = "## Your instructions"
+AGENT_ZEN = "## What Zen remembers"
+AGENT_TEMPLATE = (
+    "# agent.md\n\n"
+    f"{AGENT_USER}\n"
+    "_Yours: Zen follows these in every chat of this project and never changes them - how you like answers, what to "
+    "always or never do._\n\n"
+    f"{AGENT_ZEN}\n"
+    "_Zen's notes: facts about you and your work, and what you ask it to remember. You can edit them too._\n")
 LIST_PAGE = 100
 PICTURE_SIDE = 2_048  # bigger pictures are shrunk before sending: the server reads at most ~560 tokens of one
 TABLE_ROWS = 50
@@ -186,7 +197,7 @@ def _sheet(ws: Workspace, path: str):
 
 
 # ---------------------------------------------------------------- write and edit
-def write(ws: Workspace, path: str, content: str):
+def write(ws: Workspace, path: str, content: str, try_it: bool = True):
     if content is None:
         raise ToolError("write needs content: the file's whole text.", field="content")
     if len(content) > MAX_WRITE:
@@ -197,13 +208,15 @@ def write(ws: Workspace, path: str, content: str):
     existing = ws.resolve(path) if ws.exists(path) else None
     target = existing or path
     data = render(ws, target, content)
-    if existing and ws.by_user(existing):
+    if is_agent_md(target):
+        keeps_users_part(ws, content)
+    elif existing and ws.by_user(existing):
         return needs_approval("write", f"Replace the text of your file {existing}?", path=existing, content=content)
-    return save(ws, target, data, content, "replaced" if existing else "created")
+    return save(ws, target, data, content, "replaced" if existing else "created", try_it)
 
 
 def edit(ws: Workspace, path: str, new_text: str, old_text: str | None = None, start: int | None = None,
-         end: int | None = None):
+         end: int | None = None, try_it: bool = True):
     if new_text is None:
         raise ToolError("edit needs new_text: what replaces the passage ('' removes it).", field="new_text")
     path = ws.resolve(path)
@@ -217,9 +230,11 @@ def edit(ws: Workspace, path: str, new_text: str, old_text: str | None = None, s
         content, changed = _by_lines(path, text, int(start), int(end), new_text)
     else:
         content, changed = _by_passage(path, text, old_text, new_text), "1 passage"
-    if ws.by_user(path):
+    if is_agent_md(path):
+        keeps_users_part(ws, content)
+    elif ws.by_user(path):
         return needs_approval("write", f"Change your file {path} ({changed})?", path=path, content=content)
-    result = save(ws, path, render(ws, path, content), content, f"edited ({changed})")
+    result = save(ws, path, render(ws, path, content), content, f"edited ({changed})", try_it)
     if start is not None and old_text is None and result.ok:
         now = content.splitlines()
         last = int(start) - 1 + len(new_text.splitlines())
@@ -253,6 +268,36 @@ def _by_lines(path: str, text: str, start: int, end: int, new: str) -> tuple[str
     return "".join(lines[:start - 1]) + put + "".join(lines[end:]), f"lines {start}-{end}"
 
 
+def is_agent_md(path: str) -> bool:
+    return str(path).replace("\\", "/").strip("/").casefold() == AGENT_FILE
+
+
+def users_part(text: str) -> str:
+    """agent.md's part the user keeps: all before "What Zen remembers" (all of it, when that heading is gone)."""
+    return " ".join(text.split(AGENT_ZEN, 1)[0].split())
+
+
+def keeps_users_part(ws: Workspace, content: str) -> None:
+    """The agent changes agent.md only below "What Zen remembers": the user's instructions stay exactly theirs."""
+    before = ws.read_bytes(AGENT_FILE).decode("utf-8", errors="replace") if ws.exists(AGENT_FILE) else AGENT_TEMPLATE
+    if users_part(content) != users_part(before):
+        raise ToolError(f"agent.md's '{AGENT_USER[3:]}' part is the user's: only they change it, in the file panel. "
+                        f"Change only what is under '{AGENT_ZEN}' and keep everything above it exactly as it is - with "
+                        f"edit, old_text a line of your part (or the heading '{AGENT_ZEN}' itself).", field="content")
+
+
+def ensure_agent_md(ws: Workspace) -> None:
+    """agent.md, made the first time a project opens (v1's agent_md.ensure) - in the drawer's Memory section. One from
+    before the two parts gets them, its text kept as Zen's notes (the agent wrote it)."""
+    if not ws.exists(AGENT_FILE):
+        ws.put(AGENT_FILE, AGENT_TEMPLATE.encode("utf-8"), by="assistant")
+        return
+    text = ws.read_bytes(AGENT_FILE).decode("utf-8", errors="replace")
+    if AGENT_ZEN not in text:
+        kept = re.sub(r"^#[^\n]*\n", "", text.strip() + "\n").strip()
+        ws.put(AGENT_FILE, (AGENT_TEMPLATE + (f"\n{kept}\n" if kept else "")).encode("utf-8"), by="assistant")
+
+
 def render(ws: Workspace, path: str, content: str) -> bytes:
     """The bytes a file's text becomes: a Word or slide file built from Markdown, else the text itself."""
     ext = suffix(path)
@@ -282,9 +327,10 @@ def _picture_for(ws: Workspace):
     return find
 
 
-def save(ws: Workspace, path: str, data: bytes, content: str, action: str):
+def save(ws: Workspace, path: str, data: bytes, content: str, action: str, try_it: bool = True):
     """Write through the workspace's one write path, then say what the user sees and whether code parses - and a
-    page, tried in a browser, with its picture as it opens."""
+    page, tried in a browser, with its picture as it opens: once a step, after its last change (``try_it`` False
+    for the ones before - measured 2026-12-05: 8 edits in one step were 8 tries, ~12 s each, and 8 pictures)."""
     path = ws.put(path, data, by="assistant")
     out = {"path": path, "bytes": len(data), "done": action}
     check = check_code(path, content)
@@ -292,8 +338,11 @@ def save(ws: Workspace, path: str, data: bytes, content: str, action: str):
         out["check"] = check
     pictures = []
     if suffix(path) in (".html", ".htm") and not (check or "").startswith("broken"):
-        tried, pictures = try_page(path, content, preview_path(ws, path))
-        out.update(tried)
+        if try_it:
+            tried, pictures = try_page(path, content, preview_path(ws, path))
+            out.update(tried)
+        else:
+            out["tried"] = "Not tried yet: your last change to this page in this step is tried, with its picture."
     if suffix(path) in (".html", ".htm") or suffix(path) in IMAGE:
         out["show"] = PLACE.format(path=path)
     return ok(out, files=[path], pictures=pictures)

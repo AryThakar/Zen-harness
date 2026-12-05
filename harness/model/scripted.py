@@ -43,6 +43,7 @@ class ScriptedModel:
         self.cancel = cancel
         self._slot_tokens = slot_tokens
         self.slot = None
+        self.names_chats = False  # its replies are the script's: no extra call to name a chat (a test sets it on)
 
     @property
     def slot_tokens(self) -> int:
@@ -59,7 +60,7 @@ class ScriptedModel:
 
     def complete(self, messages: list[dict], tools: list[dict] | None = None, level: Level = DEFAULT, *,
                  on_event: EventCallback | None = None, prompt_tokens: int | None = None,
-                 tool_choice: str = "auto") -> Reply:
+                 tool_choice: str = "auto", max_tokens: int | None = None, think: bool = True) -> Reply:
         if self.cancel is not None and self.cancel.is_set():
             raise Cancelled
         self.requests.append({"messages": [dict(m) for m in messages], "tools": tools, "level": level,

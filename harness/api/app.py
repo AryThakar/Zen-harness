@@ -27,7 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from harness.agents.events import EventBus
-from harness.agents.main import Main
+from harness.agents.main import MAX_PINS, Main
 from harness.api import page as page_api
 from harness.config import settings
 from harness.model import (ContextTooLong, Endpoint, Level, ModelClient, ModelUnavailable, check, estimate_tokens, load,
@@ -109,6 +109,7 @@ class Parts:
         if ws_id not in self._workspaces:
             folder = self.store.folder(ws_id)
             ws = Workspace(folder)
+            files_tool.ensure_agent_md(ws)  # the project's memory, in the drawer's Memory section from the start
             index = SearchIndex(folder / "index.db", self._embedder_for())
             self.indexes.append(index)
             indexer_for(ws, index).request()  # in the background: opening a workspace never waits on it
@@ -348,6 +349,8 @@ def create_app(parts: Parts | None = None, hub: ModelHub | None = None) -> FastA
             wanted = list(dict.fromkeys(ws.resolve(p) for p in body.pins))
         except ToolError as exc:
             raise HTTPException(404, exc.message) from exc
+        if len(wanted) > MAX_PINS:
+            raise HTTPException(409, f"At most {MAX_PINS} files can be pinned to a chat: unpin one first.")
         main = P(request).main
         for path in chat["pins"]:
             if path not in wanted:

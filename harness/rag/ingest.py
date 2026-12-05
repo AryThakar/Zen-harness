@@ -23,7 +23,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from harness.tools import filetypes
-from harness.tools.workspace import WORK, Workspace, kind_of
+from harness.tools.workspace import AGENT_FILE, WORK, Workspace, kind_of
 
 from .chunking import _split_long, chunk
 from .extract import DocumentError, extract
@@ -53,13 +53,18 @@ def source_of(path: str) -> str | None:
     return None
 
 
-def sync(ws: Workspace, index: SearchIndex, progress=None) -> int:
+def sync(ws: Workspace, index: SearchIndex, progress=None, vectors: bool = True) -> int:
     """Bring the index in step with the workspace; returns how many files were (re)indexed. ``progress(path, done,
     total)`` is told before each file. Scratch files (work/) stay out: they are the agent's drafts, and they crowded
-    the user's documents out of the results."""
+    the user's documents out of the results.
+
+    Each file's text is stored first, without vectors - searchable by keywords at once - and the vectors come after
+    (``vectors``: here, at the end; the indexer does it itself, a batch at a time). Before, a document was stored only
+    once every passage had its vector (measured 2026-12-05: a 1,923-page PDF, 3,750 passages, was found by nothing
+    for 19 minutes, and the agent read it with Python three times instead, 45-55 s each)."""
     expire_web(index)
     model = index.embedder.name if getattr(index.embedder, "images", False) else None
-    current = {p: source_of(p) for p in ws.paths() if not scratch(p)}
+    current = {p: source_of(p) for p in ws.paths() if not scratch(p) and p.casefold() != AGENT_FILE}  # agent.md: always in view
     todo = []
     for source in FILE_SOURCES:
         have = index.stamps(source)
@@ -82,6 +87,8 @@ def sync(ws: Workspace, index: SearchIndex, progress=None) -> int:
         if progress:
             progress(path, done, len(todo))
         index_file(ws, index, path, source, stamp)
+    if vectors:
+        index.reindex()
     return len(todo)
 
 
@@ -99,16 +106,16 @@ def index_file(ws: Workspace, index: SearchIndex, path: str, source: str, stamp:
             ws.set_meta(path, unreadable=stamp)
             return
         passages = [Passage(c.text, c.page, c.section) for c in chunk(doc.blocks)]
-        index.replace(DOCUMENT, path, path, passages, meta=stamp)
+        index.replace(DOCUMENT, path, path, passages, meta=stamp, embed=False)
         ws.set_meta(path, pages=doc.pages, words=doc.words, passages=len(passages), outline=outline(doc.blocks))
     elif source == PICTURE:
         index.add_picture(path, path, path, _picture_bytes(disk), stamp)
     elif source == CODE:
-        index.replace(CODE, path, path, _code_passages(disk), meta=stamp)
+        index.replace(CODE, path, path, _code_passages(disk), meta=stamp, embed=False)
     elif source == CHART:
-        index.replace(CHART, path, path, [Passage(_chart_text(path, disk))], meta=stamp)
+        index.replace(CHART, path, path, [Passage(_chart_text(path, disk))], meta=stamp, embed=False)
     else:
-        index.replace(TABLE, path, path, [Passage(_table_text(path, disk))], meta=stamp)
+        index.replace(TABLE, path, path, [Passage(_table_text(path, disk))], meta=stamp, embed=False)
 
 
 def outline(blocks) -> list[list]:

@@ -10,9 +10,11 @@ Every way a file arrives goes through this one thread, so two passes never index
 - the agent's own tool calls wait (sync_now, up to a limit): a file it just wrote is searchable at its next step;
 - a search waits for a pass already running (wait, up to WAIT seconds), then says what is still being indexed.
 
-Each pass also fills in what an earlier one couldn't: passages stored while the search model was off (keyword search
-only) get their vectors once it answers again (SearchIndex.reindex) - after any pass, and when the model is
-reconnected (ModelHub asks every indexer).
+A pass stores each new file's text first - searchable by keywords at once; the agent and a search wait only for that
+- then gives passages their vectors a batch at a time (SearchIndex.reindex), stopping when a new file arrives (its
+text first, then the vectors go on). The same step fills in passages stored while the search model was off, once it
+answers again (ModelHub asks every indexer when it reconnects). Measured why (2026-12-05): with vectors first, a
+1,923-page PDF was found by nothing for 19 minutes.
 """
 
 from __future__ import annotations
@@ -51,6 +53,8 @@ class Indexer:
         self._wake = threading.Event()
         self._idle = threading.Event()
         self._idle.set()
+        self._embedded = threading.Event()  # the vector step done (or stopped by the model being off)
+        self._embedded.set()
         self._pending = False
         threading.Thread(target=self._run, daemon=True, name="indexer").start()
 
@@ -60,11 +64,16 @@ class Indexer:
         with self._lock:
             self._pending = True
             self._idle.clear()
+            self._embedded.clear()
             self._wake.set()
 
     def wait(self, timeout: float | None = None) -> bool:
         """Until no pass runs or is asked for; whether that happened within ``timeout``."""
         return self._idle.wait(timeout)
+
+    def wait_vectors(self, timeout: float | None = None) -> bool:
+        """Until the vectors are done too (evals, tests: search by meaning measured on a whole index)."""
+        return self._embedded.wait(timeout)
 
     def sync_now(self, timeout: float | None = AGENT_WAIT) -> bool:
         self.request()
@@ -80,6 +89,8 @@ class Indexer:
 
     # ------------------------------------------------------------------ the thread
     def _run(self) -> None:
+        """A pass: every new file's text first (searchable by keywords at once - what the agent and a search wait
+        for), then the vectors, a batch at a time, stopping for a new file (its text first again)."""
         while True:
             self._wake.wait()
             with self._lock:
@@ -87,9 +98,7 @@ class Indexer:
                 self._pending = False
             self.state.update(running=True, error=None, done=0, total=0)
             try:
-                sync(self.ws, self.index, progress=self._progress)
-                self.index.reindex()  # vectors for passages stored while the search model was off
-                self.state["keyword_only"] = self.index.stale()
+                sync(self.ws, self.index, progress=self._progress, vectors=False)
             except Exception as exc:  # noqa: BLE001 - the thread must outlive any one file
                 log.exception("indexing failed")
                 self.state["error"] = f"{type(exc).__name__}: {exc}"
@@ -98,6 +107,21 @@ class Indexer:
                 with self._lock:
                     if not self._pending:
                         self._idle.set()
+            try:
+                self.state["keyword_only"] = self.index.stale()
+                self.index.reindex(stop=lambda: self._pending)  # vectors: new passages, and any stored while the
+                self.state["keyword_only"] = self.index.stale()  # search model was off
+            except Exception as exc:  # noqa: BLE001
+                log.exception("embedding failed")
+                self.state["error"] = f"{type(exc).__name__}: {exc}"
+            finally:
+                with self._lock:
+                    if not self._pending:
+                        self._embedded.set()
+
+    def indexed(self, path: str) -> bool:
+        """Whether a file's text is in the index yet (searchable by keywords)."""
+        return self.index.has(path)
 
     def _progress(self, path: str, done: int, total: int) -> None:
         self.state.update(file=path, done=done, total=total)

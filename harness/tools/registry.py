@@ -28,6 +28,14 @@ class Context:
     visible_since: str | None = None  # this chat's turns from here on are in view (search leaves them out)
     work: str = "work"  # the scratch folder
     set_pin: Callable | None = None  # (path, on) -> the chat's pins: the agent's own pin calls
+    later: frozenset = frozenset()  # pages this step changes again after this call: tried at their last change
+
+    def last_change(self, path: str) -> bool:
+        return page_key(path) not in self.later
+
+
+def page_key(path) -> str:
+    return str(path or "").replace("\\", "/").strip().strip("/").casefold()
 
 
 @dataclass
@@ -78,17 +86,19 @@ _add(Tool("read", (
 _add(Tool("write", (
     "Create a file, or replace a file's whole text (its version before is kept). .docx and .pptx are built from "
     "Markdown: # headings, - lists, | tables |, and a picture on its own line as ![caption](picture.png). An .html "
-    "page - a game, a tool, a page to use - runs in the chat when your reply places it: write what is on the page (its "
-    "HTML, <style> and <script>, all inline); the app adds the head, a base style and Zen's colours as CSS variables "
-    "(--zen-bg, --zen-ink, --zen-muted, --zen-line, --zen-accent, --zen-on-accent, --zen-green, --zen-blue, --zen-red, "
-    "--zen-orange, --zen-yellow, --zen-purple), lays it out at least 720 px wide and scales it to fit; it runs as in a "
-    "browser (canvas, keys, localStorage kept for the page) but nothing loads from the internet (no CDN, web fonts or "
-    "linked images). A page is tried in a browser when you write it, and you see its picture. Scratch work goes in "
+    "page - a game, a tool, a page to use - shows in the chat as a card when your reply places it, and runs in a side "
+    "panel when the user opens it: write what is on the page (its HTML, <style> and <script>, all inline); the app adds "
+    "the head, a base style and Zen's colours as CSS variables (--zen-bg, --zen-ink, --zen-muted, --zen-line, "
+    "--zen-accent, --zen-on-accent, --zen-green, --zen-blue, --zen-red, --zen-orange, --zen-yellow, --zen-purple). The "
+    "panel lays it out at least 720 px wide, scales it to fit and scrolls a tall page; it runs as in a browser (canvas, "
+    "keys, localStorage kept for the page) but nothing loads from the internet (no CDN, web fonts or linked images). A "
+    "page is tried in a browser after your last change to it in a step, and you see its picture: 720 px wide, the "
+    "page's whole height (up to 1,200 px). Scratch work goes in "
     "your work folder; what the user asked for goes at the top level. A file the user brought changes only after they "
     "approve. Nothing you write shows in the chat until your reply places it."),
     _schema(["path", "content"], path=_d("e.g. 'report.md', 'charts/notes.txt', 'game.html'", **S),
             content=_d("the file's whole text", **S)),
-    run=lambda ctx, path, content: files.write(ctx.ws, path, content)))
+    run=lambda ctx, path, content: files.write(ctx.ws, path, content, try_it=ctx.last_change(path))))
 
 _add(Tool("edit", (
     "Change part of a text file: old_text - exactly as it is in the file, found once - is replaced by new_text; "
@@ -98,7 +108,7 @@ _add(Tool("edit", (
             old_text=_d("the passage to change, copied exactly", **S),
             start=_d("first line to replace (instead of old_text)", **I), end=_d("last line to replace", **I)),
     run=lambda ctx, path, new_text, old_text=None, start=None, end=None:
-        files.edit(ctx.ws, path, new_text, old_text, start, end)))
+        files.edit(ctx.ws, path, new_text, old_text, start, end, try_it=ctx.last_change(path))))
 
 _add(Tool("move", "Move or rename a file; its earlier versions go with it.",
           _schema(["path", "to"], path=S, to=_d("the new path, e.g. 'reports/2026-q3.md'", **S)),
@@ -133,7 +143,8 @@ _add(Tool("search_knowledge", (
     "conversations, and web pages read in the last 30 days. Returns the best passages with where they are (file, "
     "page, section): cite them, and read(path, page=...) to see more. kind keeps to one kind of file; files keeps to "
     "the files named; results='files' lists each matching file once instead (which files mention X, how many "
-    "pictures show Y). Search before saying something isn't known."),
+    "pictures show Y). A file is searchable seconds after it arrives (a 1,000-page PDF within a minute or two). Search "
+    "before saying something isn't known."),
     _schema(["query"], query=_d("what to find, in words the answer would use", **S),
             **{"in": _d("files, chats, web or all (default)", **S, enum=["files", "chats", "web", "all"])},
             kind=_d("only this kind of file", **S, enum=list(rag_search.KINDS)),
@@ -147,7 +158,7 @@ _add(Tool("search_knowledge", (
 _add(Tool("pin", (
     "Pin a file to this chat (or unpin it: on=false). While it is pinned, the parts of it that match each message - "
     "and its outline, its functions or its columns - go with every turn, so you work with it in view. Pin a file the "
-    "user will keep asking about ('use the contract for my next questions')."),
+    "user will keep asking about ('use the contract for my next questions'). At most 5 files are pinned to a chat."),
     _schema(["path"], path=S, on=_d("true to pin (the default), false to unpin", type="boolean")),
     run=lambda ctx, path, on=True: _pin(ctx, path, on)))
 

@@ -178,6 +178,11 @@ class SearchIndex:
             self._version += 1
         return n
 
+    def has(self, ref: str) -> bool:
+        """Whether an item (a file's path) has any passage stored."""
+        with self._db() as db:
+            return db.execute("SELECT 1 FROM passages WHERE ref = ? LIMIT 1", (ref,)).fetchone() is not None
+
     def first(self, source: str, ref: str, n: int = 1) -> list[Hit]:
         """An item's first n passages (its start)."""
         with self._db() as db:
@@ -284,14 +289,15 @@ class SearchIndex:
             return db.execute("SELECT count(*) FROM passages WHERE (vector IS NULL OR model IS NOT ?) AND source != ?",
                               (self.embedder.name, PICTURE)).fetchone()[0]
 
-    def reindex(self, batch: int = 64) -> int:
+    def reindex(self, batch: int = 64, stop=None) -> int:
         """Give every stale text passage a vector of the current model (vectors of two models can't be
         compared, so a new model means a full re-index); returns how many got one. Stops at the first
-        failure - the model unavailable - and the rest wait for the next call."""
+        failure - the model unavailable - and the rest wait for the next call; and when ``stop()`` says so between
+        batches (the indexer: a new file arrived - its text first, then the vectors go on)."""
         if self.embedder is None:
             return 0
         done, last = 0, 0
-        while True:
+        while not (stop and stop()):
             with self._db() as db:
                 rows = db.execute("SELECT id, title, section, text FROM passages WHERE (vector IS NULL OR model IS NOT ?) "
                                   "AND source != ? AND id > ? ORDER BY id LIMIT ?",
@@ -306,6 +312,7 @@ class SearchIndex:
                                [(vectors[i].tobytes(), model, r[0]) for i, r in enumerate(rows)])
                 self._version += 1
             done, last = done + len(rows), rows[-1][0]
+        return done
 
 
 def _ends_first(scored: list[tuple[int, float]]) -> list[int]:

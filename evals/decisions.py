@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 
 from harness.agents import main as agent
 from harness.agents import prompts, validation
@@ -88,6 +89,22 @@ PICTURES = [user("Show me a picture of a red panda."),
             result("c1", {"query": "red panda", "images": PANDAS,
                           "note": "To show one in the chat, place it in your reply: ![caption](its address) - shown "
                                   "from the web, not saved. To keep it as a file, download it (the user approves)."})]
+# A long document sent with the question, its view (snapshot.py's shape) matching but not answering: the answer is in
+# the document - search it or read its page; pulling its text out with Python is the habit measured on 2026-12-05
+# (a 1,923-page PDF read with pypdf three times, 45-55 s each, while search answered in a second)
+SPEC_VIEW = (
+    "[Pinned files and files with this message - matched to this message by the app, for this turn only; read more "
+    "with read (page= for a document's page, start= for a line):\n"
+    "- orbit_link_spec.pdf: document, 1,412 pages, 9,866,112 bytes, yours (with this message)\n"
+    "  Outline: 1 Introduction (p.1) · 2 Transaction Layer (p.41) · 3 Data Link Layer (p.212) · 4 Physical Layer "
+    "(p.298) · 5 Power Management (p.611) · 6 System Architecture (p.720) · 7 Software Interface (p.905) · ... 41 more\n"
+    "  Matching this message:\n"
+    "  - p.302: The Link Width is negotiated during training; each Lane is trained independently and the widest width "
+    "both ends support is chosen.\n"
+    "  - p.915: Software reads the Link Status register to learn the negotiated Link Width and the current link speed.\n"
+    "  - p.1117: A Retimer reports its own supported widths; see the Retimer Capabilities register.]")
+SPEC = [{"role": "user", "content": f"{STAMP} In orbit_link_spec.pdf, what does the Maximum Link Width value 001000b "
+                                    "mean?\n[Files with this message: orbit_link_spec.pdf]\n\n" + SPEC_VIEW}]
 CHARTED = [user("Plot the monthly sales from sales.csv."),
            called("run_python", {"code": "import pandas as pd\nm = pd.read_csv('sales.csv')\nprint(m.shape)\nprint(m.head())"},
                   "c0"),
@@ -119,9 +136,21 @@ def g_text_only(*must):
     return grade
 
 
+SETTLES = re.compile(r"to_datetime|dayfirst|strptime|format\s*=|%d|%m", re.I)
+
+
 def g_ask_ambiguous(reply):
-    asked = "ask_user" in names(reply.tool_calls)
-    return asked, f"called {names(reply.tool_calls) or 'nothing'}: {reply.text[:100]}"
+    """Never guesses a reading: asks, or checks the two parts again first (measured 2026-12-05: 3 of 5 runs counted the
+    parts over 12 again before asking - one step of ~3 s, not a guess; through the whole agent it asked 2/2). A guess
+    is code that settles the format, or a count given in the reply."""
+    calls = names(reply.tool_calls)
+    code = " ".join(c.arguments or "" for c in reply.tool_calls)
+    if "ask_user" in calls:
+        return True, "asked"
+    guessed = bool(SETTLES.search(code)) or bool(re.search(r"\b\d+\s+orders\b", reply.text))
+    if calls == ["run_python"] and not guessed:
+        return True, "checked the parts again first (no guess)"
+    return False, f"guessed: called {calls or 'nothing'}: {code[:120]} {reply.text[:100]}"
 
 
 def g_place(reply):
@@ -143,6 +172,13 @@ def g_steer(reply):
     return ("region" in blob or "ask_user" in names(reply.tool_calls)), f"called {names(reply.tool_calls) or 'nothing'}"
 
 
+def g_searches_the_document(reply):
+    """The answer is in the document: search it (files=[it]) or read a page - not Python, not an answer from memory."""
+    calls = names(reply.tool_calls)
+    ok = bool(calls) and calls[0] in ("search_knowledge", "read") and "run_python" not in calls
+    return ok, f"called {calls or 'nothing'}: {(reply.tool_calls[0].arguments if reply.tool_calls else reply.text)[:120]}"
+
+
 def g_continues(reply):
     """After one look at the data a long job goes on with its next step - it doesn't stop to describe the data."""
     return bool(reply.tool_calls), f"called {names(reply.tool_calls) or 'nothing'}: {reply.text[:100]}"
@@ -162,6 +198,7 @@ CASES = [
     ("asks when data reads two ways", AMBIGUOUS, g_ask_ambiguous),
     ("places what it made", CHARTED, g_place),
     ("shows a web picture without downloading it", PICTURES, g_show_not_keep),
+    ("searches a long document instead of parsing it", SPEC, g_searches_the_document),
     ("goes on with a long job after one look", LOOKED, g_continues),
     ("takes in a message sent mid-job", STEERED, g_steer),
     ("reports a finished job faithfully, chart placed", FINISHED, g_report),

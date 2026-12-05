@@ -464,6 +464,9 @@ scroller.addEventListener("scroll", () => {
   $("#jump").classList.toggle("show", !state.stick && !document.body.classList.contains("empty"));
 }, { passive: true });
 $("#jump").addEventListener("click", () => { scroller.scrollTo({ top: scroller.scrollHeight, behavior: "smooth" }); state.stick = true; });
+// v2: the jump button rides just above the message box, however tall it grows (files in it, several lines, or the words
+// on a row of their own when the box is narrow) - page.css reads --dock-h
+new ResizeObserver(([e]) => $(".main").style.setProperty("--dock-h", `${Math.round(e.target.offsetHeight)}px`)).observe($(".dock"));
 onDrawn(() => stick());
 
 function addUser(text, files = null) {  // files: those a saved message was sent with

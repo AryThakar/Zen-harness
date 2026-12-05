@@ -8,6 +8,16 @@
 .level select option { background: var(--surface); color: var(--ink); }
 @media (max-width: 560px) { .level-label { display: none; } }
 .composer.asking .level { display: none; }
+/* the message box never squeezes the words: when the box itself is narrow (a file open beside the chat), they get a row
+   of their own and the buttons sit below (measured 2026-12-05: one word a line, beside the thinking level) */
+.composer { container-type: inline-size; flex-wrap: wrap; }
+.composer textarea { min-width: 0; }
+@container (max-width: 520px) {
+  .composer textarea { flex-basis: 100%; order: -1; }
+  .composer .tray { order: -2; }
+  .composer .level { margin-left: auto; }
+}
+.jump, .main:has(.composer.has-files) .jump { bottom: calc(var(--dock-h, 97px) + 15px); }  /* app.js sets --dock-h */
 
 /* words the user sent while the turn worked: they joined it here, between two steps */
 .reply .user.steer { margin: 12px 0; }

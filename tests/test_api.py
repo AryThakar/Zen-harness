@@ -65,11 +65,13 @@ def test_upload_list_serve_and_delete_a_file(setup):
     up = client.post(f"/api/workspaces/{ws['id']}/files", files={"file": ("sales.csv", b"a,b\n1,2\n", "text/csv")})
     assert up.status_code == 201 and up.json()["path"] == "sales.csv"
     listed = client.get(f"/api/workspaces/{ws['id']}/files").json()
+    assert "agent.md" in [f["path"] for f in listed]  # the project's memory, made when it opened
+    listed = [f for f in listed if f["path"] != "agent.md"]
     assert listed[0]["path"] == "sales.csv" and listed[0]["by"] == "user"
     served = client.get(f"/api/workspaces/{ws['id']}/files/sales.csv")
     assert served.content == b"a,b\n1,2\n" and "sandbox" in served.headers["content-security-policy"]
     assert client.delete(f"/api/workspaces/{ws['id']}/files/sales.csv").status_code == 204
-    assert client.get(f"/api/workspaces/{ws['id']}/files").json() == []
+    assert [f["path"] for f in client.get(f"/api/workspaces/{ws['id']}/files").json()] == ["agent.md"]
 
 
 def test_requests_from_other_sites_and_other_hosts_are_refused(setup):
@@ -128,7 +130,7 @@ def test_a_web_picture_is_shown_through_the_server_and_never_kept(setup, monkeyp
     r = client.get("/api/web/image", params={"url": "https://upload.example.org/panda.gif"})
     assert r.status_code == 200 and r.content == b"GIF89a-picture" and r.headers["content-type"] == "image/gif"
     assert "sandbox" in r.headers["content-security-policy"] and asked == [("https://upload.example.org/panda.gif", False)]
-    assert client.get(f"/api/workspaces/{ws['id']}/files").json() == []  # shown, not kept
+    assert [f["path"] for f in client.get(f"/api/workspaces/{ws['id']}/files").json()] == ["agent.md"]  # shown, not kept
     monkeypatch.setattr(webpage, "_fetch_image", lambda *a, **k: None)
     assert client.get("/api/web/image", params={"url": "http://127.0.0.1/x.png"}).status_code == 404
 

@@ -29,6 +29,7 @@ from fastapi import APIRouter, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from harness.agents.main import MAX_PINS
 from harness.agents.notes import STAMP
 from harness.config import settings
 from harness.model import Level, parse_code
@@ -211,6 +212,8 @@ def pins(chat_id: str, body: PinsIn, request: Request) -> dict:
         wanted = list(dict.fromkeys(ws.resolve(p) for p in body.pins))
     except ToolError as exc:
         raise HTTPException(404, exc.message) from exc
+    if len(wanted) > MAX_PINS:
+        raise HTTPException(409, f"At most {MAX_PINS} files can be pinned to a chat: unpin one first.")
     main = P(request).main
     for path in chat["pins"]:
         if path not in wanted:

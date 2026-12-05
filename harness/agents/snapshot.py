@@ -29,27 +29,60 @@ PASSAGES = 5      # matching passages per document or program
 ROWS = 8          # matching rows per table
 OUTLINE = 30      # headings or functions listed
 PASSAGE_CHARS = 1_200
+MIN_SHARE = 600   # characters a file's view needs to be worth its room
+WAIT = 30         # seconds a turn waits for a file sent with it to be read in
 DEF = re.compile(r"^[ \t]*(?:async[ \t]+)?(?:def|class|function)[ \t]+(\w+)", re.M)
 HEAD = ("[Pinned files and files with this message - matched to this message by the app, for this turn only; read "
         "more with read (page= for a document's page, start= for a line):")
 
 
 def build(ws, index, pinned: list[str], pointed: list[str], message: str) -> str:
-    """The snapshot for this message ('' when no file is pinned or sent with it)."""
+    """The snapshot for this message ('' when no file is pinned or sent with it). Within BUDGET: each file's share,
+    and once it is spent, the rest by their line only (many files sent at once)."""
     paths = [p for p in dict.fromkeys([*pointed, *pinned]) if ws.exists(p)]
     if not paths:
         return ""
-    share = max(1_200, BUDGET // len(paths))
+    _wait_for_text(index, paths)
+    share, left = max(MIN_SHARE, BUDGET // len(paths)), BUDGET
     parts = [HEAD]
     for path in paths:
         why = "pinned" if path in pinned else "with this message"
-        body = view(ws, index, path, message)
-        block = f"- {ws.line(path)} ({why})" + ("\n" + body if body else "")
-        parts.append(block if len(block) <= share else block[:share].rsplit(" ", 1)[0] + " ...")
+        head = f"- {ws.line(path)} ({why})"
+        body = view(ws, index, path, message) if left >= MIN_SHARE else ""
+        block = head + ("\n" + body if body else "")
+        room = min(share, max(left, len(head)))
+        block = block if len(block) <= room else block[:room].rsplit(" ", 1)[0] + " ..."
+        left -= len(block)
+        parts.append(block)
     return "\n".join(parts) + "]"
 
 
+def _wait_for_text(index, paths: list[str]) -> None:
+    """A file sent a moment ago may still be read in: its text is searchable within seconds (a 1,900-page PDF in about
+    a minute), so the turn waits for the running pass a little before it looks."""
+    from harness.rag.indexer import indexer_of
+    indexer = indexer_of(index) if index is not None else None
+    if indexer is not None and any(_searchable(p) and not index.has(p) for p in paths):
+        indexer.wait(WAIT)
+
+
+def _searchable(path: str) -> bool:
+    return is_document(path) or is_code(path)
+
+
+def _not_yet(ws, index, path: str) -> str:
+    """For a document or program with no passage in the index: why, and what works meanwhile."""
+    if index is None or index.has(path):
+        return ""
+    if (ws.entry(path).get("meta") or {}).get("unreadable"):
+        return "  Its text can't be read (a scanned PDF?): read shows its pages as pictures."
+    return ("  Still being read in (a large file takes a minute or two): search_knowledge finds its passages soon; "
+            "read(path, page=N) works now.")
+
+
 def view(ws, index, path: str, message: str) -> str:
+    if path.casefold() == "agent.md":
+        return "  In view in every chat already (below the system prompt's rules)."
     kind = kind_of(path)
     if kind == "image":
         caption = (ws.entry(path).get("meta") or {}).get("caption")
@@ -59,9 +92,9 @@ def view(ws, index, path: str, message: str) -> str:
     if path.lower().endswith(".chart.json"):
         return ""  # its line says what it is; the page draws it
     if is_document(path):
-        return _passages(index, "document", path, message, _outline(ws, path))
+        return _not_yet(ws, index, path) or _passages(index, "document", path, message, _outline(ws, path))
     if is_code(path):
-        return _passages(index, "code", path, message, _functions(ws, path))
+        return _not_yet(ws, index, path) or _passages(index, "code", path, message, _functions(ws, path))
     return ""
 
 

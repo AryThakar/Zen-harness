@@ -227,6 +227,11 @@ PAGE_HEAD = ("<style>:root{--zen-bg:#2a2a2a;--zen-ink:#ececec;--zen-muted:#b4b4b
              "Object.defineProperty(window,'localStorage',{value:s,configurable:true})}})()</script>")
 TRY_SECONDS = 10
 VIEW = {"width": 720, "height": 450}  # the chat lays a page out at least this wide (files.js DESIGN_W)
+TALLEST = 1_200  # the picture as it opens: the page's whole height, up to this (measured 2026-12-05: a 720x450
+                 # picture cut a tall card off, and the model spent three rounds shrinking it to fit the picture);
+                 # not more: the server reads a picture in at most 560 tokens, so a taller one loses detail
+HEIGHT = ("() => String(Math.ceil(Math.max(document.documentElement.scrollHeight, "
+          "document.body ? document.body.scrollHeight : 0)))")
 CLICK_THROUGH = """async () => {
   const wait = ms => new Promise(r => setTimeout(r, ms)), end = Date.now() + %d;
   const clicked = [], seen = {};
@@ -312,6 +317,9 @@ def try_page(html: str, shot: Path | None = None) -> dict | None:
     try:
         browser.call("browser_resize", VIEW)
         browser.call("browser_navigate", {"url": url})
+        tall = _height(browser)
+        if tall > VIEW["height"]:
+            browser.call("browser_resize", {"width": VIEW["width"], "height": tall})
         if shot is not None:
             _picture(browser, shot)
         return json.loads(_result(browser.call("browser_evaluate", {"function": CLICK_THROUGH},
@@ -324,6 +332,15 @@ def try_page(html: str, shot: Path | None = None) -> dict | None:
         except McpError:
             pass
         _empty(_output)
+
+
+def _height(browser: McpServer) -> int:
+    """The page's whole height at 720 px wide, up to TALLEST (VIEW's when it can't be read)."""
+    try:
+        return max(VIEW["height"], min(int(float(_result(browser.call("browser_evaluate", {"function": HEIGHT})))),
+                                       TALLEST))
+    except (McpError, ValueError, TypeError):
+        return VIEW["height"]
 
 
 def _picture(browser: McpServer, shot: Path) -> None:

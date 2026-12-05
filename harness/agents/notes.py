@@ -11,15 +11,19 @@ message never changes and the cached prompt matches up to the newest one.
                     out of view and when the chat began (search_knowledge in="chats" still finds them), the user's
                     standing instructions from those turns ("always ...", "from now on ..."), and the workspace now
 
-Scratch files (work/) aren't listed: they are the agent's drafts. A small model copies such notes into its reply
-(v1: "[Workspace now: ..." at the end of an answer, and the time stamp at its start): without_notes takes them out.
+    agent.md        changed since the model last saw it (the system prompt keeps the text from the window's start,
+                    so the cache holds): its whole text now, once
+
+Scratch files (work/) aren't listed: they are the agent's drafts; nor is agent.md: it has its own note. A small model
+copies such notes into its reply (v1: "[Workspace now: ..." at the end of an answer, and the time stamp at its start):
+without_notes takes them out.
 """
 
 from __future__ import annotations
 
 import re
 
-from harness.tools.workspace import WORK
+from harness.tools.workspace import AGENT_FILE, WORK
 
 NEWEST = 10          # files a workspace note lists (read '' lists all)
 MAX_STANDING = 5     # standing instructions carried past a cut, the newest
@@ -30,12 +34,13 @@ SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
 STAMP = re.compile(r"^\[[A-Z][a-z]{2} \d{2} [A-Z][a-z]{2} \d{4}, \d{2}:\d{2}(?: UTC[+-]\d{2}:\d{2})?\]")
 NOTE = re.compile(r"\[(?:Workspace now:|Workspace changes since the last message:|The user's standing instructions|"
                   r"\d+ earlier turns? of this chat|Files with this message:|"
-                  r"Pinned files and files with this message).*?\](?=[ \t]*(?:\n|$))\s*", re.S)
+                  r"Pinned files and files with this message|agent\.md was changed).*?\](?=[ \t]*(?:\n|$))\s*", re.S)
 
 
 def seen(ws) -> dict[str, str]:
     """What the workspace holds, as a message records it (never sent): path -> content hash."""
-    return {p: ws.entry(p).get("sha", "") for p in ws.paths() if not p.casefold().startswith(WORK + "/")}
+    return {p: ws.entry(p).get("sha", "") for p in ws.paths()
+            if not p.casefold().startswith(WORK + "/") and p.casefold() != AGENT_FILE}
 
 
 def workspace_note(ws, before: dict | None) -> tuple[str, dict]:
@@ -52,6 +57,11 @@ def workspace_note(ws, before: dict | None) -> tuple[str, dict]:
     changes += [f"~ {ws.line(p)}" for p in now if p in before and before[p] != now[p]]
     changes += [f"- {p} (removed)" for p in before if p not in now]
     return ("[Workspace changes since the last message:\n" + "\n".join(changes) + "]" if changes else ""), now
+
+
+def memory_note(text: str) -> str:
+    """agent.md's new text, for the first message after it changed (the user's edit, or the agent's own)."""
+    return f"[agent.md was changed since you last saw it - its text now:\n{text}]"
 
 
 def cut_note(ws, dropped: list[dict], turns: int, started: str | None) -> tuple[str, dict]:

@@ -679,3 +679,15 @@ def test_a_site_that_refused_is_not_tried_again_in_that_chat():
     other = web_tools.web_fetch("https://shop.example.com/b", chat_id="chat-2", http=http, resolve=resolve)
     assert first.result["reason"] == "blocked" and "refused earlier in this chat" in again.result["error"]
     assert len(calls) == 2 and other.result["reason"] == "blocked"  # another chat tries for itself
+
+
+def test_a_json_api_answer_is_compact_with_its_base64_content_decoded():
+    import base64
+
+    from harness.tools.web import json_text
+    readme = {"name": "README.md", "keys_url": "https://api.github.com/repos/a/b/keys{/key_id}", "encoding": "base64",
+              "content": base64.b64encode("# Zen\n\nA private voice assistant.\n".encode()).decode()}
+    text = json_text(readme)
+    assert "keys_url" not in text and text.endswith("Its content, decoded from base64:\n# Zen\n\nA private voice assistant.\n")
+    listing = json_text([{"path": f"f{i}.rs", "size": i} for i in range(3)])
+    assert listing.splitlines()[1] == '{"path": "f0.rs", "size": 0},' and len(listing.splitlines()) == 5

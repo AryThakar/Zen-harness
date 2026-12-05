@@ -115,13 +115,31 @@ def test_edit_by_passage_by_copied_lines_and_by_line_numbers(ws):
         files.edit(ws, "a.py", "q", old_text="nothing like it")
 
 
-def test_agent_md_is_capped_and_cant_be_deleted(ws):
+def test_agent_md_has_the_users_part_and_zens_part(ws):
+    files.ensure_agent_md(ws)
+    text = lambda: ws.read_bytes("agent.md").decode()  # noqa: E731
+    assert files.AGENT_USER in text() and files.AGENT_ZEN in text()
     with pytest.raises(ToolError, match="at most 4,000"):
         files.write(ws, "agent.md", "x" * 4_001)
-    files.write(ws, "agent.md", "- prefers short answers")
+    with pytest.raises(ToolError, match="the user's"):  # a whole new text would drop the user's part
+        files.write(ws, "agent.md", "- prefers short answers")
+    files.edit(ws, "agent.md", f"{files.AGENT_ZEN}\n- lives in Pune", old_text=files.AGENT_ZEN)
+    assert text().endswith("- lives in Pune\n") or "- lives in Pune" in text()
+    # the user writes their own instruction in the file panel: theirs, and still the agent's notes change freely
+    ws.put("agent.md", text().replace(f"{files.AGENT_USER}\n", f"{files.AGENT_USER}\n- answer in Hindi\n").encode(),
+           by="user")
+    with pytest.raises(ToolError, match="the user's"):
+        files.edit(ws, "agent.md", "- answer in English", old_text="- answer in Hindi")
+    assert files.edit(ws, "agent.md", "- lives in Mumbai", old_text="- lives in Pune").status == "ok"
     with pytest.raises(ToolError, match="standing memory"):
         files.delete(ws, "agent.md")
-    assert files.delete(ws, "agent.md".replace("agent", "AGENT") if False else "agent.md") if False else True
+
+
+def test_an_agent_md_from_before_the_two_parts_keeps_its_text_as_zens_notes(ws):
+    ws.put("agent.md", b"# Memory\n\n- 2026-12-05: User is in Ahmedabad.\n", by="assistant")
+    files.ensure_agent_md(ws)
+    text = ws.read_bytes("agent.md").decode()
+    assert text.index(files.AGENT_ZEN) < text.index("User is in Ahmedabad") and "# Memory" not in text
 
 
 def test_a_word_document_and_slides_are_built_from_markdown_with_pictures(ws):
@@ -248,9 +266,10 @@ def test_the_indexer_runs_in_the_background_and_fills_in_vectors_later(ws, tmp_p
     indexer = Indexer(ws, index)
     ws.put("policy.md", b"Refunds are paid within five working days.")
     assert indexer.sync_now(10)
-    assert index.count(("document",)) == 1 and indexer.state["keyword_only"] == 1  # stored: keywords only
+    assert index.count(("document",)) == 1  # its text: searchable by keywords as soon as the pass stored it
+    assert indexer.wait_vectors(10) and indexer.state["keyword_only"] == 1  # the search model off: keywords only
     model.on = True
-    assert indexer.sync_now(10)  # nothing changed in the files, but the vectors come now
+    assert indexer.sync_now(10) and indexer.wait_vectors(10)  # nothing changed in the files, but the vectors come now
     assert indexer.state["keyword_only"] == 0 and index.stale() == 0
 
 

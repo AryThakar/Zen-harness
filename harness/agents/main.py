@@ -45,7 +45,7 @@ from harness.config import settings
 from harness.model import Cancelled, Level, ModelError
 from harness.rag.memory import remember_turn
 from harness.tools import files, registry
-from harness.tools.core import ToolResult, ok
+from harness.tools.core import ToolError, ToolResult, failed, ok
 from harness.tools.workspace import AGENT_FILE
 
 from . import context, notes, permissions, prompts, snapshot, validation
@@ -54,6 +54,13 @@ from .events import EventBus
 MAX_ROUNDS = 60  # model steps a turn: a long analysis took 9-20, building and testing a program up to ~30
 STEPS_WARN = MAX_ROUNDS - 5  # from here each step is told how many are left
 TITLE_CHARS = 60
+TITLE_TOKENS = 40
+MAX_PINS = 5  # files pinned to a chat: the turn's view (snapshot.BUDGET, 16,000 characters) shared, ~3,200 each
+# The page shows only the reply written after a check (the first one is replaced), so it must be whole (measured
+# 2026-12-05: three rewrites were one-line fixes - "The app flagged ..." - and hid a chapter recap, a menu with its
+# pictures and a worked solution from the user)
+RETRY = (" Write your whole reply again with this fixed: the user sees only the new reply, in place of the one "
+         "above, so it must be complete on its own. Don't mention this check.")
 
 
 class TurnState(TypedDict):
@@ -80,6 +87,7 @@ class Main:
         self._failed: dict[str, dict] = {}  # turn -> failed calls (loop detection)
         self._traces: dict[str, dict] = {}
         self._snapshots: dict[str, str] = {}  # turn -> the pinned and sent files' view, made once a turn
+        self._sent: dict[str, list[dict]] = {}  # turn -> what its last step sent (a chat's title reuses its cache)
         self._lock = threading.Lock()
 
     # ------------------------------------------------------------------ the inbox (what the API calls)
@@ -144,26 +152,39 @@ class Main:
         self._steer(chat_id, state["turn"])
         model = self._model(chat_id)
         tools = registry.specs()
-        system = [{"role": "system", "content": prompts.MAIN.format(
-            name=settings.assistant_name, user=settings.user_name or "the user", steps=MAX_ROUNDS,
-            agent_md=_agent_md(ws))}]
+        before = context.Window.load(chat["window"])
+        memory = _agent_md(ws)
+        if not before.memory:  # the conversation's first step: agent.md as it is now, kept until a cut
+            before.memory = before.memory_seen = memory
         history = self._with_snapshot(chat, ws, index, state["turn"], self.store.messages(chat_id, sent_only=True))
         last_round = state["steps"] >= MAX_ROUNDS
         if last_round or state["steps"] >= STEPS_WARN:  # the app's note to this step only: never stored
             history = history + [{"role": "user", "kind": "check", "content": prompts.NO_TOOLS_LEFT if last_round else
                                   prompts.STEPS_LEFT.format(left=MAX_ROUNDS - state["steps"])}]
         count = lambda m: model.count_tokens(m, tools, level)  # noqa: E731
-        before = context.Window.load(chat["window"])
-        sent, window = context.fit(system, history, context.cap(model.slot_tokens), count, before)
-        if window.dropped > before.dropped:  # old turns just left the window: the turn's message says so, once
+        sent, window = context.fit(system_prompt(before.memory), history, context.cap(model.slot_tokens), count, before)
+        if window.dropped > before.dropped:  # old turns just left the window: the turn's message says so, once - and
+            window.memory = window.memory_seen = memory  # the prompt's start changes anyway: agent.md as it is now
             history = self._with_snapshot(chat, ws, index, state["turn"], self._note_cut(ws, history, window.dropped))
-            sent, window = context.fit(system, history, context.cap(model.slot_tokens), count, window)
+            sent, window = context.fit(system_prompt(memory), history, context.cap(model.slot_tokens), count, window)
         self.store.update_chat(chat_id, window=window.dump())
+        self._sent[state["turn"]] = sent
         writer = get_stream_writer()
         started = time.monotonic()
-        reply = model.complete(sent, tools, level, prompt_tokens=count(sent),
-                               tool_choice="none" if last_round else "auto",
-                               on_event=lambda kind, data: writer({"type": kind, **data}))
+        live = self._traces.setdefault(state["turn"], {})["live"] = {  # the step in progress: a stopped turn says
+            "step": state["steps"] + 1, "prompt_tokens": count(sent), "read": 0, "thinking": 0, "text": 0}  # where
+
+        def on_event(kind: str, data: dict) -> None:
+            if kind == "progress":
+                live["read"] = data.get("done", 0)
+            elif kind in ("thinking", "text"):
+                live[kind] += len(data.get("text") or "")
+            writer({"type": kind, **data})
+
+        live["started"] = started
+        reply = model.complete(sent, tools, level, prompt_tokens=live["prompt_tokens"],
+                               tool_choice="none" if last_round else "auto", on_event=on_event)
+        self._traces[state["turn"]].pop("live", None)
         self._step(state["turn"], reply, time.monotonic() - started)
         u = reply.usage  # how the step ran, for the page's line under the reply
         writer({"type": "stats", "seconds": round(time.monotonic() - started, 2), "prompt_tokens": u.prompt_tokens,
@@ -196,9 +217,12 @@ class Main:
                                set_pin=lambda path, on: self.set_pin(chat_id, path, on))
         writer = get_stream_writer()
         card, pictures = None, []
-        for call in self._last(chat_id, "assistant")["tool_calls"]:
+        calls = self._last(chat_id, "assistant")["tool_calls"]
+        changes = [_page_changed(c) for c in calls]  # a page changed several times in one step is tried once, last
+        for at, call in enumerate(calls):
             name, call_id = call["function"]["name"], call["id"]
             args = _arguments(call["function"]["arguments"])
+            ctx.later = frozenset(p for p in changes[at + 1:] if p)
             tool = registry.TOOLS.get(name)
             writer({"type": "tool", "id": call_id, "name": name, "input": args, "status": "running"})
             started = time.monotonic()
@@ -266,7 +290,7 @@ class Main:
                                           broken=validation.still_broken(messages))
         self._traces.setdefault(turn, {}).setdefault("checks", []).extend(problems)
         if problems and not state["checked"]:
-            self._store(chat_id, turn, "check", {"role": "user", "content": "[App check] " + " ".join(problems)})
+            self._store(chat_id, turn, "check", {"role": "user", "content": "[App check] " + " ".join(problems) + RETRY})
             return {"checked": True, "retry": True}
         return {"retry": False}
 
@@ -283,11 +307,15 @@ class Main:
         """Pictures sent with a message go to the model with it, as the user sent them - no tool call first."""
         pictures = files.pictures_of(ws, attached)
         if pictures:
-            self._store(chat_id, turn, "picture", picture_message(pictures))
+            self._store(chat_id, turn, "picture", picture_message(pictures, by="user"))
 
     def set_pin(self, chat_id: str, path: str, on: bool) -> list[str]:
-        """Pin a file to the chat, or unpin it (the user from the page, or the agent's pin tool)."""
-        pins = [p for p in self.store.chat(chat_id)["pins"] if p != path] + ([path] if on else [])
+        """Pin a file to the chat, or unpin it (the user from the page, or the agent's pin tool) - at most MAX_PINS."""
+        now = self.store.chat(chat_id)["pins"]
+        if on and path not in now and len(now) >= MAX_PINS:
+            raise ToolError(f"{MAX_PINS} files are pinned to this chat already - the most, so each keeps room in the "
+                            "turn's view. Unpin one first (pin with on=false), or ask the user which.")
+        pins = [p for p in now if p != path] + ([path] if on else [])
         self.store.update_chat(chat_id, pins=pins)
         self.bus.publish(chat_id, {"type": "pins", "pins": pins})
         return pins
@@ -343,6 +371,24 @@ class Main:
 
     def _model(self, chat_id: str):
         return self.model_for(self._loop(chat_id).cancel)
+
+    def _name(self, chat_id: str, turn: str) -> None:
+        """A new chat's title, 5 to 8 words, once its first answer is done: the same prompt the last step sent, its
+        answer and one line more - so the server reads only that line (one slot: a separate prompt would replace the
+        chat's cached one) - with no thinking and a few tokens. Any failure keeps the first words as the title."""
+        sent, model = self._sent.get(turn), self._model(chat_id)
+        if not sent or not getattr(model, "names_chats", True):
+            return
+        answer = self._last(chat_id, "assistant")
+        try:
+            reply = model.complete([*sent, answer, {"role": "user", "content": prompts.TITLE}], registry.specs(),
+                                   Level.parse("low"), tool_choice="none", max_tokens=TITLE_TOKENS, think=False)
+        except Exception:  # noqa: BLE001 - a title is a nicety
+            return
+        title = prompts.clean_title(reply.text)
+        if title:
+            self.store.update_chat(chat_id, title=title)
+            self.bus.publish(chat_id, {"type": "title", "title": title})
 
 
 class _ChatLoop:
@@ -420,7 +466,12 @@ class _ChatLoop:
         before = next((m["seen"] for m in reversed(main.store.messages(chat_id, sent_only=True))
                        if m["kind"] == "user" and m.get("seen") is not None), None)
         note, now = notes.workspace_note(ws, before)  # the files: all of them first, then only what changed
-        base = "\n\n".join(x for x in (user_content(payload), note) if x)
+        window, memory = context.Window.load(chat["window"]), _agent_md(ws)
+        memo = ""
+        if window.memory_seen and memory != window.memory_seen:  # agent.md changed: its new text rides here, once
+            memo, window.memory_seen = notes.memory_note(memory), memory
+            main.store.update_chat(chat_id, window=window.dump())
+        base = "\n\n".join(x for x in (user_content(payload), note, memo) if x)
         main._store(chat_id, turn, "user", {"role": "user", "content": base, "base": base, "text": payload["text"],
                                             "attached": payload.get("attached") or [], "seen": now})
         main._show_sent(chat_id, turn, ws, payload.get("attached") or [])
@@ -472,7 +523,15 @@ class _ChatLoop:
         answer = next((m for m in reversed(messages) if m["role"] == "assistant"), {})
         calls = [{"name": c["function"]["name"], "arguments": c["function"]["arguments"]}
                  for m in messages if m["role"] == "assistant" for c in m.get("tool_calls") or []]
+        if how == "done" and sum(1 for m in main.store.messages(chat_id, sent_only=True) if m["kind"] == "user") == 1:
+            main._name(chat_id, turn)  # before "done": the page reloads the chat list as the answer ends
+        main._sent.pop(turn, None)
         trace = main._traces.pop(turn, {})
+        live = trace.pop("live", None)
+        if live:  # stopped or failed in the middle of a model step: how far it got (the steps list has only whole ones)
+            trace["stopped_in"] = {"step": live["step"], "seconds": round(time.monotonic() - live.get("started", 0), 1),
+                                   "prompt_tokens": live["prompt_tokens"], "prompt_read": live["read"],
+                                   "thinking_chars": live["thinking"], "text_chars": live["text"]}
         trace.update(how=how, error=error, seconds=round(time.time() - trace.get("started", time.time()), 2))
         main.store.add_trace(chat_id, turn, trace)
         main._failed.pop(turn, None)
@@ -499,11 +558,21 @@ def user_content(payload: dict) -> str:
     return content
 
 
-def picture_message(pictures) -> dict:
-    """Pictures a tool showed, as a user message right after the tool results (a tool message can't hold them)."""
+def picture_message(pictures, by: str = "tools") -> dict:
+    """Pictures a tool showed, as a user message right after the tool results (a tool message can't hold them) - or
+    the pictures the user sent with a message (``by`` "user": they stay after the turn; the tools' become a line)."""
     names = ", ".join(p.label for p in pictures)
-    return {"role": "user", "content": [{"type": "text", "text": f"[Shown by your tools: {names}]"},
-                                        *[p.part() for p in pictures]]}
+    said = f"[Shown by your tools: {names}]" if by == "tools" else f"[Pictures the user sent: {names}]"
+    return {"role": "user", "by": by, "content": [{"type": "text", "text": said}, *[p.part() for p in pictures]]}
+
+
+def _page_changed(call: dict) -> str | None:
+    """The page (.html) a write or edit call changes, as registry.page_key names it."""
+    if call["function"]["name"] not in ("write", "edit"):
+        return None
+    path = (_arguments(call["function"]["arguments"]) or {}).get("path")
+    key = registry.page_key(path)
+    return key if key.endswith((".html", ".htm")) else None
 
 
 def _arguments(raw: str) -> dict | None:
@@ -514,11 +583,17 @@ def _arguments(raw: str) -> dict | None:
     return value if isinstance(value, dict) else None
 
 
+def system_prompt(memory: str) -> list[dict]:
+    return [{"role": "system", "content": prompts.MAIN.format(
+        name=settings.assistant_name, user=settings.user_name or "the user", steps=MAX_ROUNDS, agent_md=memory)}]
+
+
 def _agent_md(ws) -> str:
+    """agent.md's whole text, as it is in the file - so an edit can quote it exactly (v1 measured it)."""
     try:
-        return ws.read_bytes(AGENT_FILE).decode("utf-8", errors="replace").strip() or "(empty)"
-    except Exception:  # noqa: BLE001 - no agent.md yet
-        return "(empty - nothing to remember yet)"
+        return ws.read_bytes(AGENT_FILE).decode("utf-8", errors="replace").strip() or files.AGENT_TEMPLATE.strip()
+    except Exception:  # noqa: BLE001 - no agent.md (a project made outside the app)
+        return files.AGENT_TEMPLATE.strip()
 
 
 def _since(store, chat_id: str, window: dict) -> str | None:

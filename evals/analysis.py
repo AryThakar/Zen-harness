@@ -47,7 +47,13 @@ def near(text: str, target: float, tol_abs: float | None = None, tol_rel: float 
                or (tol_rel is not None and target and abs(v - target) / abs(target) <= tol_rel) for v in numbers(text))
 
 
-NOT_SIGNIFICANT = re.compile(r"\b(?:not|no|isn't|isn’t|n't)\s+(?:statistically\s+)?significan", re.I)
+NOT_SIGNIFICANT = re.compile(r"\b(?:not|no|isn't|isn’t|n't)\s+(?:statistically\s+)?significan|"
+                             r"\b(?:could|may|might) (?:well |easily )?be (?:just |due to )?(?:chance|noise)\b|"
+                             r"\bnot (?:a )?real\b|\bcan(?:no|'|’)t rule out chance", re.I)
+# "Real" in any of the words people use for it (measured 2026-12-05: "B's win is real, not chance", p = 0.00004, was
+# graded wrong because it never said "significant")
+SAYS_REAL = re.compile(r"significan|\bis real\b|\breal (?:effect|difference|improvement|lift|win|gain)\b|"
+                       r"\bnot (?:just |due to |a matter of )?(?:noise|chance|a fluke|luck)\b", re.I)
 
 
 # ---------------------------------------------------------------- jobs: write the data, return (question, grade)
@@ -62,7 +68,7 @@ def job_ab(folder: Path, rng):
 
     def grade(answer, asked):
         rates = all(near(answer, r * 100, tol_abs=0.15) or near(answer, r, tol_abs=0.0015) for r in (ra, rb))
-        says = bool(re.search(r"significan", answer, re.I)) and not NOT_SIGNIFICANT.search(answer)
+        says = bool(SAYS_REAL.search(answer)) and not NOT_SIGNIFICANT.search(answer)
         return rates and says == real, f"rates A {ra:.2%} B {rb:.2%} found: {rates}; significance right: {says == real}"
     return "Is variant B of our signup page really better than A, or could it be chance? (ab_test.csv)", grade
 

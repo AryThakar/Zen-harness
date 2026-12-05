@@ -324,3 +324,74 @@ def test_several_downloads_in_one_step_are_one_approval(tmp_path, monkeypatch):
     assert s.main.idle(s.chat["id"], 10) and got == ["a.png", "b.png"]
     tools = [m for m in s.store.messages(s.chat["id"]) if m["role"] == "tool"]
     assert len(tools) == 2  # each call gets its result
+
+
+def test_a_change_to_agent_md_rides_on_the_next_message_and_the_system_prompt_holds(tmp_path):
+    from harness.tools import files
+    s = Setup(tmp_path, [call("edit", path="agent.md", old_text=files.AGENT_ZEN,
+                              new_text=files.AGENT_ZEN + "\n- lives in Pune"), "Noted.", "Hello."])
+    files.ensure_agent_md(s.ws)
+    s.say("remember: I live in Pune")
+    s.say("hi again")
+    systems = {r["messages"][0]["content"] for r in s.model.requests}
+    assert len(systems) == 1 and "lives in Pune" not in next(iter(systems))  # the cached prompt's start never changed
+    last = [m for m in s.store.messages(s.chat["id"]) if m["kind"] == "user"][-1]["content"]
+    assert "[agent.md was changed since you last saw it" in last and "- lives in Pune" in last
+    s.model.steps.append("Again.")
+    s.say("third")
+    assert "agent.md was changed" not in [m for m in s.store.messages(s.chat["id"]) if m["kind"] == "user"][-1]["content"]
+
+
+def test_pictures_beyond_the_cap_keep_the_newest_and_old_tool_pictures_become_a_line():
+    from harness.agents import context
+    pic = {"type": "image_url", "image_url": {"url": "data:image/png;base64,AA"}}
+    user_pic = {"role": "user", "kind": "picture", "by": "user", "content": [{"type": "text", "text": "[sent]"}, pic]}
+    tries = {"role": "user", "kind": "picture", "by": "tools", "content": [{"type": "text", "text": "[tries]"}] + [pic] * 8}
+    out = context.fewer_pictures([user_pic, tries])
+    assert sum(p.get("type") == "image_url" for p in out[1]["content"]) == 6  # the newest 6 of the 8 stay
+    assert isinstance(out[0]["content"], str)  # the oldest went, not the newest
+    assert isinstance(context.lean(tries)["content"], str) and isinstance(context.lean(user_pic)["content"], list)
+
+
+def test_a_page_changed_several_times_in_one_step_is_tried_once_after_the_last(tmp_path, monkeypatch):
+    import json
+    from harness.model import Reply, ToolCall
+    from harness.tools import files
+    tries = []
+    monkeypatch.setattr(files, "try_page", lambda path, content, keep=None: (tries.append(content) or
+                        ({"tried": "Tried in a browser: no errors."}, [])))
+    edits = [ToolCall(f"c{i}", "edit", json.dumps({"path": "card.html", "old_text": f"v{i}", "new_text": f"v{i + 1}"}))
+             for i in range(3)]
+    s = Setup(tmp_path, [Reply(tool_calls=edits, finish="tool_calls"), "Done."])
+    s.ws.put("card.html", b"<p>v0</p>")
+    s.say("make it v3")
+    results = [json.loads(m["content"]) for m in s.store.messages(s.chat["id"]) if m["role"] == "tool"]
+    assert tries == ["<p>v3</p>"]  # once, the page as the last edit left it
+    assert [r.get("tried", "")[:13] for r in results] == ["Not tried yet", "Not tried yet", "Tried in a br"]
+
+
+def test_a_new_chat_is_named_after_its_first_answer_from_the_same_prompt(tmp_path):
+    s = Setup(tmp_path, ["The harvest was 41 tonnes.", "Kiwi Harvest Size From The Orchard Report", "Yes."])
+    s.model.names_chats = True
+    s.say("how big was the kiwi harvest in the report?")
+    assert s.store.chat(s.chat["id"])["title"] == "Kiwi Harvest Size From The Orchard Report"
+    answer, naming = s.model.requests[0]["messages"], s.model.requests[1]["messages"]
+    assert naming[:len(answer)] == answer and naming[-1]["content"].startswith("[App] Name this conversation")
+    s.say("and the year before?")  # named once: the second answer is just an answer
+    assert s.store.chat(s.chat["id"])["title"] == "Kiwi Harvest Size From The Orchard Report" and len(s.model.requests) == 3
+
+
+def test_a_turn_stopped_in_the_middle_of_a_step_says_where_it_stopped(tmp_path):
+    from harness.model import Cancelled
+    s = Setup(tmp_path, [])
+
+    def stuck(msgs):  # the model still thinking when the user stops
+        s.model.cancel.wait(5)
+        raise Cancelled
+    s.model.steps.append(stuck)
+    s.say("a hard one", wait=False)
+    time.sleep(0.2)
+    s.main.stop(s.chat["id"])
+    assert s.main.idle(s.chat["id"], 10)
+    trace = s.store.traces(s.chat["id"])[-1]["body"]
+    assert trace["how"] == "stopped" and trace["stopped_in"]["step"] == 1 and trace["stopped_in"]["prompt_tokens"] > 0

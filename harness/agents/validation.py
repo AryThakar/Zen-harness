@@ -32,6 +32,17 @@ SCALE = {"k": 1e3, "thousand": 1e3, "m": 1e6, "million": 1e6, "b": 1e9, "bn": 1e
 CONVENTIONS = (0.001, 0.01, 0.05, 0.1, 0.5, 0.9, 0.95, 0.99, 80.0, 90.0, 95.0, 99.0)  # numbers of method, not data
 JSON_BREAKS = re.compile(r"\\[nrt]")
 MONEY = re.compile(r"[$€£¥₹]")
+# The same currency in words: a page that says "Rs. 99" backs a reply's "₹99" (measured 2026-12-05: a Domino's menu
+# answer was sent back for ₹, and its rewrite hid the answer's pictures from the user)
+MONEY_WORDS = {"₹": r"\bRs\.?|\bINR\b|rupee", "$": r"\bUSD\b|US\$|dollar", "€": r"\bEUR\b|euro",
+               "£": r"\bGBP\b|pound|sterling", "¥": r"\bJPY\b|\bCNY\b|\bRMB\b|\byen\b|yuan"}
+# Maths as the page draws it (web/js/util.js: pandoc's rule): $$...$$, \[...\], \(...\), and $...$ with no space after
+# the opening $, none before the closing one and no digit after it - so "$5 and $10" stays money (measured 2026-12-05:
+# a correct answer in maths was sent back for "$" and rewritten in plain text)
+MATH = re.compile(r"\$\$.+?\$\$|\\\[.+?\\\]|\\\(.+?\\\)|(?<![\\$])\$(?=\S)[^$\n]+?(?<=\S)\$(?!\d)", re.S)
+CODE = re.compile(r"```.*?```|`[^`\n]+`", re.S)
+PICTURE_FILE = re.compile(r"\.(?:png|jpe?g|gif|webp|avif|bmp|svg)$", re.I)
+URL = re.compile(r"https?://[^\s\"'<>()\\]+")
 MIN_UNGROUNDED = 3
 
 
@@ -41,8 +52,7 @@ def check_reply(text: str, *, exists, evidence: list[str], used_tools: bool,
     if not text.strip():
         return ["Your reply was empty: answer the user."]
     problems = []
-    seen = " ".join(evidence)
-    unknown = [u for u in shown_from_web(text) if u not in seen]
+    unknown = unfound_media(text, evidence)
     if unknown:
         problems.append(f"Your reply shows {unknown[0]}, an address no search or page you read returned: show only "
                         "pictures and videos your tools found (a made-up address looks right and shows nothing).")
@@ -67,6 +77,26 @@ def check_reply(text: str, *, exists, evidence: list[str], used_tools: bool,
 def shown_from_web(text: str) -> list[str]:
     """Web addresses the reply shows as pictures or videos (![...](https://...)): display only, from the web."""
     return list(dict.fromkeys(p for bang, p in PLACED.findall(text) if bang and re.match(r"^https?://", p)))
+
+
+def unfound_media(text: str, evidence: list[str]) -> list[str]:
+    """Web pictures and videos the reply shows that no tool returned. A picture file's address counts as found with
+    other query parameters - a CDN's size and quality settings (measured 2026-12-05: an image at ?w=825 instead of the
+    page's ?w=480 was sent back, and the rewrite hid the whole answer); any other address must match whole (a video's
+    id is in its query)."""
+    seen = " ".join(evidence)
+    files = {_without_query(u) for u in URL.findall(seen) if PICTURE_FILE.search(_without_query(u))}
+    return [u for u in shown_from_web(text)
+            if u not in seen and not (PICTURE_FILE.search(_without_query(u)) and _without_query(u) in files)]
+
+
+def _without_query(url: str) -> str:
+    return url.split("#", 1)[0].split("?", 1)[0]
+
+
+def without_math(text: str) -> str:
+    """The reply with its maths and code taken out: a $ there is a symbol, not money."""
+    return MATH.sub(" ", CODE.sub(" ", text))
 
 
 def still_broken(turn: list[dict]) -> dict[str, str]:
@@ -102,14 +132,17 @@ def bad_diagrams(text: str) -> list[str]:
 
 
 def grounding(text: str, evidence: list[str]) -> list[str]:
+    """Numbers and currency signs in the reply's prose - maths and code aside: a derivation's 12 in 12·ln 2, or a
+    command's port, is working, not data."""
     problems = []
-    missing = ungrounded_numbers(text, evidence)
+    missing = ungrounded_numbers(without_math(text), evidence)
     if len(missing) >= MIN_UNGROUNDED:
         problems.append(f"These numbers aren't in any tool result or the user's words: {', '.join(missing[:8])}. Use "
                         "numbers exactly as your tools returned them, or compute them with a tool; say plainly what "
                         "is an estimate.")
     seen = " ".join(evidence)
-    signs = [s for s in dict.fromkeys(MONEY.findall(text)) if s not in seen]
+    signs = [s for s in dict.fromkeys(MONEY.findall(without_math(text)))
+             if s not in seen and not re.search(MONEY_WORDS[s], seen, re.I)]
     if signs:
         problems.append(f"Your reply puts {signs[0]} on numbers, but nothing the tools returned or the user wrote uses "
                         f"{signs[0]}: write the numbers as the data has them.")

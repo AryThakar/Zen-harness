@@ -89,3 +89,35 @@ def test_files_read_page_opens_a_document_at_that_page(ws, monkeypatch):
     ws.put("doc.pdf", b"%PDF-fake")
     out = files.read(ws, "doc.pdf", page=2)
     assert out.result["text"].startswith("[page 2]") and "first page" not in out.result["text"]
+
+
+def test_a_document_not_read_in_yet_says_so_and_what_works_meanwhile(ws, tmp_path):
+    index = SearchIndex(tmp_path / "i.db", HashEmbedder())
+    ws.put("spec.md", REPORT)  # no pass has run: nothing of it is in the index
+    view = snapshot.build(ws, index, [], ["spec.md"], "what does the harvest section say?")
+    assert "Still being read in" in view and "read(path, page=N) works now" in view
+    sync(ws, index)
+    assert "Still being read in" not in snapshot.build(ws, index, [], ["spec.md"], "harvest")
+
+
+def test_many_files_at_once_stay_within_the_budget(ws, tmp_path):
+    index = SearchIndex(tmp_path / "i.db", HashEmbedder())
+    for i in range(40):
+        ws.put(f"r{i}.md", REPORT * 3)
+    sync(ws, index)
+    view = snapshot.build(ws, index, [], [f"r{i}.md" for i in range(40)], "kiwi harvest costs")
+    assert len(view) < snapshot.BUDGET + 40 * 80 and all(f"r{i}.md" in view for i in range(40))
+
+
+def test_a_chat_pins_at_most_five_files(tmp_path):
+    from harness.agents.main import MAX_PINS
+    from harness.tools.core import ToolError
+    s = Setup(tmp_path, [])
+    for i in range(MAX_PINS + 1):
+        s.ws.put(f"f{i}.md", b"text")
+    for i in range(MAX_PINS):
+        s.main.set_pin(s.chat["id"], f"f{i}.md", True)
+    with pytest.raises(ToolError, match="Unpin one first"):
+        s.main.set_pin(s.chat["id"], f"f{MAX_PINS}.md", True)
+    s.main.set_pin(s.chat["id"], "f0.md", False)
+    assert len(s.main.set_pin(s.chat["id"], f"f{MAX_PINS}.md", True)) == MAX_PINS

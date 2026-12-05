@@ -130,7 +130,7 @@ def web_fetch(url: str, start: int = 0, *, index=None, chat_id: str | None = Non
                         invalid=False)
     if _looks_json(text):
         try:
-            text = json.dumps(json.loads(text), indent=1, ensure_ascii=False)
+            text = json_text(json.loads(text))
         except ValueError:
             pass
     if index is not None:
@@ -241,6 +241,48 @@ def _picture(url: str, http, resolve):
     return ok({"url": url, "picture": f"{size[0]}x{size[1]}", "note": "The picture is shown to you below. To keep it, "
                "download it (the user approves)."},
               pictures=[Picture(mime, base64.b64encode(data).decode("ascii"), PurePosixPath(urlsplit(url).path).name)])
+
+
+URL_TEMPLATE = re.compile(r"\{[/?&][\w,]+\}")
+
+
+def json_text(value) -> str:
+    """A JSON API's answer as the model reads it: one top-level entry or list item a line, compact within - indenting
+    every level cost as many tokens as the data (measured 2026-12-05: two GitHub API reads, ~35,000 tokens in one
+    step); URL templates out (GitHub's 30 "..._url": ".../keys{/key_id}"); a file's base64 content decoded, after the
+    rest (GitHub's /readme came as base64 the model couldn't read)."""
+    value, decoded = _readable(value)
+    text = _lines(value)
+    return text + (f"\n\nIts content, decoded from base64:\n{decoded}" if decoded else "")
+
+
+def _readable(value):
+    """(the value without URL templates - and a top-level base64 'content' taken out, decoded; its text or None)."""
+    decoded = None
+    if isinstance(value, dict) and value.get("encoding") == "base64" and isinstance(value.get("content"), str):
+        try:
+            decoded = base64.b64decode(value["content"]).decode("utf-8")
+            value = {**value, "content": "(decoded below)", "encoding": "base64"}
+        except (ValueError, UnicodeDecodeError):
+            decoded = None
+    return _no_templates(value), decoded
+
+
+def _no_templates(value):
+    if isinstance(value, dict):
+        return {k: _no_templates(v) for k, v in value.items() if not (isinstance(v, str) and URL_TEMPLATE.search(v))}
+    if isinstance(value, list):
+        return [_no_templates(v) for v in value]
+    return value
+
+
+def _lines(value, depth: int = 0) -> str:
+    compact = lambda v: json.dumps(v, ensure_ascii=False, separators=(", ", ": "))  # noqa: E731
+    if depth < 2 and isinstance(value, dict) and value:
+        return "{\n" + ",\n".join(f"{compact(k)}: {_lines(v, depth + 1)}" for k, v in value.items()) + "\n}"
+    if depth < 2 and isinstance(value, list) and value and isinstance(value[0], (dict, list)):
+        return "[\n" + ",\n".join(_lines(v, 2) for v in value) + "\n]"
+    return compact(value)
 
 
 def _looks_json(text: str) -> bool:

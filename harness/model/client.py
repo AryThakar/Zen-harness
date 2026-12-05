@@ -171,17 +171,20 @@ class ModelClient:
     # ------------------------------------------------------------------ a model call
     def complete(self, messages: list[dict], tools: list[dict] | None = None, level: Level = DEFAULT, *,
                  on_event: EventCallback | None = None, prompt_tokens: int | None = None,
-                 tool_choice: str = "auto") -> Reply:
+                 tool_choice: str = "auto", max_tokens: int | None = None, think: bool = True) -> Reply:
         """One streamed model call. ``messages`` are chat messages, the system prompt first; ``tools`` OpenAI tool
         specs. With ``prompt_tokens`` (counted), the reply gets all the room the slot has left - a cut in the
         middle of thinking breaks the work, so the prompt is capped instead (agents/context.py)."""
-        extra = {**SAMPLING_EXTRA, "chat_template_kwargs": template_kwargs(level), "return_progress": True,
+        extra = {**SAMPLING_EXTRA, "chat_template_kwargs": template_kwargs(level) if think else {"enable_thinking": False},
+                 "return_progress": True,
                  "cache_prompt": True, **({"id_slot": self.slot} if self.slot is not None else {})}
         kwargs: dict = {"model": "qwen4", "messages": wire(messages), "stream": True, **SAMPLING, "extra_body": extra}
         if tools:
             kwargs.update(tools=tools, tool_choice=tool_choice)
         if prompt_tokens:
             kwargs["max_tokens"] = max(MIN_REPLY, self.slot_tokens - prompt_tokens - MARGIN)
+        if max_tokens:  # a small call of the app's own (a chat's title)
+            kwargs["max_tokens"] = max_tokens
         started = time.monotonic()
         try:
             with self.sdk.chat.completions.create(**kwargs) as stream:

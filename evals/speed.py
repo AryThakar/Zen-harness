@@ -10,6 +10,8 @@ seconds a full re-read costs. Not graded pass/fail: each size is a measurement, 
 
 from __future__ import annotations
 
+import uuid
+
 from harness.model import Level, ModelClient
 
 from .common import Run, Timer
@@ -26,7 +28,9 @@ def run(repeats: int = 1, level: str = "low", endpoint=None) -> tuple[list[Run],
     for size in SIZES:
         if size + 16_384 > client.slot_tokens:
             continue
-        system = {"role": "system", "content": "You are a careful assistant."}
+        # its own first line, so a cold read is cold: with one shared start each size reused the last one's prefix
+        # (measured 2026-12-05: the 90k "cold" prompt read 27,186 new tokens and took 61,562 from the cache)
+        system = {"role": "system", "content": f"You are a careful assistant. Run {uuid.uuid4().hex[:12]}."}
         filler = _filler(client, system, size)
         for warm in (False, True):
             messages = [system, {"role": "user", "content": filler}, {"role": "assistant", "content": "Noted."},

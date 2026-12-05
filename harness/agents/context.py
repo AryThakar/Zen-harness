@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 
 REPLY_ROOM = 16_384
 WINDOW = 90_000       # the prompt's cap in tokens, whatever the slot (see above)
@@ -50,10 +50,16 @@ class Window:
     leaned: int = 0    # turns from the start with their bulk gone (1-3): every turn before the current one
     dropped: int = 0   # turns from the start dropped (rung 4)
     inner: int = 0     # inside the current turn: older results shortened
+    # agent.md as the system prompt carries it: the text when the conversation began, renewed only at a cut - a
+    # change in between rides on the next message (measured 2026-12-05: one line saved to agent.md changed the system
+    # prompt and the server read the whole 31,613-token chat again, 62 s)
+    memory: str = ""
+    memory_seen: str = ""  # its latest text the model was shown (the system prompt's, or a note's)
 
     @classmethod
     def load(cls, data: dict | None) -> Window:
-        return cls(**{k: int(v) for k, v in (data or {}).items() if k in cls.__dataclass_fields__})
+        fields = cls.__dataclass_fields__
+        return cls(**{k: type(fields[k].default)(v) for k, v in (data or {}).items() if k in fields})
 
     def dump(self) -> dict:
         return asdict(self)
@@ -74,7 +80,7 @@ def fit(system: list[dict], messages: list[dict], limit: int, count: Count, wind
     current one."""
     starts = turn_starts(messages) or [0]
     current = len(starts) - 1
-    w = Window(min(window.leaned, current), min(window.dropped, current), window.inner)
+    w = replace(window, leaned=min(window.leaned, current), dropped=min(window.dropped, current))
 
     def build(leaned: int, dropped: int, inner: int) -> list[dict]:
         out = []
@@ -108,8 +114,13 @@ def fit(system: list[dict], messages: list[dict], limit: int, count: Count, wind
 
 
 def lean(m: dict) -> dict:
-    """An earlier turn's message without its bulk (1-3). Pictures stay: fewer_pictures keeps the newest."""
+    """An earlier turn's message without its bulk (1-3). Pictures the tools showed become a line - a page's try, a
+    picture made or read: they were for that turn's work, and kept they pushed the user's own pictures out (measured
+    2026-12-05: 8 tries of one page in a step, and the cap that followed rewrote the chat's first message - 41,000
+    tokens read again, 125 s). Pictures the user sent stay: fewer_pictures keeps the newest."""
     m = {k: v for k, v in m.items() if k != "reasoning_content"}
+    if m.get("kind") == "picture" and m.get("by", "tools") == "tools" and isinstance(m.get("content"), list):
+        return {**m, "content": _picture_text(m) + " [an earlier turn's picture, no longer shown: read it again to see it]"}
     if m["role"] == "tool" and len(str(m.get("content") or "")) > STUB_RESULT:
         m["content"] = str(m["content"])[:STUB_RESULT] + " ... [an earlier result, shortened: read the file or page again]"
     elif m["role"] == "assistant" and m.get("tool_calls"):
@@ -135,16 +146,24 @@ def shorten_inside(part: list[dict], n: int) -> list[dict]:
 
 
 def fewer_pictures(messages: list[dict], keep: int = PICTURES) -> list[dict]:
-    """Only the newest ``keep`` pictures stay attached (each ~300-520 tokens); older ones become a line."""
+    """Only the newest ``keep`` pictures stay attached (each ~300-520 tokens); older ones become a line. A message
+    with more than the room left keeps its newest (its last): before, 8 in one message dropped all 8 - and every
+    picture before them."""
     seen, out = 0, list(messages)
     for i in range(len(out) - 1, -1, -1):
         content = out[i].get("content")
         if not isinstance(content, list):
             continue
-        n = sum(1 for p in content if isinstance(p, dict) and p.get("type") == "image_url")
-        if n and seen + n > keep:
-            out[i] = {**out[i], "content": _picture_text(out[i]) + " [no longer shown: read it again to see it]"}
-        seen += n
+        shown = [j for j, p in enumerate(content) if isinstance(p, dict) and p.get("type") == "image_url"]
+        room = max(0, keep - seen)
+        if len(shown) > room:
+            gone = set(shown[:len(shown) - room])
+            parts = [p for j, p in enumerate(content) if j not in gone]
+            note = {"type": "text", "text": f"[{len(gone)} older picture{'s' if len(gone) > 1 else ''} here no longer "
+                                            "shown: read again to see]"}
+            out[i] = ({**out[i], "content": [*parts, note]} if room else
+                      {**out[i], "content": _picture_text(out[i]) + " [no longer shown: read it again to see it]"})
+        seen += len(shown)
     return out
 
 
