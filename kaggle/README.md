@@ -5,9 +5,11 @@ Kaggle runs both free on two T4s: [`zen-qwen4-server.ipynb`](zen-qwen4-server.ip
 there and opens one password-protected address that Zen on your PC talks to - your PC then runs no model at all.
 
 What it runs:
-- **Qwen 4** (Unsloth's UD-Q4_K_S, about 36 GB with its engram - a 20-billion-value n-gram table kept in RAM) in **one
-  slot of 168,448 tokens**: Zen is one agent, and the slot is all its room (the window's cap is 90,000 tokens; the rest
-  is room for the reply). 8-bit KV cache, flash attention, llama.cpp b12969 or newer.
+- **Qwen 4** (Unsloth's UD-Q4_K_S: 22.7 GB on the GPUs, and its engram - a 20-billion-value n-gram table, 11.5 GB -
+  kept in RAM) in **one slot of 168,448 tokens**: Zen is one agent, and the slot is all its room (the window's cap is
+  90,000 tokens; the rest is room for the reply). 8-bit KV cache, flash attention, llama.cpp b12969 or newer.
+  Measured ([speed](../docs/EVALS.md)): the first token 0.7-1.7 s on a chat's next turn, writing 38 tokens/s at a 4k
+  prompt and 24 at 90k. Multi-token prediction is off: slower on the T4s, and with it the search model doesn't fit.
 - **EmbeddingGemma 2** with its picture projector, for search by meaning across files, chats and pictures.
 - A small router (`/embed/...` to the search model, the rest to Qwen) behind a Cloudflare quick tunnel.
 

@@ -1,7 +1,7 @@
 # Zen-harness v2: code map (2026-12-06)
 
 A working map of the whole codebase, read file by file: what each part does, the approach behind it, what an
-interviewer would ask about, and what is still wrong or cluttered. It feeds ARCHITECTURE.md in the docs phase.
+interviewer would ask about, and what the review found - each finding with what became of it.
 
 ## 1. The system in one picture
 
@@ -31,11 +31,11 @@ interviewer would ask about, and what is still wrong or cluttered. It feeds ARCH
 
 | Part | Lines |
 |---|---|
-| Backend `harness/` | 9,160 - tools 4,540 · agents 1,499 · rag 1,373 · api 989 · model 521 · store 175 · config 63 |
-| Frontend `web/` | 5,920 - JS 4,153 · CSS 1,554 · HTML 213 (+ `web/vendor/`: 7 libraries, 6.1 MB, from npm) |
-| Desktop launcher | 1,168 (C# + build scripts) |
+| Backend `harness/` | 9,201 - tools 4,610 · agents 1,432 · rag 1,373 · api 991 · model 557 · store 175 · config 63 |
+| Frontend `web/` | 6,039 - JS 4,219 · CSS 1,607 · HTML 213 (+ `web/vendor/`: 7 libraries, 6.1 MB, from npm) |
+| Desktop launcher | 1,173 (C# + build scripts) |
 | Kaggle notebook | 330 (code cells) |
-| Tests / evals | 2,957 (210 tests) / 923 |
+| Tests / evals | 3,069 (217 tests) / 1,032 |
 
 Physical lines, comments included (the code is heavily commented: "measured on ..." notes).
 
@@ -146,7 +146,7 @@ CSP with no network). `viewer.js`, `ask.js`, `pins.js`, `mention.js`, `console.j
    exact prompt; each model step records time to first token, the server's prompt-reading time, and the prompt-cache
    reuse ("How this answer ran": e.g. "context 52k · cache 99% of the prompt").
 
-## 5. Findings from this read (not fixed yet)
+## 5. Findings from the review, and what became of them
 
 ### Bugs - all fixed 2026-12-06, each with a test (206 pass)
 1. ~~**A turn that fails unexpectedly never ends**~~ - `_stream` now ends the turn on any error: the chat stops
@@ -181,8 +181,30 @@ CSP with no network). `viewer.js`, `ask.js`, `pins.js`, `mention.js`, `console.j
    table to show 50 rows. (Fixed: the prompt was counted twice per step - two extra round trips to the notebook; now
    once, `test_a_step_counts_its_prompt_once`.)
 
+### Versions and the sandbox - done 2026-12-06
+10. ~~**A script's native library could overwrite the user's own file**~~ - DuckDB's `COPY` and Polars' `write_csv`
+    open files from native code, which the audit hook never sees: measured, both replaced a user's file with no
+    refusal and no copy kept. The user's files and `agent.md` are now read-only on disk as well, so they fail - and
+    the model is told why (`test_a_native_library_cannot_write_over_the_users_file`).
+11. ~~**Version folders shared between files**~~ - a path's `/` and ` ` both became `_`, so `a/b.csv` and `a b.csv`
+    shared one history and deleting one wiped the other's; now a folder per path (its name and a hash), old
+    workspaces moved over when opened. The same bytes written again keep no version; a script's versions are capped.
+12. ~~**Eval-only grounding regexes**~~ (currency words, old years, maths) - used by no live code and by one grader
+    that needed "fewer than 3 wrong numbers" to pass faithful replies: removed, the grader checks the report's facts.
+
+### Found by the eval run - done 2026-12-06 (EVALS.md lists them)
+13. ~~**Stop couldn't end a stalled model call**~~ - Stop was checked only when a piece arrived, and a silent call
+    waited 600 s a try, retried: a turn hung 16 minutes. Now a call silent for 120 s ends, and Stop closes its
+    connection (`test_stop_ends_a_call_the_server_has_gone_silent_on`).
+14. ~~**Three eval faults**~~ - repeats sharing one search index; a forecast question that read two ways; a forecast
+    grader that took a year for a sales figure. Each fixed, each with a grader test.
+
+### Verified
+- The tools and the agent on the real model: the eval run of 2026-12-06 ([EVALS.md](EVALS.md)), every report tied to
+  prompt version `p-fb159d38f9`. v1's search re-ranking figure (its script not here) is not quoted; v2 measures its
+  own: hybrid vs keywords on the same index.
+
 ### Not yet verified
-- The tools against the real model since the cleanup; the evals since the guide and the tool changes (the prompt's own
-  rule: change a line only with an eval run); the search re-ranking figure (measured in v1, its script not here).
 - About 1,700 lines of small page widgets (`viewer`, `ask`, `pins`, `mention`, `console`, `pdf`, parts of `files` and
-  `util`) and `app.css` were mapped by structure, not read line by line in this pass. No JavaScript tests exist.
+  `util`) and `app.css` were mapped by structure, not read line by line. No JavaScript tests exist - the page is
+  checked by hand in the app.

@@ -2,7 +2,7 @@
 
 One agent on one self-hosted model. The model decides what to do; the harness (this code) makes sure what it does is
 safe, grounded and visible. Every limit below has a reason, and most have a measurement; the measurements are in
-[EVALS.md](EVALS.md) and the design notes behind them in `../zen-v2/` (outside the repository).
+[EVALS.md](EVALS.md), and how the plan got here in [history/](history/).
 
 ## 1. What runs
 
@@ -28,7 +28,7 @@ harness/
   api/      app.py (the parts wired, the safety middleware), page.py (the one API, /assistant: the page, the launcher, the tests)
 web/        the page
 evals/      decisions, analysis, rag, rag_answers, speed - on the real model, with Wilson intervals
-tests/      ~170 tests, no model needed (scripted models, fake web services)
+tests/      217 tests, no model needed (scripted models, fake web services, real Python in the sandbox)
 ```
 
 ## 3. A turn
@@ -37,7 +37,7 @@ tests/      ~170 tests, no model needed (scripted models, fake web services)
 the user's message -> the chat's inbox -> a LangGraph graph:
 
     START -> agent <-> tools -(a question or an approval)-> human -> agent ... -> validate -> END
-                                                                       (one retry with the check's note)
+                                                                  (an empty reply is asked for again, once)
 ```
 
 - **The inbox** (an actor per chat): messages are handled one at a time. A message that arrives while a turn works
@@ -50,8 +50,12 @@ the user's message -> the chat's inbox -> a LangGraph graph:
   conversation lives in the store (the whole chat in the state grew to 108.9 MB in 40 turns).
 - **The step budget**: 60 model steps a turn (a long analysis took 9-20, building and testing a program up to ~30);
   from step 55 each step is told how many are left; the last step gets no tools.
-- **Every turn leaves a trace**: each model step's time, prompt, cache and output tokens and speed; each tool call;
-  the checks that fired. The page's "How this answer ran" shows it; the evals read it.
+- **Every turn leaves a trace**: the prompt version it ran on (`p-` + a hash of the system prompt, the step notes and
+  the tool specs - an eval report carries the same, so a result is tied to the exact prompt); each model step's time,
+  time to its first token, the server's prompt-reading time, prompt, cached and output tokens and speed; each tool
+  call; what the reply checks put right. The page's "How this answer ran" shows it; the evals read it.
+- **A stalled call ends**: progress streams while the server reads a prompt, so a call silent for 120 s has lost its
+  tunnel and ends; Stop closes a call's connection, so it works even while nothing arrives.
 - **One agent, not two.** v2 first had a background worker on a second slot. It was measured and removed: two slots of
   84k halved each agent's room, deciding to delegate failed until three prompt fixes (0/3 to 5/5), every question
   took an extra hop, and the same model did the same analyses alone. Steering kept what the worker gave the user.
@@ -126,7 +130,7 @@ guard if words don't hold.
 | What | a picture or video the reply places by its web address | a file downloaded into the workspace |
 | How | `![caption](https://...)` drawn through this app's server (`/assistant/web/image`: public addresses only, redirects checked, 10 MB, raster only); a YouTube video as its thumbnail, played on a click | `download`, the user approves |
 | Saved | never | yes, as the user's file |
-| Guard | only an address a search or a page read returned (a made-up address is sent back) | approval |
+| Guard | only an address a search or a page read returned (a made-up one is taken out of the reply) | approval |
 
 Pages are read through v1's engine: main content extracted, GitHub, Wikipedia and YouTube adapters, a real browser
 for pages drawn by JavaScript, bot checks detected, reads of one site paced, an hour's cache, and a site that refused
@@ -174,3 +178,5 @@ media, placed pages as cards.
 | Files | 100 MB | an upload, a download, a file a script makes |
 | Web pages remembered | 30 days | old text mustn't pass as current |
 | Console | 15 minutes, 5 idle | |
+| A model call without a byte | 120 s | a healthy call streams progress, then tokens; Stop ends it at once |
+| Versions | 10 a file | the copy before each change; the same bytes keep none |

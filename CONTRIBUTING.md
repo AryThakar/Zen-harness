@@ -27,24 +27,33 @@ These run without the model, and are what CI runs:
 .venv\Scripts\python.exe -m pytest -q
 ```
 
-Tests marked `real_browser` open pages in the headless browser and skip themselves where there is none.
+No test needs Node, Edge or the network: a test that needs the headless browser's verdict gives its own
+(`tests/conftest.py`).
 
 The tests prove the tools, the contracts and the checks with fixed inputs - they say nothing about how the model
-uses them. For a change to a prompt, a tool's description, a check or the reply page, also try it on the real
-model and describe what you saw in the pull request: what you asked, what Zen did, and how long it took.
-[`docs/SYSTEM_MAP.md`](docs/SYSTEM_MAP.md) lists every guard and check with the measured failure behind it, and
-the model's known limits.
+uses them. For a change to a prompt, a tool's description or a check, also run the evals on the real model (with
+the notebook connected) and put their reports in the pull request:
+
+```powershell
+.venv\Scripts\python.exe -m evals.run decisions|analysis|rag|rag_answers|speed|all
+```
+
+Each report names the prompt version it measured (a hash of the prompt and the tool specs), so a result is tied to
+the change. [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) explains every guard and limit with the reason behind it;
+[`docs/EVALS.md`](docs/EVALS.md) how the evals grade, and the last results.
 
 ## How the code is written
 
 - **Tools are plain functions** with direct tests and no model inside; the model reaches them through fixed
   contracts, and a call that breaks one is refused with a clear reason, never repaired.
-- **Checks verify, they don't edit**: a failed one names the problem and the model fixes it.
+- **Reply checks put right only what they can check exactly** (a link to a missing file, a web picture no tool
+  returned), in place - never a rewrite, and the words are never judged.
+- **A grader is code too**: a change to one comes with a test in `tests/test_evals.py` that holds the case it fixes.
 - Each module opens with a docstring explaining its role and why it is built that way; comments explain **why**,
   often with the measured failure that made a rule necessary.
 - Prefer a clearer name or structure over a comment that restates the code; named constants over magic numbers.
-- What every model reads - its prompt, tool descriptions, the app's messages - names only tools, modes and fields
-  it has (`tests/test_tool_contracts.py` holds this).
+- What the model reads - its prompt and tool descriptions - names only tools and fields it has; every spec is valid
+  tool JSON with each field described (`tests/test_registry.py`).
 
 ## Submitting changes
 

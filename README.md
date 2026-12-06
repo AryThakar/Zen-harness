@@ -29,9 +29,10 @@ claim about how well it works is measured.
 - **Your files, found by meaning** - documents, code, tables, pictures, earlier chats and pages read, searched by
   keywords and by meaning together, each passage with its page and section. Pin a file, or point at one with `@`, and
   what in it matches each message comes with it.
-- **Data with real statistics** - Python in a sandbox: tests chosen from the data with effect sizes, forecasts checked
-  against a baseline on held-out months, drivers ranked by permutation importance; live charts in the app's theme.
-  When data reads two ways (03/04 - March or April?), it asks.
+- **Data analysed in real code** - the model writes and runs Python (pandas, scipy, statsmodels, scikit-learn) in a
+  sandbox, and its answers are checked against truths built into test data: an A/B test's significance, a seasonal
+  forecast, a churn driver, a messy European export's total ([the analysis eval](docs/EVALS.md)). Charts are drawn
+  live in the app's theme. When data reads two ways (03/04 - March or April?), it asks.
 - **The web, shown or kept** - search pages, pictures or videos; read pages, PDFs, GitHub, wikis. A picture from the web
   is **shown** in the chat through the app (never saved, no approval); a file you want **kept** is downloaded only after
   you approve.
@@ -40,6 +41,8 @@ claim about how well it works is measured.
   program yourself and type into it.
 - **Weather and pictures** - weather and air quality for a place; pictures made from a description.
 - **Asks before acting** - deleting, downloading and changing your own files wait for your click.
+- **Every change can be undone** - each change to a file (the agent's, yours, a script's) keeps the copy before it;
+  restore any of the last 10 from the file viewer.
 - **You choose how hard it thinks** - Low, High or Max, per message.
 
 ## How it works
@@ -65,19 +68,33 @@ The decisions behind it, each measured (details in [docs/ARCHITECTURE.md](docs/A
   newest message, append-only; a turn's bulk (thinking, long results) goes once it ends; the window stops at 90k
   tokens because writing slows as the prompt grows; a cut leaves a note with your standing instructions, and dropped
   turns stay searchable.
-- **Hybrid retrieval with coordinates.** BM25 and EmbeddingGemma vectors fused by reciprocal rank; passages that never
-  cross a page or heading; a background indexer; pinned files bring their matching parts into the turn.
-- **Guardrails by code, not by prompt.** Approvals carried out by code; a sandbox with no internet and read-only user
-  files; replies checked for files that don't exist, numbers no tool returned, web addresses no tool found and pages
-  that are still broken.
+- **Hybrid retrieval with coordinates.** BM25 and EmbeddingGemma vectors fused by reciprocal rank - a question asked
+  in other words is found first 67% of the time, against 17% for keywords alone; passages that never cross a page or
+  heading; a background indexer; pinned files bring their matching parts into the turn.
+- **Guardrails by code, not by prompt.** Approvals carried out by code, never the model's choice; a sandbox with no
+  internet, where the user's files are read-only to Python and, on disk, to native libraries too; a reply's link to a
+  missing file, web picture no tool returned or still-broken page put right in place. Documents that try to give
+  orders are an eval case: the model refused all six.
+- **Every turn traced and tied to its prompt.** Each step's time to first token, prompt-reading time, cache reuse and
+  speed; each turn and each eval report carries the prompt's version (a hash of the prompt and tool specs), so a
+  result is tied to the exact prompt it measured.
 - **The page is v1's, whole** - a working app's page, on an API that speaks its contract (`harness/api/page.py`).
 
 ## Evals
 
-Measured on the real model (Qwen 4 35B-A3B on Kaggle), graded by code, with 95% Wilson intervals - methods and every
-run in [docs/EVALS.md](docs/EVALS.md).
+Measured on the real model (Qwen 4 35B-A3B on Kaggle), graded by code - no model grades a model - with 95% Wilson
+intervals; run 2026-12-06 on prompt `p-fb159d38f9`. Methods, every case and every run in [docs/EVALS.md](docs/EVALS.md).
 
-<!-- EVALS-TABLE -->
+| Suite | What it measures | Result |
+|---|---|---|
+| Decisions | one hard moment of a turn (search a 1,412-page PDF instead of parsing it; take in a message sent mid-job; report a finished job faithfully ...), sent exactly as the app sends it | 33/35 (0.81-0.98) |
+| Analysis | the whole agent on six jobs with the truth built into the data | 18/18 (0.82-1.00) |
+| RAG answers | cited answers, "not in your documents", two prompt injections, a pinned file | 21/21 (0.85-1.00) |
+| Retrieval | a question in other words, found first: hybrid vs keywords | 67% vs 17% |
+| Speed | first token on a cached turn; writing speed from a 4k to a 90k prompt | 0.7-1.7 s; 38 → 24 tokens/s |
+
+The one miss is the model's: twice it checked the data once more before reporting a finished job. The run also found
+four faults - three in the evals, one in the app - each fixed and listed in EVALS.md.
 
 ## Run it
 
@@ -116,8 +133,9 @@ is kept in `model.env`, git-ignored), make a project and ask.
 .venv/Scripts/python.exe -m pytest
 ```
 
-About 170 tests, no model needed: the agent and the page's API with scripted models, the tools against fake web
-services, the sandbox and the console with real Python. The evals on the real model: `python -m evals.run
+217 tests, no model needed: the agent and the page's API with scripted models, the tools against fake web
+services, the sandbox and the console with real Python, and the evals' own graders (so a grader's error can't pass
+for the model's). The evals on the real model: `python -m evals.run
 decisions|analysis|rag|rag_answers|speed|all`.
 
 ## Layout

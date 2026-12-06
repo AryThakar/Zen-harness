@@ -7,8 +7,8 @@ on:
     branches: [main]
 
 # The model is not in the repository, so CI covers everything that does not need it: the tools, the contracts,
-# the checks and the store, with fixed inputs. Tests that need the headless browser skip themselves where there is
-# none. The real check of a change to what the model reads is a run on the model (CONTRIBUTING.md).
+# the checks and the store, with fixed inputs; no test needs Node, Edge or the network. The real check of a change to
+# what the model reads is the evals, run on the model (CONTRIBUTING.md).
 jobs:
   tests:
     name: Tests
