@@ -9,6 +9,8 @@ the user uploaded or pointed at - goes on the newest user message, so the server
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from datetime import datetime
 
@@ -65,6 +67,16 @@ NO_TOOLS_LEFT = ("[App] This turn has used its tool calls. Answer now from what 
 
 TITLE = ("[App] Name this conversation for the user's chat list: 5 to 8 words that say what it is about, in the "
          "user's language. Write only the title - no quotes, no full stop.")
+
+
+def version(tools: list[dict]) -> str:
+    """The prompt's version: its template, the step notes and the tools' specs, hashed ("p-" + 10 hex). Every turn's
+    trace and every eval report carries it, so a result is tied to the exact words that made it - change a line, and
+    the version changes (the rule above: a change is kept only with an eval run to show it holds). What fills the
+    template - the user's name, agent.md - is the user's data, not the prompt, so it is left out."""
+    body = json.dumps({"system": MAIN, "notes": [STEPS_LEFT, NO_TOOLS_LEFT, TITLE], "tools": tools},
+                      sort_keys=True, ensure_ascii=False)
+    return "p-" + hashlib.sha256(body.encode("utf-8")).hexdigest()[:10]
 
 
 def clean_title(text: str) -> str:

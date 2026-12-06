@@ -56,6 +56,7 @@ from .events import EventBus
 log = logging.getLogger(__name__)
 MAX_ROUNDS = 60  # model steps a turn: a long analysis took 9-20, building and testing a program up to ~30
 STEPS_WARN = MAX_ROUNDS - 5  # from here each step is told how many are left
+PROMPT = prompts.version(registry.specs())  # this build's prompt version: on every turn's trace (prompts.version)
 TITLE_CHARS = 60
 TITLE_TOKENS = 40
 MAX_PINS = 5  # files pinned to a chat: the turn's view (snapshot.BUDGET, 16,000 characters) shared, ~3,200 each
@@ -381,6 +382,7 @@ class Main:
         self._traces.setdefault(turn, {}).setdefault("steps", []).append(
             {"seconds": round(seconds, 2), "prompt_tokens": u.prompt_tokens, "cached_tokens": u.cached_tokens,
              "output_tokens": u.output_tokens, "tokens_per_second": round(u.tokens_per_second, 1),
+             "first_token_seconds": round(u.first_token_seconds, 2), "prompt_seconds": round(u.prompt_seconds, 2),
              "thinking_chars": len(reply.thinking), "calls": [c.name for c in reply.tool_calls],
              "finish": reply.finish})
 
@@ -504,7 +506,7 @@ class _ChatLoop:
         self.cancel.clear()
         start: TurnState = {"chat_id": chat_id, "turn": turn, "level": level, "steps": 0, "checked": False,
                             "retry": False, "card": None}
-        main._traces[turn] = {"level": level, "started": time.time(), "by": kind}
+        main._traces[turn] = {"level": level, "started": time.time(), "by": kind, "prompt": PROMPT}
         self._stream(turn, start)
 
     def _resume(self, answer: dict) -> None:

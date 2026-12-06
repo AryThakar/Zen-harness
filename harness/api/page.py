@@ -318,9 +318,11 @@ def tool_row(call: dict, result: dict, approval: bool) -> dict:
 def trace_v1(t: dict) -> dict:
     """v2's trace in the page's words: how it ended, its model steps (with their tokens) and tool calls."""
     return {"ended": t.get("how"), "seconds": t.get("seconds"), "error": t.get("error"), "checks": t.get("checks") or [],
+            "prompt": t.get("prompt"),
             "steps": [{"seconds": s.get("seconds"), "stop": s.get("finish"), "calls": s.get("calls") or [],
-                       "usage": {k: s.get(k) for k in ("output_tokens", "prompt_tokens", "cached_tokens",
-                                                       "tokens_per_second")}} for s in t.get("steps") or []],
+                       "usage": {k: s.get(k) for k in ("output_tokens", "prompt_tokens", "cached_tokens", "tokens_per_second",
+                                                       "first_token_seconds", "prompt_seconds")}}
+                      for s in t.get("steps") or []],
             "tools": [{"name": c.get("name"), "status": c.get("status"), "seconds": c.get("seconds")}
                       for c in t.get("tools") or []]}
 

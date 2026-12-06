@@ -451,3 +451,17 @@ def test_a_store_from_before_loses_its_lane_column_and_keeps_its_traces(tmp_path
     store.add_trace("c", "t2", {"how": "failed"})
     assert [(t["ref"], t["body"]["how"]) for t in store.traces("c")] == [("t1", "done"), ("t2", "failed")]
     assert "lane" not in {r[1] for r in store._db.execute("PRAGMA table_info(traces)")}
+
+
+def test_every_turn_is_traced_with_its_prompt_version_and_latency(tmp_path, monkeypatch):
+    from harness.agents import main as main_module, prompts
+    from harness.tools import registry
+    s = Setup(tmp_path, ["Hello!"])
+    s.say("hi")
+    trace = s.store.traces(s.chat["id"])[0]["body"]
+    assert trace["prompt"] == main_module.PROMPT == prompts.version(registry.specs())
+    assert {"first_token_seconds", "prompt_seconds", "cached_tokens", "prompt_tokens"} <= set(trace["steps"][0])
+    # the version is the prompt's words: the same words, the same version; one word changed, another
+    assert prompts.version(registry.specs()) == main_module.PROMPT
+    monkeypatch.setattr(prompts, "MAIN", prompts.MAIN.replace("assistant", "helper", 1))
+    assert prompts.version(registry.specs()) != main_module.PROMPT

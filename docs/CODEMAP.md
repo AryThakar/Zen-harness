@@ -141,6 +141,10 @@ CSP with no network). `viewer.js`, `ask.js`, `pins.js`, `mention.js`, `console.j
    environment for scripts, prompt-injection notes on all external text.
 7. **Self-hosting**: a 35B MoE on two free T4s, measured speed vs prompt length, one slot instead of two (measured).
 8. **Evals**: graded by code, 95% Wilson intervals, synthetic data with the truth built in.
+9. **Prompt versioning and latency metrics**: every turn's trace and every eval report carries the prompt's version
+   (a hash of the system prompt, the step notes and the tool specs - `prompts.version`), so a result is tied to the
+   exact prompt; each model step records time to first token, the server's prompt-reading time, and the prompt-cache
+   reuse ("How this answer ran": e.g. "context 52k · cache 99% of the prompt").
 
 ## 5. Findings from this read (not fixed yet)
 

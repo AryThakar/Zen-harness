@@ -88,8 +88,9 @@ function evidenceEl(a, titled, shown) {
 // if any. Facts measured by the server, not the model's account.
 export function traceEl(traces) {
   const secs = v => v == null ? "" : `${Number(v).toFixed(1)} s`;
-  const usage = u => [u?.output_tokens, u?.prompt_tokens, u?.cached_tokens, u?.tokens_per_second ? Math.round(u.tokens_per_second) : null];
-  const USAGE = ["tokens out", "prompt", "cached", "tok/s"];
+  const usage = u => [u?.first_token_seconds ? secs(u.first_token_seconds) : null, u?.output_tokens, u?.prompt_tokens,
+    u?.cached_tokens, u?.tokens_per_second ? Math.round(u.tokens_per_second) : null];
+  const USAGE = ["1st token", "tokens out", "prompt", "cached", "tok/s"];
   // a column no row fills (v2's trace has no "at") is left out
   const table = (columns, rows) => {
     const keep = columns.map((_, i) => rows.some(r => r[i] !== "" && r[i] != null));
@@ -97,14 +98,20 @@ export function traceEl(traces) {
     t.classList.add("mini-wrap");
     return t;
   };
-  // where the time went, how much was written, how full the context was at the last step (the slot holds 168k)
+  // where the time went, how much was written, how full the context was at the last step (the slot holds 168k), how
+  // much of the prompts the server's cache already held (it reads only the rest), and the first token's wait
   const summary = t => {
     const steps = t.steps || [], tools = t.tools || [];
     const model = steps.reduce((a, s) => a + (s.seconds || 0), 0), used = tools.reduce((a, c) => a + (c.seconds || 0), 0);
     const out = steps.reduce((a, s) => a + (s.usage?.output_tokens || 0), 0), last = steps.at(-1)?.usage;
     const context = last ? (last.prompt_tokens || 0) + (last.cached_tokens || 0) : 0;
+    const cached = steps.reduce((a, s) => a + (s.usage?.cached_tokens || 0), 0);
+    const read = steps.reduce((a, s) => a + (s.usage?.prompt_tokens || 0), 0);
+    const first = steps[0]?.usage?.first_token_seconds;
     return [steps.length && `model ${secs(model)}`, tools.length && `tools ${secs(used)}`, out && `${out.toLocaleString()} tokens written`,
-      context && `context ${Math.round(context / 1000)}k at the last step`].filter(Boolean).join(" · ");
+      context && `context ${Math.round(context / 1000)}k at the last step`,
+      cached + read && `cache ${Math.round(100 * cached / (cached + read))}% of the prompt`,
+      first && `first token ${secs(first)}`].filter(Boolean).join(" · ");
   };
   const title = text => h("div", { class: "trace-title" }, text);
   return h("div", { class: "trace" }, traces.map((t, i) => {
@@ -119,7 +126,8 @@ export function traceEl(traces) {
         steps.map((s, j) => [j + 1, secs(s.at), secs(s.seconds), s.stop, (s.calls || []).join(", ") || "—", ...usage(s.usage)]))] : null,
       tools.length ? [title("Tool calls"), table(["at", "tool", "status", "took"],
         tools.map(c => [secs(c.at), c.name, c.refused ? `refused: ${String(c.refused).slice(0, 90)}` : c.status, secs(c.seconds)]))] : null,
-      t.checks?.length ? [title("What the app put right"), h("ul", { class: "notes" }, t.checks.map(c => h("li", {}, c)))] : null);
+      t.checks?.length ? [title("What the app put right"), h("ul", { class: "notes" }, t.checks.map(c => h("li", {}, c)))] : null,
+      t.prompt ? h("div", { class: "step-note" }, `Prompt version ${t.prompt}`) : null);
   }));
 }
 

@@ -85,7 +85,8 @@ class Usage:
     cached_tokens: int = 0
     output_tokens: int = 0
     tokens_per_second: float = 0.0
-    prompt_seconds: float = 0.0
+    prompt_seconds: float = 0.0       # the server reading the prompt (its own timing)
+    first_token_seconds: float = 0.0  # time to first token: the request sent -> its first word, thinking or call
     seconds: float = 0.0
 
 
@@ -188,7 +189,7 @@ class ModelClient:
         started = time.monotonic()
         try:
             with self.sdk.chat.completions.create(**kwargs) as stream:
-                reply = self._read(stream, on_event)
+                reply = self._read(stream, on_event, started)
         except openai.APIConnectionError as exc:
             raise ModelUnavailable("The notebook isn't answering. Start it, then paste its new Zen code.") from exc
         except openai.APIStatusError as exc:
@@ -198,8 +199,8 @@ class ModelClient:
         reply.usage.seconds = time.monotonic() - started
         return reply
 
-    def _read(self, stream, on_event: EventCallback | None) -> Reply:
-        text, thinking, finish, timings = "", "", "stop", {}
+    def _read(self, stream, on_event: EventCallback | None, started: float | None = None) -> Reply:
+        text, thinking, finish, timings, first = "", "", "stop", {}, None
         partial: dict[int, dict] = {}
         told: dict[int, int] = {}
         for chunk in stream:
@@ -213,6 +214,9 @@ class ModelClient:
             timings = extra.get("timings") or timings
             for choice in chunk.choices or []:
                 delta = choice.delta
+                if first is None and delta is not None and (delta.content or delta.tool_calls
+                                                            or (delta.model_extra or {}).get("reasoning_content")):
+                    first = time.monotonic()
                 said = (delta.model_extra or {}).get("reasoning_content") if delta is not None else None
                 if said:
                     thinking += said
@@ -236,6 +240,8 @@ class ModelClient:
                  for i, c in sorted(partial.items())]
         reply = Reply(text=STRAY_CALL.sub("", text).strip(), thinking=thinking, tool_calls=calls,
                       finish="tool_calls" if calls and finish != "length" else finish, usage=_usage(timings))
+        if started is not None and first is not None:
+            reply.usage.first_token_seconds = first - started
         if finish == "length" and calls:  # the limit came while a call was being written: it can't run
             reply.cut_call = {"name": calls[-1].name, "chars": len(calls[-1].arguments)}
             reply.tool_calls = []

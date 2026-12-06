@@ -69,3 +69,16 @@ def test_the_show_not_keep_grader():
     assert decisions.g_show_not_keep(reply(good))[0]
     assert not decisions.g_show_not_keep(reply("![Panda](https://made.up/p.jpg)"))[0]
     assert not decisions.g_show_not_keep(reply(good, calls=[("download", {"url": "https://x/y.jpg"})]))[0]
+
+
+def test_a_report_says_which_prompt_version_it_measured(tmp_path, monkeypatch):
+    import json
+
+    from evals import common
+    from harness.agents import prompts
+    from harness.tools import registry
+    monkeypatch.setattr(common, "RESULTS", tmp_path)
+    md = common.report("demo", [common.Run(case="one", passed=True, seconds=1.0, note="ok")], {"level": "low"})
+    saved = json.loads(md.with_suffix(".json").read_text(encoding="utf-8"))
+    assert saved["meta"] == {"prompt": prompts.version(registry.specs()), "level": "low"}
+    assert f"prompt: {saved['meta']['prompt']}" in md.read_text(encoding="utf-8")

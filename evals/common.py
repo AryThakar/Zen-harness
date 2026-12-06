@@ -15,8 +15,10 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from harness.agents import prompts
 from harness.config import settings
 from harness.model import Endpoint, load, parse_code
+from harness.tools import registry
 
 RESULTS = Path(__file__).resolve().parent / "results"
 
@@ -62,8 +64,10 @@ def summary(runs: list[Run]) -> list[dict]:
 
 
 def report(suite: str, runs: list[Run], meta: dict) -> Path:
-    """evals/results/<suite>-<when>.md and .json: the table, the total, every run's note."""
+    """evals/results/<suite>-<when>.md and .json: the table, the total, every run's note - and the prompt version the
+    runs used (prompts.version), so a result is tied to the exact prompt and tools it measured."""
     RESULTS.mkdir(parents=True, exist_ok=True)
+    meta = {"prompt": prompts.version(registry.specs()), **meta}
     stamp = datetime.now().strftime("%Y%m%d-%H%M")
     rows = summary(runs)
     k, n = sum(r.passed for r in runs), len(runs)

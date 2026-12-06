@@ -711,6 +711,10 @@ class ZenWindow : Form
             var web = view.CoreWebView2;
             web.Settings.IsNonClientRegionSupportEnabled = true;  // app-region: drag
             web.Settings.IsStatusBarEnabled = false;
+            // an app, not a web page: Ctrl + wheel, a touchpad's pinch and Ctrl +/- never zoom the whole window; the page
+            // zooms what it zooms itself (a PDF, a picture) - those events still reach it
+            web.Settings.IsZoomControlEnabled = false;
+            web.Settings.IsPinchZoomEnabled = false;
             web.Settings.IsPasswordAutosaveEnabled = false;
             web.Settings.IsGeneralAutofillEnabled = false;
             web.DocumentTitleChanged += (s, e) => Text = web.DocumentTitle;

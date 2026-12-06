@@ -1121,13 +1121,13 @@ body.picking .side, body.picking .main, body.picking .fileview { visibility: hid
 .jump svg.i { width: 18px; height: 18px; }
 
 /* glass: buttons that float over content - frosted, with a lit top edge */
-.jump, .viewer-zoom, .v-btn {
+.jump, .viewer-zoom, .v-btn, .pdf-float {
   background: linear-gradient(180deg, rgba(255, 255, 255, .09), rgba(255, 255, 255, 0) 65%), var(--glass);
   -webkit-backdrop-filter: blur(18px) saturate(1.6); backdrop-filter: blur(18px) saturate(1.6);
   box-shadow: inset 0 1px 0 var(--glass-shine), inset 0 0 0 1px var(--glass-edge), var(--glass-shadow); }
 .jump { width: 38px; height: 38px; color: var(--ink); }
 .jump svg.i { width: 18px; height: 18px; stroke-width: 2.4; }
-.jump:hover, .v-btn:hover { box-shadow: inset 0 1px 0 var(--glass-shine), inset 0 0 0 1px color-mix(in srgb, var(--ink) 28%, transparent), var(--glass-shadow); }
+.jump:hover, .v-btn:hover, .pdf-float:hover { box-shadow: inset 0 1px 0 var(--glass-shine), inset 0 0 0 1px color-mix(in srgb, var(--ink) 28%, transparent), var(--glass-shadow); }
 .viewer-zoom { padding: 5px; gap: 2px; }
 .viewer-zoom button:hover { background: rgba(255, 255, 255, .1); }
 :root[data-theme="light"] .viewer-zoom button:hover { background: rgba(0, 0, 0, .06); }
@@ -1189,6 +1189,17 @@ img.fav { object-fit: contain; }
   gap: 2px; padding: 5px; border-radius: 999px; white-space: nowrap; font-size: 13px; color: var(--muted);
   background: color-mix(in srgb, var(--surface) 82%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.4);
   backdrop-filter: blur(16px) saturate(1.4); box-shadow: 0 0 0 1px var(--line), 0 12px 32px rgba(0, 0, 0, .35); }
+/* the PDF's corner, apart from its bar: back to the width once zoomed, and full screen - as the picture viewer's
+   buttons are (.v-btn): glass circles of 40 px, 19 px icons, 12 px apart; clear of the scrollbar */
+.pdf-corner { position: absolute; top: 14px; right: 22px; z-index: 2; display: flex; gap: 12px; }
+.pdf-float { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; flex: none; color: var(--veil-ink);
+  transition: box-shadow .15s, transform .1s; }
+.pdf-float:active { transform: scale(.94); }
+.pdf-float[hidden] { display: none; }
+.pdf-float svg.i { width: 19px; height: 19px; }
+.pdf-wrap:fullscreen, .pdf-wrap.max { background: var(--bg); }
+.pdf-wrap.max { position: fixed; inset: 0; z-index: 70; }  /* full screen refused: the PDF fills the window */
+.pdf-wrap:fullscreen .pdf-corner, .pdf-wrap.max .pdf-corner { top: 16px; right: 24px; }
 :root[data-theme="light"] .pdf-bar { box-shadow: 0 0 0 1px rgba(0, 0, 0, .08), 0 10px 28px rgba(0, 0, 0, .12); }
 .pdf-btn { width: 32px; height: 32px; flex: none; border-radius: 999px; display: grid; place-items: center; color: var(--muted);
   transition: background .15s, color .15s; }
@@ -1231,7 +1242,7 @@ img.fav { object-fit: contain; }
 .top .icon-btn svg.i, .row svg.i, .here .icon-btn svg.i, .composer .round svg.i { stroke-width: 2.5; }
 .row svg.i { color: color-mix(in srgb, var(--ink) 82%, transparent); }
 .meta svg.i, .p-last svg.i, .menu-item svg.i, .code-head svg.i,
-.expand svg.i, .btn-s svg.i, .viewer-zoom svg.i, .item .act svg.i, .v-btn svg.i { stroke-width: 2.6; }
+.expand svg.i, .btn-s svg.i, .viewer-zoom svg.i, .item .act svg.i, .v-btn svg.i, .pdf-float svg.i { stroke-width: 2.6; }
 
 /* ---------------------------------------------------------------- pictures and corners */
 /* generous, continuous corners (a squircle where the browser can draw one) and a hairline edge on pictures */

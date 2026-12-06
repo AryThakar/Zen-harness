@@ -38,7 +38,34 @@ export function pdfView(url, { page = null, name = "PDF", onPage = () => {} } = 
     btn("chev", "Previous page", () => go(current - 1), "prev"), at, total, btn("chev", "Next page", () => go(current + 1)), sep(),
     btn("minus", "Zoom out", () => zoom(1 / 1.2)), zoomLabel, btn("plus", "Zoom in", () => zoom(1.2)),
     h("span", { class: "pdf-sep dark-only", "aria-hidden": "true" }), mode);
-  const wrap = h("div", { class: "pdf-wrap" }, pages, bar);
+  // in the top corner, apart from the bar: back to the page's width (only once zoomed), and full screen
+  const fitBtn = h("button", { class: "pdf-float", type: "button", title: "Fit the width again", "aria-label": "Fit the width again",
+    html: svg("reset"), hidden: true, onclick: () => fitAgain() });
+  const fullBtn = h("button", { class: "pdf-float", type: "button", title: "Full screen", "aria-label": "Full screen",
+    html: svg("fullscreen") });
+  const wrap = h("div", { class: "pdf-wrap" }, pages, h("div", { class: "pdf-corner" }, fitBtn, fullBtn), bar);
+  // Full screen: the screen itself (in Zen-harness.exe too: desktop/Zen.cs follows it) - or, where the browser refuses it
+  // (an embedded browser), the PDF fills the window; the button or Esc puts it back (as a page's frame does, files.js)
+  const showFull = on => {
+    fullBtn.innerHTML = svg(on ? "cross" : "fullscreen");  // in full screen: the app's own close
+    fullBtn.title = on ? "Leave full screen" : "Full screen";
+    fullBtn.setAttribute("aria-label", fullBtn.title);
+    pages.focus({ preventScroll: true });
+  };
+  const fill = on => {
+    wrap.classList.toggle("max", on);
+    showFull(on);
+    if (on) addEventListener("keydown", esc, true); else removeEventListener("keydown", esc, true);
+  };
+  // first, before the app's own Esc (app.js), which would close the whole file panel
+  const esc = e => { if (e.key === "Escape") { e.preventDefault(); fill(false); } };
+  fullBtn.addEventListener("click", () => {
+    if (wrap.classList.contains("max")) return fill(false);
+    if (document.fullscreenElement === wrap) return document.exitFullscreen().catch(() => {});
+    wrap.requestFullscreen?.()?.catch(() => {});  // granted, refused, or neither: filled unless granted
+    setTimeout(() => { if (document.fullscreenElement !== wrap) fill(true); }, 300);
+  });
+  wrap.addEventListener("fullscreenchange", () => showFull(document.fullscreenElement === wrap));
   const setOwn = own => {
     wrap.classList.toggle("own", own);
     const label = own ? "Pages in the app's colours" : "Pages in their own colours";
@@ -55,6 +82,7 @@ export function pdfView(url, { page = null, name = "PDF", onPage = () => {} } = 
   const sizeBoxes = () => {
     scale = (fit ? width() / base.width : factor);
     zoomLabel.textContent = fit ? "Fit" : `${Math.round(scale * 100)}%`;
+    fitBtn.hidden = fit;
     for (const b of boxes) {
       const vp = b.size || base;
       b.el.style.width = `${Math.floor(vp.width * scale)}px`;
@@ -97,13 +125,15 @@ export function pdfView(url, { page = null, name = "PDF", onPage = () => {} } = 
     }
   };
   // the page in the middle of the view; drawing the pages around it and letting go of the far ones
+  const pageAt = y => {  // the page at this height of the scrolled pages
+    let lo = 0, hi = boxes.length - 1;
+    while (lo < hi) { const m = (lo + hi + 1) >> 1; if (boxes[m].el.offsetTop <= y) lo = m; else hi = m - 1; }
+    return lo;
+  };
   const look = () => {
     frame = 0;
     if (!boxes.length) return;
-    const mid = pages.scrollTop + pages.clientHeight / 2;
-    let lo = 0, hi = boxes.length - 1;
-    while (lo < hi) { const m = (lo + hi + 1) >> 1; if (boxes[m].el.offsetTop <= mid) lo = m; else hi = m - 1; }
-    current = lo + 1;
+    current = pageAt(pages.scrollTop + pages.clientHeight / 2) + 1;
     if (document.activeElement !== at) at.value = current;
     onPage(current, boxes.length);
     for (let n = Math.max(1, current - 2); n <= Math.min(boxes.length, current + 3); n++) draw(n);
@@ -114,23 +144,49 @@ export function pdfView(url, { page = null, name = "PDF", onPage = () => {} } = 
     pages.scrollTop = boxes[n - 1].el.offsetTop - 12;
     look();
   };
-  const zoom = by => {
-    const keep = current;
-    factor = Math.min(4, Math.max(.25, scale * by));
+  // A zoom that keeps the point under the pointer (or the middle of the view) where it is. The pages stretch at once -
+  // a pinch sends many small steps - and are drawn again, sharp, when it rests.
+  let settle = 0;
+  const zoom = (by, x = pages.clientWidth / 2, y = pages.clientHeight / 2) => {
+    if (!base || !boxes.length) return;
+    const to = Math.min(4, Math.max(.25, scale * by));
+    if (Math.abs(to - scale) < 1e-4) return;
+    const top = pages.scrollTop + y, box = boxes[pageAt(top)].el;
+    const down = (top - box.offsetTop) / box.offsetHeight, across = (pages.scrollLeft + x) / pages.scrollWidth;
+    factor = to;
     fit = false;
-    redraw(keep);
+    sizeBoxes();
+    for (const c of pages.querySelectorAll(".pdf-page canvas")) { c.style.width = "100%"; c.style.height = "100%"; }
+    pages.scrollTop = box.offsetTop + down * box.offsetHeight - y;
+    pages.scrollLeft = across * pages.scrollWidth - x;
+    clearTimeout(settle);
+    settle = setTimeout(() => { [...drawn.keys()].forEach(forget); look(); }, 160);
   };
   const redraw = keep => {
     [...drawn.keys()].forEach(forget);
     sizeBoxes();
     go(keep);
   };
-  zoomLabel.addEventListener("click", () => { fit = true; redraw(current); });
+  const fitAgain = () => { fit = true; redraw(current); };
+  zoomLabel.addEventListener("click", fitAgain);
   at.addEventListener("keydown", e => { if (e.key === "Enter") { go(Number(at.value)); at.blur(); } });
   at.addEventListener("blur", () => { at.value = current; });
   pages.addEventListener("scroll", () => { if (!frame) frame = requestAnimationFrame(look); }, { passive: true });
+  // A pinch on a laptop's touchpad reaches the page as Ctrl + wheel: over the PDF it zooms the PDF, not the app (as Ctrl +
+  // the mouse wheel does); a step of the wheel is about 20%, a pinch's many small steps a few % each
+  pages.addEventListener("wheel", e => {
+    if (!e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    const r = pages.getBoundingClientRect(), step = Math.max(-40, Math.min(40, e.deltaY));
+    zoom(Math.exp(-step * .006), e.clientX - r.left, e.clientY - r.top);
+  }, { passive: false });
   pages.addEventListener("keydown", e => {
     if (e.key === "PageDown" || e.key === "PageUp") { e.preventDefault(); go(current + (e.key === "PageDown" ? 1 : -1)); }
+    else if ((e.ctrlKey || e.metaKey) && ["=", "+", "-", "_", "0"].includes(e.key)) {  // the PDF's zoom, not the app's
+      e.preventDefault();
+      if (e.key === "0") fitAgain();
+      else zoom(e.key === "-" || e.key === "_" ? 1 / 1.2 : 1.2);
+    }
   });
   let resized = 0;
   new ResizeObserver(() => {

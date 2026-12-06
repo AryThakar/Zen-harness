@@ -187,3 +187,16 @@ def test_the_scripted_model_plays_its_script_and_keeps_the_requests():
 def test_wire_keeps_only_what_the_chat_api_knows():
     assert wire([{"role": "tool", "tool_call_id": "c", "content": "ok", "seconds": 2}]) == [
         {"role": "tool", "tool_call_id": "c", "content": "ok"}]
+
+
+def test_time_to_first_token_is_measured_from_the_request_to_its_first_word(monkeypatch):
+    from types import SimpleNamespace
+
+    from harness.model import client as client_module
+    ticks = iter([10.0, 12.5, 15.0])  # the request sent, its first thinking, the stream's end
+    monkeypatch.setattr(client_module, "time", SimpleNamespace(monotonic=lambda: next(ticks), time=lambda: 0.0))
+    fake = Fake(sse(chunk(prompt_progress={"total": 9, "cache": 0, "processed": 9}),  # progress is not a token
+                    chunk({"reasoning_content": "Hmm."}), chunk({"content": "Hi."}),
+                    chunk(finish="stop", timings={"prompt_n": 9, "prompt_ms": 2000})))
+    reply = client(fake).complete([{"role": "user", "content": "hi"}])
+    assert reply.usage.first_token_seconds == 2.5 and reply.usage.seconds == 5.0 and reply.usage.prompt_seconds == 2.0
