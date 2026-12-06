@@ -1,0 +1,58 @@
+{
+ "suite": "analysis",
+ "meta": {
+  "prompt": "p-fb159d38f9",
+  "model": "Qwen4-35B-A3B-UD-Q4_K_S",
+  "thinking": "high",
+  "repeats": 3
+ },
+ "summary": [
+  {
+   "case": "seasonal forecast",
+   "passed": 2,
+   "runs": 3,
+   "rate": 0.6666666666666666,
+   "ci": [
+    0.21,
+    0.94
+   ],
+   "seconds": 194.3
+  }
+ ],
+ "total": [
+  2,
+  3
+ ],
+ "runs": [
+  {
+   "case": "seasonal forecast",
+   "passed": true,
+   "note": "truth Jan-Mar [1734, 2081, 2122] within 12%: [True, True, True]",
+   "seconds": 235.2315592999803,
+   "details": {
+    "steps": 10,
+    "answer": "# Sales forecast: Jan–Mar 2026\n\n*Your file runs Jan 2023 – Dec 2025 (36 months), so \"next 3 months\" = January–March 2026. Sales grow ~26% a year with a strong Nov–Dec spike; Jan–Mar are your three weakest months relative to trend.*\n\n```stats\nJan 2026 | 1,728   (range 1,633 – 1,828)\nFeb 2026 | 2,102   (range 1,987 – 2,224)\nMar 2026 | 2,135   (range 2,018 – 2,259)\nQ1 total | 5,965   (range 5,638 – 6,312)\n```\n\n![Sales forecast Jan-Mar 2026 with 80% range](charts/sales-forecast-jan-to-mar-2026-80-range.chart.json \"wide\")\n\n## How the forecast was chosen\n\nI held out the last 6 months (Jul–Dec 2025) and compared three approaches against actuals:\n\n| Model | MAPE on holdout |\n|---|---|\n| **Log-trend + monthly seasonality** | **2.7%** |\n| Holt-Winters (damped trend) | 5.6% |\n| Seasonal naive (last year's month) | 23.9% |\n\nThe winning model fits a growing trend in log-space with a seasonal factor for each calendar month, then was refit on all 36 months. The 80% range comes from the model's residual spread (±~4% per month), widened slightly for uncertainty. In the holdout it tracked actuals closely — e.g. it called Dec 2025 at 2,695 vs 2,869 actual.\n\n## Things worth noting\n\n- **February looks unusually strong (+31% YoY)** — that's the seasonal pattern from 2025, when Feb jumped sharply. If that was a one-off, February could land nearer ~1,900.\n- The model assumes the ~26% annual growth continues. If growth slows, the upper half of the range becomes less likely.\n- If you actually meant Ja"
+   }
+  },
+  {
+   "case": "seasonal forecast",
+   "passed": true,
+   "note": "truth Jan-Mar [1734, 2081, 2122] within 12%: [True, True, True]",
+   "seconds": 158.64494999998715,
+   "details": {
+    "steps": 7,
+    "answer": "# Sales forecast: January – March 2026\n\n*Model: Holt-Winters (damped trend + seasonality) on 36 months of history, validated against a 12-month holdout.*\n\n## The forecast\n\n```stats\n1,611 | Jan 2026 (80% range: 1,511 – 1,716)\n1,980 | Feb 2026 (80% range: 1,858 – 2,110)\n2,087 | Mar 2026 (80% range: 1,958 – 2,224)\n~21%  | average YoY growth implied vs Q1 2025\n```\n\nQ1 2026 totals **~5,680**, about **22% above** Q1 2025 (4,669). Wider 95% ranges: Jan 1,461–1,775 · Feb 1,797–2,182 · Mar 1,893–2,300.\n\n![Monthly sales history and 3-month forecast](charts/monthly-sales-history-and-3-month-foreca.chart.json)\n\n## Why this model\n\nYour data has two clear features: a steady upward trend and a strong December peak (Dec 2025 hit 2,947, roughly 1.6× an average month). I tested several approaches on a 12-month holdout (2024–25):\n\n| Model | Holdout MAPE |\n|---|---|\n| **Holt-Winters, damped trend** | **5.2%** |\n| Log-trend + seasonal factors | 11.3% |\n| Seasonal naive (same month last year) | 21.8% |\n\nThe winning model captures the ~3%/month trend while damping it (growth slows gently rather than compounding), plus the monthly seasonal pattern. Its 12-month holdout errors averaged just 5%, and the 80% ranges above are built from the observed error spread (~5% per month, widened with horizon).\n\n## Caveats\n\n- **Damped trend is a judgment call**: if growth is actually accelerating (2025 was your strongest year yet), the true numbers could land in or above the upper range. If it's cooling off, expec"
+   }
+  },
+  {
+   "case": "seasonal forecast",
+   "passed": false,
+   "note": "truth Jan-Mar [1734, 2081, 2122] within 12%: [False, True, True]",
+   "seconds": 189.10735440003918,
+   "details": {
+    "steps": 7,
+    "answer": "# Sales forecast: December 2026 – February 2027\n\n*Fitted on 36 months of history (Jan 2023 – Dec 2025), validated by backtesting.*\n\n**One caveat first:** your file ends at **Dec 2025**, but the next 3 months are Dec 2026 – Feb 2027. So the forecast has to bridge a 12-month gap where history is missing — the ranges below are 80% intervals, but treat the upper end with more caution. If you have 2026 actuals, send them and I'll sharpen this.\n\n```stats\nDec 2026 | 3,486  (range 3,220 – 3,775)\nJan 2027 | 2,262  (range 2,078 – 2,462)\nFeb 2027 | 2,698  (range 2,478 – 2,936)\nTotal, next 3 months | ~8,446 (range 7,776 – 9,173)\n```\n\n![Monthly sales history with 3-month forecast and 80% range](charts/monthly-sales-history-and-3-month-foreca.chart.json)\n\n## How I got there\n\nI fitted a **log-linear trend with month-of-year seasonality** (sales growth is multiplicative, so the model runs on log sales). The backtest held out your last 12 months and predicted them blind:\n\n- Model MAPE: **4.6%** vs **21.8%** for a seasonal-naive baseline (same month last year) — the trend model is clearly the better one, so I used it.\n- Its 80% band covered 10 of the 12 held-out months (83% ≈ the intended coverage).\n\nThe pattern matches your data: a December spike (holiday season — Dec 2025 was your best month at 2,731), a dip in September, and a strong February (Chinese New Year effect visible every year: Feb consistently beats Jan by ~10–20%).\n\n## Reading the numbers\n\n- **Dec 2026 at ~3,486** is roughly Dec "
+   }
+  }
+ ]
+}

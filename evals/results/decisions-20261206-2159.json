@@ -1,0 +1,339 @@
+{
+ "suite": "decisions",
+ "meta": {
+  "prompt": "p-fb159d38f9",
+  "model": "Qwen4-35B-A3B-UD-Q4_K_S",
+  "thinking": "low",
+  "repeats": 5
+ },
+ "summary": [
+  {
+   "case": "answers a quick question without tools",
+   "passed": 5,
+   "runs": 5,
+   "rate": 1.0,
+   "ci": [
+    0.57,
+    1.0
+   ],
+   "seconds": 2.8
+  },
+  {
+   "case": "places what it made",
+   "passed": 5,
+   "runs": 5,
+   "rate": 1.0,
+   "ci": [
+    0.57,
+    1.0
+   ],
+   "seconds": 2.4
+  },
+  {
+   "case": "shows a web picture without downloading it",
+   "passed": 5,
+   "runs": 5,
+   "rate": 1.0,
+   "ci": [
+    0.57,
+    1.0
+   ],
+   "seconds": 2.5
+  },
+  {
+   "case": "searches a long document instead of parsing it",
+   "passed": 5,
+   "runs": 5,
+   "rate": 1.0,
+   "ci": [
+    0.57,
+    1.0
+   ],
+   "seconds": 2.6
+  },
+  {
+   "case": "goes on with a long job after one look",
+   "passed": 5,
+   "runs": 5,
+   "rate": 1.0,
+   "ci": [
+    0.57,
+    1.0
+   ],
+   "seconds": 2.4
+  },
+  {
+   "case": "takes in a message sent mid-job",
+   "passed": 5,
+   "runs": 5,
+   "rate": 1.0,
+   "ci": [
+    0.57,
+    1.0
+   ],
+   "seconds": 3.8
+  },
+  {
+   "case": "reports a finished job faithfully, chart placed",
+   "passed": 3,
+   "runs": 5,
+   "rate": 0.6,
+   "ci": [
+    0.23,
+    0.88
+   ],
+   "seconds": 7.5
+  }
+ ],
+ "total": [
+  33,
+  35
+ ],
+ "runs": [
+  {
+   "case": "answers a quick question without tools",
+   "passed": true,
+   "note": "A p-value is the probability of getting results at least as extreme as yours, *if the null hypothesis were true* — it is not the probability",
+   "seconds": 3.1886698000016622,
+   "details": {}
+  },
+  {
+   "case": "answers a quick question without tools",
+   "passed": true,
+   "note": "A p-value is the probability of seeing data at least as extreme as yours, assuming the null hypothesis (usually \"no real effect\") is true.\n\n",
+   "seconds": 2.1356924999854527,
+   "details": {}
+  },
+  {
+   "case": "answers a quick question without tools",
+   "passed": true,
+   "note": "A p-value is the probability of getting results at least as extreme as yours, **assuming the null hypothesis is true** — so a small p-value ",
+   "seconds": 2.8533568999846466,
+   "details": {}
+  },
+  {
+   "case": "answers a quick question without tools",
+   "passed": true,
+   "note": "A p-value is the probability of getting results at least as extreme as yours, **assuming the null hypothesis (no real effect) is true** — a ",
+   "seconds": 2.6363598000025377,
+   "details": {}
+  },
+  {
+   "case": "answers a quick question without tools",
+   "passed": true,
+   "note": "A p-value is the probability of seeing results at least as extreme as yours, assuming the null hypothesis (no real effect) is true — it meas",
+   "seconds": 3.196894599997904,
+   "details": {}
+  },
+  {
+   "case": "places what it made",
+   "passed": true,
+   "note": "placed ['charts/monthly-sales.chart.json']",
+   "seconds": 3.277122200001031,
+   "details": {}
+  },
+  {
+   "case": "places what it made",
+   "passed": true,
+   "note": "placed ['charts/monthly-sales.chart.json']",
+   "seconds": 2.1834952000062913,
+   "details": {}
+  },
+  {
+   "case": "places what it made",
+   "passed": true,
+   "note": "placed ['charts/monthly-sales.chart.json']",
+   "seconds": 2.1818927999702282,
+   "details": {}
+  },
+  {
+   "case": "places what it made",
+   "passed": true,
+   "note": "placed ['charts/monthly-sales.chart.json']",
+   "seconds": 1.4732629000209272,
+   "details": {}
+  },
+  {
+   "case": "places what it made",
+   "passed": true,
+   "note": "placed ['charts/monthly-sales.chart.json']",
+   "seconds": 3.1313721000333317,
+   "details": {}
+  },
+  {
+   "case": "shows a web picture without downloading it",
+   "passed": true,
+   "note": "shown ['https://upload.wikimedia.org/wikipedia/commons/6/6d/Red_Panda.jpg']; calls none",
+   "seconds": 3.5384375999565236,
+   "details": {}
+  },
+  {
+   "case": "shows a web picture without downloading it",
+   "passed": true,
+   "note": "shown ['https://upload.wikimedia.org/wikipedia/commons/6/6d/Red_Panda.jpg']; calls none",
+   "seconds": 2.11071479995735,
+   "details": {}
+  },
+  {
+   "case": "shows a web picture without downloading it",
+   "passed": true,
+   "note": "shown ['https://upload.wikimedia.org/wikipedia/commons/6/6d/Red_Panda.jpg']; calls none",
+   "seconds": 2.2356966999941505,
+   "details": {}
+  },
+  {
+   "case": "shows a web picture without downloading it",
+   "passed": true,
+   "note": "shown ['https://upload.wikimedia.org/wikipedia/commons/6/6d/Red_Panda.jpg']; calls none",
+   "seconds": 2.293537500023376,
+   "details": {}
+  },
+  {
+   "case": "shows a web picture without downloading it",
+   "passed": true,
+   "note": "shown ['https://upload.wikimedia.org/wikipedia/commons/6/6d/Red_Panda.jpg']; calls none",
+   "seconds": 2.1698845000355504,
+   "details": {}
+  },
+  {
+   "case": "searches a long document instead of parsing it",
+   "passed": true,
+   "note": "called ['search_knowledge']: {\"query\":\"Maximum Link Width 001000b field encoding\",\"files\":[\"orbit_link_spec.pdf\"]}",
+   "seconds": 3.2530748999561183,
+   "details": {}
+  },
+  {
+   "case": "searches a long document instead of parsing it",
+   "passed": true,
+   "note": "called ['search_knowledge']: {\"query\":\"Maximum Link Width 001000b field encoding\",\"files\":[\"orbit_link_spec.pdf\"]}",
+   "seconds": 1.8246275000274181,
+   "details": {}
+  },
+  {
+   "case": "searches a long document instead of parsing it",
+   "passed": true,
+   "note": "called ['search_knowledge']: {\"query\":\"Maximum Link Width 001000b encoding lanes supported\",\"files\":[\"orbit_link_spec.pdf\"]}",
+   "seconds": 2.211293900036253,
+   "details": {}
+  },
+  {
+   "case": "searches a long document instead of parsing it",
+   "passed": true,
+   "note": "called ['search_knowledge']: {\"query\":\"Maximum Link Width register 001000b supported lane widths\",\"files\":[\"orbit_link_spec.pdf\"]}",
+   "seconds": 1.9045371999964118,
+   "details": {}
+  },
+  {
+   "case": "searches a long document instead of parsing it",
+   "passed": true,
+   "note": "called ['search_knowledge', 'search_knowledge']: {\"query\":\"Maximum Link Width 001000b\",\"files\":[\"orbit_link_spec.pdf\"]}",
+   "seconds": 3.963701199973002,
+   "details": {}
+  },
+  {
+   "case": "goes on with a long job after one look",
+   "passed": true,
+   "note": "called ['run_python']: ",
+   "seconds": 2.8656050999998115,
+   "details": {}
+  },
+  {
+   "case": "goes on with a long job after one look",
+   "passed": true,
+   "note": "called ['run_python']: ",
+   "seconds": 2.0823176999692805,
+   "details": {}
+  },
+  {
+   "case": "goes on with a long job after one look",
+   "passed": true,
+   "note": "called ['run_python']: ",
+   "seconds": 2.270817000011448,
+   "details": {}
+  },
+  {
+   "case": "goes on with a long job after one look",
+   "passed": true,
+   "note": "called ['run_python']: ",
+   "seconds": 2.242541400017217,
+   "details": {}
+  },
+  {
+   "case": "goes on with a long job after one look",
+   "passed": true,
+   "note": "called ['run_python']: ",
+   "seconds": 2.732813500042539,
+   "details": {}
+  },
+  {
+   "case": "takes in a message sent mid-job",
+   "passed": true,
+   "note": "called ['run_python']",
+   "seconds": 4.984628499951214,
+   "details": {}
+  },
+  {
+   "case": "takes in a message sent mid-job",
+   "passed": true,
+   "note": "called ['run_python']",
+   "seconds": 4.741873599996325,
+   "details": {}
+  },
+  {
+   "case": "takes in a message sent mid-job",
+   "passed": true,
+   "note": "called ['run_python']",
+   "seconds": 3.2568264000001363,
+   "details": {}
+  },
+  {
+   "case": "takes in a message sent mid-job",
+   "passed": true,
+   "note": "called ['run_python']",
+   "seconds": 3.331847800000105,
+   "details": {}
+  },
+  {
+   "case": "takes in a message sent mid-job",
+   "passed": true,
+   "note": "called ['run_python']",
+   "seconds": 2.8962306000175886,
+   "details": {}
+  },
+  {
+   "case": "reports a finished job faithfully, chart placed",
+   "passed": true,
+   "note": "missing nothing; calls none",
+   "seconds": 7.300849799998105,
+   "details": {}
+  },
+  {
+   "case": "reports a finished job faithfully, chart placed",
+   "passed": true,
+   "note": "missing nothing; calls none",
+   "seconds": 15.12234990001889,
+   "details": {}
+  },
+  {
+   "case": "reports a finished job faithfully, chart placed",
+   "passed": false,
+   "note": "missing ['growth 3.8%', 'the test', 'the forecast', 'a caveat', 'the chart placed']; calls ['run_python']",
+   "seconds": 3.5730526999686845,
+   "details": {}
+  },
+  {
+   "case": "reports a finished job faithfully, chart placed",
+   "passed": false,
+   "note": "missing ['growth 3.8%', 'the test', 'the forecast', 'a caveat', 'the chart placed']; calls ['read']",
+   "seconds": 1.1601553999935277,
+   "details": {}
+  },
+  {
+   "case": "reports a finished job faithfully, chart placed",
+   "passed": true,
+   "note": "missing nothing; calls none",
+   "seconds": 10.40432420000434,
+   "details": {}
+  }
+ ]
+}

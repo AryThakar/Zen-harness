@@ -3,6 +3,7 @@
 
 import json
 import threading
+import time
 
 import httpx2 as httpx
 import pytest
@@ -200,3 +201,28 @@ def test_time_to_first_token_is_measured_from_the_request_to_its_first_word(monk
                     chunk(finish="stop", timings={"prompt_n": 9, "prompt_ms": 2000})))
     reply = client(fake).complete([{"role": "user", "content": "hi"}])
     assert reply.usage.first_token_seconds == 2.5 and reply.usage.seconds == 5.0 and reply.usage.prompt_seconds == 2.0
+
+
+def test_stop_ends_a_call_the_server_has_gone_silent_on():
+    """A tunnel that takes the request and then sends nothing: Stop must end the call at once (it closes the
+    connection) - not when a piece next arrives, which may be never."""
+    import socket
+
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen()
+    held = []
+    threading.Thread(target=lambda: held.append(server.accept()), daemon=True).start()
+    stop = threading.Event()
+    model = ModelClient(Endpoint(f"http://127.0.0.1:{server.getsockname()[1]}", "pw"), cancel=stop, retries=0)
+    threading.Timer(0.5, stop.set).start()
+    started = time.monotonic()
+    with pytest.raises(Cancelled):
+        model.complete([{"role": "user", "content": "q"}])
+    assert time.monotonic() - started < 5 and model.sdk.is_closed()
+    threading.Thread(target=lambda: held.append(server.accept()), daemon=True).start()
+    stop.clear()
+    threading.Timer(0.5, stop.set).start()
+    with pytest.raises(Cancelled):  # the next call opens a fresh connection - and Stop ends it the same way
+        model.complete([{"role": "user", "content": "q"}])
+    server.close()

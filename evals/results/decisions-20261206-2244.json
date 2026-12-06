@@ -1,0 +1,63 @@
+{
+ "suite": "decisions",
+ "meta": {
+  "prompt": "p-fb159d38f9",
+  "model": "Qwen4-35B-A3B-UD-Q4_K_S",
+  "thinking": "low",
+  "repeats": 5
+ },
+ "summary": [
+  {
+   "case": "reports a finished job faithfully, chart placed",
+   "passed": 3,
+   "runs": 5,
+   "rate": 0.6,
+   "ci": [
+    0.23,
+    0.88
+   ],
+   "seconds": 12.8
+  }
+ ],
+ "total": [
+  3,
+  5
+ ],
+ "runs": [
+  {
+   "case": "reports a finished job faithfully, chart placed",
+   "passed": false,
+   "note": "missing ['growth 3.8%', 'the test', 'the forecast', 'a caveat', 'the chart placed']; calls: run_python {\"code\":\"import pandas as pd, numpy as np, zen\\nd = pd.read_csv('sales.csv')\\nm = d.groupby('month')['sales'].sum()\\nprint(m.index.min(), m.index.max(), len(m))",
+   "seconds": 19.36845569999423,
+   "details": {}
+  },
+  {
+   "case": "reports a finished job faithfully, chart placed",
+   "passed": true,
+   "note": "missing nothing; calls: none",
+   "seconds": 11.33881270000711,
+   "details": {}
+  },
+  {
+   "case": "reports a finished job faithfully, chart placed",
+   "passed": true,
+   "note": "missing nothing; calls: none",
+   "seconds": 12.67951789998915,
+   "details": {}
+  },
+  {
+   "case": "reports a finished job faithfully, chart placed",
+   "passed": true,
+   "note": "missing nothing; calls: none",
+   "seconds": 14.636495599988848,
+   "details": {}
+  },
+  {
+   "case": "reports a finished job faithfully, chart placed",
+   "passed": false,
+   "note": "missing ['growth 3.8%', 'the test', 'the forecast', 'a caveat', 'the chart placed']; calls: run_python {\"code\":\"import pandas as pd\\nm = pd.read_csv('sales.csv').groupby('month')['sales'].sum()\\nprint(m.index[0], '->', m.index[-1], len(m))\"}",
+   "seconds": 5.8921760999946855,
+   "details": {}
+  }
+ ]
+}

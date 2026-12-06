@@ -114,3 +114,16 @@ def test_measuring_suites_report_a_table_not_a_pass_rate(tmp_path, monkeypatch):
     md = common.report("speed", runs, {"table": speed.table(runs)}).read_text(encoding="utf-8")
     assert "| 4k | 3,998 | 3.9 s (1,025/s) | 4.1 s | 0.4 s | 45.0 tokens/s |" in md
     assert "Total" not in md and "95% CI" not in md
+
+
+def test_the_forecast_grader_binds_each_value_to_its_month(tmp_path):
+    """Measured 2026-12-06: sales near 2,000 let a month's line pass on its year (2026 is within 12% of 2,081)."""
+    _, grade = analysis.job_forecast(tmp_path, np.random.default_rng(100))
+    import pandas as pd
+    end = pd.Timestamp.today().to_period("M") - 1
+    truth = [10_000 * 1.02 ** (35 + i) * {1: .85, 11: 1.15, 12: 1.4}.get((end + i).month, 1) for i in (1, 2, 3)]
+    table = "\n".join(f"| {(end + i).strftime('%b %Y')} | {v * 1.05:,.0f} |" for i, v in zip((1, 2, 3), truth))
+    assert grade(table, False)[0]
+    assert not grade(f"Next three months: {', '.join((end + i).strftime('%B %Y') for i in (1, 2, 3))}.", False)[0]
+    swapped = table.replace((end + 1).strftime("%b"), "Xxx")  # a right value on a line without its month
+    assert not grade(swapped, False)[0]

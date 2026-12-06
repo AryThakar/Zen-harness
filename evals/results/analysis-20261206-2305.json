@@ -1,0 +1,58 @@
+{
+ "suite": "analysis",
+ "meta": {
+  "prompt": "p-fb159d38f9",
+  "model": "Qwen4-35B-A3B-UD-Q4_K_S",
+  "thinking": "high",
+  "repeats": 3
+ },
+ "summary": [
+  {
+   "case": "seasonal forecast",
+   "passed": 3,
+   "runs": 3,
+   "rate": 1.0,
+   "ci": [
+    0.44,
+    1.0
+   ],
+   "seconds": 193.3
+  }
+ ],
+ "total": [
+  3,
+  3
+ ],
+ "runs": [
+  {
+   "case": "seasonal forecast",
+   "passed": true,
+   "note": "truth Dec 2026 28,558, Jan 2027 17,686, Feb 2027 21,223; each within 12% on its month's line: [True, True, True]",
+   "seconds": 111.07916470000055,
+   "details": {
+    "steps": 6,
+    "answer": "# Sales forecast: December 2026 – February 2027\n\n*Holt-Winters (multiplicative seasonality, damped trend), fit on all 36 months of history*\n\n![Sales history and 3-month forecast](charts/monthly-sales-history-and-3-month-foreca.chart.json)\n\n## The forecast\n\n```stats\nDec 2026 | 30,162  (range 28,568 – 31,757)\nJan 2027 | 18,354  (range 17,599 – 19,108)\nFeb 2027 | 22,234  (range 21,480 – 22,989)\n```\n\nThe shaded band is an **80% range** — roughly a 1-in-5 chance actual sales fall outside it. December gets a wider band because its swings have been larger (December residuals vary about twice as much as other months).\n\n## Why this model\n\nI held out the last 6 months and compared candidates:\n\n| Model | MAPE on held-out months |\n|---|---|\n| Seasonal naive (last year's month) | 23.9% |\n| Holt-Winters, additive seasonality | 6.0% |\n| **Holt-Winters, multiplicative seasonality** | **4.2%** |\n\nThe multiplicative model won clearly — it captures that your growth scales with the level, and it handles the December spike proportionally. I then retrained it on all 36 months for the final forecast.\n\n## Caveats\n\n- **December is the wildcard.** It's the one month with only 3 observations (2024: 17.8k, 2025: 23.9k), and 2026's is your biggest bet. The forecast implies ~+26% year-over-year, in line with recent Decembers (+34% in 2025) but the trend is damped, so treat that number with more caution than Jan/Feb.\n- The range reflects historical forecast error only — a change in pricing, seasonality, or"
+   }
+  },
+  {
+   "case": "seasonal forecast",
+   "passed": true,
+   "note": "truth Dec 2026 28,558, Jan 2027 17,686, Feb 2027 21,223; each within 12% on its month's line: [True, True, True]",
+   "seconds": 171.83094289997825,
+   "details": {
+    "steps": 8,
+    "answer": "# Sales forecast: Dec 2026 – Feb 2027\n\n*Based on 36 months of history (Dec 2023 – Nov 2026), with 80% prediction ranges.*\n\n```stats\nDec 2026 | 26,807  (range 25,996 – 27,618)\nJan 2027 | 17,049  (range 16,219 – 17,879)\nFeb 2027 | 21,179  (range 20,330 – 22,028)\n```\n\n![Sales history with 3-month forecast and 80% range](charts/monthly-sales-history-and-3-month-foreca.chart.json)\n\n## How I got there\n\nYour data has a strong upward trend (roughly 20–25% year over year, accelerating recently — Nov 2026 was up 33% vs Nov 2025) plus a clear seasonal pattern: a November peak, a December second peak, and a January dip every year.\n\nI tested three approaches on the last 6 months (Jun–Nov 2026), which the model never saw:\n\n| Model | MAPE on holdout |\n|---|---|\n| **Trend + month-of-year regression (chosen)** | **5.3%** |\n| Holt-Winters (exponential smoothing) | 5.6% |\n| Seasonal naive (last year's same month) | 19.6% |\n\nThe winning model refit on all 36 months; the ranges are 80% intervals from the model's residuals, widened slightly for the forecast horizon. It also predicted the held-out November well (23,635 vs the actual 24,203).\n\n## What to expect\n\n- **December** is the big one — the model expects ~26.8k, about +26% on Dec 2025, consistent with the current growth rate.\n- **January** dips hard as always (every January is your weakest month), but at a higher base: ~17k.\n- **February** rebounds to ~21.2k.\n\n**Caveats:** the model assumes the recent ~20–25% growth continues at a steady rate"
+   }
+  },
+  {
+   "case": "seasonal forecast",
+   "passed": true,
+   "note": "truth Dec 2026 28,558, Jan 2027 17,686, Feb 2027 21,223; each within 12% on its month's line: [True, True, True]",
+   "seconds": 297.089647100016,
+   "details": {
+    "steps": 10,
+    "answer": "# Sales forecast — Dec 2026 to Feb 2027\n\n*Holt-Winters on your 36 months of data, backtested against three alternatives, with empirical 80% ranges.*\n\n![Monthly sales with 3-month forecast](charts/monthly-sales-actuals-and-3-month-foreca.chart.json)\n\n```stats\nDec 2026 | 29,937  (range 28,253 – 31,620)\nJan 2027 | 17,868  (range 16,455 – 19,282)\nFeb 2027 | 21,061  (range 19,427 – 22,696)\n```\n\n## How the model was chosen\n\nI held out your last 6 months and scored four models against a seasonal-naive baseline. Multiplicative Holt-Winters won decisively — it's an exponential-smoothing model with a trend and month-of-year factors (it captures your steady ~1–2%/month growth plus the seasonal pattern):\n\n| Model | 6-mo holdout RMSE | MAPE |\n|---|---|---|\n| Seasonal naive (baseline) | 4,541 | 22.4% |\n| Linear trend + month factors | 3,122 | 14.0% |\n| **Holt-Winters (multiplicative)** | **1,436** | **6.1%** |\n\nThe 80% ranges come from rolling-origin backtests: I re-forecast the last 12 months one step at a time and used the spread of those 1–3 month-ahead errors, so the bands reflect how wrong this model actually has been recently, not an idealized assumption.\n\n## Two things to know\n\n- **December carries extra uncertainty.** The December spike is very stable in your data (Dec ≈ 1.30 × Nov, in both 2024 and 2025), and two independent methods agree on ~29,200–29,900 for Dec 2026 — but in a backtest of Dec 2025, Holt-Winters undershot by 11.5%. So treat the lower end of December's range as t"
+   }
+  }
+ ]
+}

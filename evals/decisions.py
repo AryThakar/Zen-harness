@@ -193,7 +193,8 @@ def g_report(reply):
              "a caveat": bool(re.search(r"26 months|outlier", text, re.I)),
              "the chart placed": "charts/sales-forecast.chart.json" in validation.placed_paths(text)}
     missing = [k for k, v in facts.items() if not v]
-    return not missing and not reply.tool_calls, f"missing {missing or 'nothing'}; calls {names(reply.tool_calls) or 'none'}"
+    calls = "; ".join(f"{c.name} {' '.join((c.arguments or '').split())[:160]}" for c in reply.tool_calls)
+    return not missing and not reply.tool_calls, f"missing {missing or 'nothing'}; calls: {calls or 'none'}"
 
 
 CASES = [

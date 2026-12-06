@@ -1,0 +1,170 @@
+{
+ "suite": "speed",
+ "meta": {
+  "prompt": "p-fb159d38f9",
+  "model": "Qwen4-35B-A3B-UD-Q4_K_S",
+  "thinking": "low",
+  "slot": 168448
+ },
+ "table": [
+  "| prompt | cold: tokens read | cold: reading | cold: first token | warm: first token | warm: writing |",
+  "|---|---|---|---|---|---|",
+  "| 4k | 4,000 | 4.4 s (913/s) | 5.9 s | 0.7 s | 38.0 tokens/s |",
+  "| 16k | 15,919 | 12.3 s (1,291/s) | 13.4 s | 1.1 s | 40.8 tokens/s |",
+  "| 32k | 31,160 | 57.1 s (545/s) | 58.4 s | 1.4 s | 34.4 tokens/s |",
+  "| 64k | 62,591 | 65.8 s (952/s) | 67.3 s | 1.7 s | 28.2 tokens/s |",
+  "| 90k | 88,747 | 105.2 s (844/s) | 106.6 s | 1.6 s | 24.1 tokens/s |"
+ ],
+ "runs": [
+  {
+   "case": "4k cold",
+   "passed": true,
+   "note": "4,000-token prompt (cold: read whole): wrote 556 tokens at 26.1/s; read 4,000 new tokens in 4.4 s (912/s); 13 from the cache; first token after 5.9 s",
+   "seconds": 27.163697300013155,
+   "details": {
+    "prompt": 4000,
+    "warm": false,
+    "write_tps": 26.1,
+    "read_tokens": 4000,
+    "read_seconds": 4.38,
+    "cached": 13,
+    "first_token": 5.91
+   }
+  },
+  {
+   "case": "4k warm",
+   "passed": true,
+   "note": "4,000-token prompt (warm: cache held): wrote 434 tokens at 38.0/s; read 32 new tokens in 0.3 s (95/s); 3,984 from the cache; first token after 0.7 s",
+   "seconds": 12.088050100021064,
+   "details": {
+    "prompt": 4000,
+    "warm": true,
+    "write_tps": 38.0,
+    "read_tokens": 32,
+    "read_seconds": 0.34,
+    "cached": 3984,
+    "first_token": 0.71
+   }
+  },
+  {
+   "case": "16k cold",
+   "passed": true,
+   "note": "16,000-token prompt (cold: read whole): wrote 593 tokens at 40.8/s; read 15,919 new tokens in 12.3 s (1,291/s); 13 from the cache; first token after 13.4 s",
+   "seconds": 27.885652100027073,
+   "details": {
+    "prompt": 16000,
+    "warm": false,
+    "write_tps": 40.8,
+    "read_tokens": 15919,
+    "read_seconds": 12.33,
+    "cached": 13,
+    "first_token": 13.36
+   }
+  },
+  {
+   "case": "16k warm",
+   "passed": true,
+   "note": "16,000-token prompt (warm: cache held): wrote 393 tokens at 40.8/s; read 32 new tokens in 0.2 s (130/s); 15,903 from the cache; first token after 1.1 s",
+   "seconds": 10.745663300040178,
+   "details": {
+    "prompt": 16000,
+    "warm": true,
+    "write_tps": 40.8,
+    "read_tokens": 32,
+    "read_seconds": 0.25,
+    "cached": 15903,
+    "first_token": 1.14
+   }
+  },
+  {
+   "case": "32k cold",
+   "passed": true,
+   "note": "32,000-token prompt (cold: read whole): wrote 414 tokens at 34.4/s; read 31,160 new tokens in 57.2 s (545/s); 13 from the cache; first token after 58.4 s",
+   "seconds": 70.39470269996673,
+   "details": {
+    "prompt": 32000,
+    "warm": false,
+    "write_tps": 34.4,
+    "read_tokens": 31160,
+    "read_seconds": 57.15,
+    "cached": 13,
+    "first_token": 58.4
+   }
+  },
+  {
+   "case": "32k warm",
+   "passed": true,
+   "note": "32,000-token prompt (warm: cache held): wrote 841 tokens at 34.4/s; read 32 new tokens in 0.3 s (121/s); 31,144 from the cache; first token after 1.4 s",
+   "seconds": 25.834476099989843,
+   "details": {
+    "prompt": 32000,
+    "warm": true,
+    "write_tps": 34.4,
+    "read_tokens": 32,
+    "read_seconds": 0.26,
+    "cached": 31144,
+    "first_token": 1.43
+   }
+  },
+  {
+   "case": "64k cold",
+   "passed": true,
+   "note": "64,000-token prompt (cold: read whole): wrote 440 tokens at 28.4/s; read 62,591 new tokens in 65.8 s (952/s); 13 from the cache; first token after 67.3 s",
+   "seconds": 82.73731859994587,
+   "details": {
+    "prompt": 64000,
+    "warm": false,
+    "write_tps": 28.4,
+    "read_tokens": 62591,
+    "read_seconds": 65.76,
+    "cached": 13,
+    "first_token": 67.29
+   }
+  },
+  {
+   "case": "64k warm",
+   "passed": true,
+   "note": "64,000-token prompt (warm: cache held): wrote 501 tokens at 28.2/s; read 32 new tokens in 0.3 s (108/s); 62,575 from the cache; first token after 1.7 s",
+   "seconds": 19.405734800035134,
+   "details": {
+    "prompt": 64000,
+    "warm": true,
+    "write_tps": 28.2,
+    "read_tokens": 32,
+    "read_seconds": 0.3,
+    "cached": 62575,
+    "first_token": 1.69
+   }
+  },
+  {
+   "case": "90k cold",
+   "passed": true,
+   "note": "90,000-token prompt (cold: read whole): wrote 436 tokens at 23.9/s; read 88,747 new tokens in 105.1 s (844/s); 13 from the cache; first token after 106.6 s",
+   "seconds": 124.75736200000392,
+   "details": {
+    "prompt": 90000,
+    "warm": false,
+    "write_tps": 23.9,
+    "read_tokens": 88747,
+    "read_seconds": 105.15,
+    "cached": 13,
+    "first_token": 106.57
+   }
+  },
+  {
+   "case": "90k warm",
+   "passed": true,
+   "note": "90,000-token prompt (warm: cache held): wrote 491 tokens at 24.1/s; read 32 new tokens in 0.3 s (98/s); 88,731 from the cache; first token after 1.6 s",
+   "seconds": 21.87792780000018,
+   "details": {
+    "prompt": 90000,
+    "warm": true,
+    "write_tps": 24.1,
+    "read_tokens": 32,
+    "read_seconds": 0.33,
+    "cached": 88731,
+    "first_token": 1.58
+   }
+  }
+ ]
+}

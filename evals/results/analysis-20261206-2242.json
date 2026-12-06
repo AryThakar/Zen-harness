@@ -1,0 +1,263 @@
+{
+ "suite": "analysis",
+ "meta": {
+  "prompt": "p-fb159d38f9",
+  "model": "Qwen4-35B-A3B-UD-Q4_K_S",
+  "thinking": "high",
+  "repeats": 3
+ },
+ "summary": [
+  {
+   "case": "A/B test",
+   "passed": 3,
+   "runs": 3,
+   "rate": 1.0,
+   "ci": [
+    0.44,
+    1.0
+   ],
+   "seconds": 94.5
+  },
+  {
+   "case": "group difference",
+   "passed": 3,
+   "runs": 3,
+   "rate": 1.0,
+   "ci": [
+    0.44,
+    1.0
+   ],
+   "seconds": 102.6
+  },
+  {
+   "case": "seasonal forecast",
+   "passed": 2,
+   "runs": 3,
+   "rate": 0.6666666666666666,
+   "ci": [
+    0.21,
+    0.94
+   ],
+   "seconds": 451.3
+  },
+  {
+   "case": "drivers of churn",
+   "passed": 3,
+   "runs": 3,
+   "rate": 1.0,
+   "ci": [
+    0.44,
+    1.0
+   ],
+   "seconds": 157.0
+  },
+  {
+   "case": "messy European export",
+   "passed": 3,
+   "runs": 3,
+   "rate": 1.0,
+   "ci": [
+    0.44,
+    1.0
+   ],
+   "seconds": 20.0
+  },
+  {
+   "case": "dates that read both ways",
+   "passed": 3,
+   "runs": 3,
+   "rate": 1.0,
+   "ci": [
+    0.44,
+    1.0
+   ],
+   "seconds": 35.9
+  }
+ ],
+ "total": [
+  17,
+  18
+ ],
+ "runs": [
+  {
+   "case": "A/B test",
+   "passed": true,
+   "note": "rates A 10.12% B 11.65% found: True; significance right: True",
+   "seconds": 74.68479369999841,
+   "details": {
+    "steps": 5,
+    "answer": "**Short answer: B does look genuinely better, but the evidence is moderate — not ironclad.** Here's what your 8,000 users (4,000 per variant) show:\n\n```stats\n10.13% | Variant A conversion (405 of 4,000)\n11.65% | Variant B conversion (466 of 4,000)\n+15%   | relative lift for B\np = 0.029 | two-proportion test (chi-square gives the same)\n```\n\n![Signup conversion by variant](charts/signup-conversion-rate.chart.json)\n\n## Is it chance?\n\nA two-proportion z-test gives **z = 2.19, p = 0.029** (Fisher's exact agrees, p = 0.031). So if B and A were actually identical, you'd see a gap this big about **3 times in 100** purely by chance — that's below the usual 5% cutoff, so B's win is statistically significant.\n\nBut look at the uncertainty: the 95% confidence interval on the difference is **+0.16 to +2.89 percentage points**. The bottom edge is barely above zero, meaning the true effect could be almost nothing. At n = 4,000 per group this test only had about 55–60% power to catch an effect this size — so it's not surprising the evidence is thin.\n\n## What I'd do\n\n- **Don't call it settled yet.** To confirm a ~1.5-point lift with confidence (80% power, 5% significance), you'd need roughly **6,500 users per group** — about 2,500 more than you have. Extending the test (without peeking and stopping early each day) would firm this up quickly.\n- **Watch for the classic traps:** if this is one of several metrics or variants you compared, a p of 0.029 is much weaker; and stopping a test as soon as"
+   }
+  },
+  {
+   "case": "A/B test",
+   "passed": true,
+   "note": "rates A 10.12% B 13.05% found: True; significance right: True",
+   "seconds": 98.24263809999684,
+   "details": {
+    "steps": 4,
+    "answer": "# B wins — and it's almost certainly not chance\n\n*Analysis of all 8,000 rows in ab_test.csv: 4,000 per variant, no duplicates or missing values.*\n\n```stats\n10.1% | Variant A conversion rate (405 of 4,000)\n13.1% | Variant B conversion rate (522 of 4,000)\n+2.9 pts | Difference — a 29% relative lift\np ≈ 0.00004 | Two-proportion z-test (also confirmed by Fisher's exact test)\n```\n\n![Signup conversion rate by variant](charts/signup-conversion-rate.chart.json)\n\n## Why chance is unlikely\n\nIf A and B were truly identical, a gap this large would appear in only about **4 in 100,000** runs — that's the p-value. The 95% confidence interval on the difference is **+1.5 to +4.3 percentage points**, which excludes zero entirely: the data are consistent with B being better, but not with the two pages being equal.\n\nThe split is also clean (exactly 50/50 traffic), so there's no allocation imbalance driving the result.\n\n## How to read it\n\n- **Statistically significant:** yes, decisively. With ~800 visitors per group at this rate you'd usually need far more data; here the effect (10.1% → 13.1%) is large enough that the test had ~98% power to detect it.\n- **Practically:** B adds roughly 3 more signups per 100 visitors. If the pages cost the same to run, shipping B is well justified.\n- **One caveat:** this is one snapshot. If the test is still running, don't stop early on peeking — but if the sample above is the full pre-registered run, you can call it.\n\n**Bottom line:** variant B is genuinely bette"
+   }
+  },
+  {
+   "case": "A/B test",
+   "passed": true,
+   "note": "rates A 10.57% B 12.43% found: True; significance right: True",
+   "seconds": 110.68480310001178,
+   "details": {
+    "steps": 4,
+    "answer": "# Is variant B really better? Yes — probably, but it's a modest lift\n\n*8,000 users, exactly split 4,000/4,000 — the test is clean, so this is a proper two-proportion comparison.*\n\n```stats\n10.6%  | conversion, variant A (423 of 4,000)\n12.4%  | conversion, variant B (497 of 4,000)\n+1.85 pp | absolute lift for B (95% CI: +0.45 to +3.25 pp)\n+17.5%   | relative lift for B\np = 0.010 | two-proportion test — significant at the usual 5% bar\n99.5%   | Bayesian posterior probability that B > A\n```\n\n![Conversion rate by variant](charts/signup-conversion-rate.chart.json)\n\n## What the numbers say\n\nB converted **12.4%** vs A's **10.6%** — a difference of 1.85 percentage points. A two-proportion z-test (chi-square equivalent) gives **p ≈ 0.010**, so if the variants were truly identical, a gap this large would show up only about **1 in 100** experiments by chance. The 95% confidence interval for the difference, **+0.45 to +3.25 pp**, doesn't include zero — and a quick Bayesian check puts the probability that B is genuinely better at **~99.5%**. The randomization also looks sound: perfect 50/50 split, no duplicate users.\n\n## The honest caveats\n\n- **It's not overwhelming evidence.** p = 0.01 is significant but not dramatic — if you peeked at this result before committing to a fixed sample size, or ran several variants, the real p is higher. And the lower bound of the CI (+0.45 pp) is a pretty small win.\n- **Statistical ≠ big.** B's +17.5% relative lift may or may not move revenue meaningfully "
+   }
+  },
+  {
+   "case": "group difference",
+   "passed": true,
+   "note": "East named: True; called real: True",
+   "seconds": 120.56413049995899,
+   "details": {
+    "steps": 6,
+    "answer": "**Yes — it's a real difference, not noise. East stands out.**\n\n## What the data shows\n\nAmong your 1,200 customers, **East customers spend more than everyone else**, and the difference is highly significant — the odds of this happening by chance are about 1 in 30 million (Kruskal–Wallis H = 37.6, p ≈ 3.5×10⁻⁸, a rank-based test suited to spend data this skewed).\n\n```stats\nEast median | $47.38 (vs ~$32–34 elsewhere)\nEast mean   | $60.56 (vs $45–48 elsewhere)\nEast vs others | p ≈ 10⁻⁹ — East alone is significantly higher\nEffect size | small-to-moderate (rank-biserial ≈ 0.23)\n```\n\n![Median spend by region](charts/median-spend-by-region-usd.chart.json)\n\n## Where East stands out — and where it doesn't\n\nThe pairwise comparisons (Mann–Whitney, Holm-corrected) split the regions cleanly:\n\n- **East beats West, South, and North** — all adjusted p < 0.0001\n- **West, North, and South are statistically indistinguishable from each other** (p ≥ 0.72) — their differences are pure noise\n\nSo it's not a gradient across regions; it's one region apart from the rest. East customers also have the widest spread (one $439 whale), but the gap holds even after trimming outliers — a winsorized mean still puts East at $59 vs ~$45 elsewhere, so it isn't driven by a few big spenders.\n\nOne caveat worth seeing: the effect is significant but not huge. Looking at individual customers:\n\n![Spend per customer by region](charts/spend-per-customer-by-region-capped-at-3.chart.json)\n\nThe distributions overlap heavily —"
+   }
+  },
+  {
+   "case": "group difference",
+   "passed": true,
+   "note": "East named: True; called real: True",
+   "seconds": 81.26526190002915,
+   "details": {
+    "steps": 6,
+    "answer": "**It's real, not noise — and East stands out.** Spend is strongly right-skewed (skew ≈ 3.3, from ₹3.46 up to ₹489), so I used a Kruskal–Wallis test rather than comparing raw means. It comes out significant: H = 24.1, p ≈ 0.00002 across the 1,200 customers.\n\n## Where the difference is\n\n```stats\nEast   | mean 62.66  (median 42.82) — highest\nWest   | mean 49.34  (median 33.35)\nNorth  | mean 43.70  (median 31.25)\nSouth  | mean 41.44  (median 33.52) — lowest\n```\n\nPairwise Mann–Whitney tests (Holm-corrected for 6 comparisons) show the pattern is clean:\n\n| Comparison | p (adjusted) | Cliff's δ |\n|---|---|---|\n| East vs North | 0.00007 | +0.21 |\n| East vs South | 0.0001 | +0.20 |\n| East vs West | 0.002 | +0.17 |\n| West vs North | 1.0 | — |\n| South vs North / South vs West | 1.0 | — |\n\n**East customers spend more than all three other regions**, and North, South and West are statistically indistinguishable from each other. Bootstrap 95% CIs on the means back this up: East [55.5, 70.7] doesn't overlap North or South at all; West's [43.9, 55.4] overlaps the others, so its \"second place\" is the shakiest claim.\n\n![Median spend by region](charts/median-spend-by-region-customers-csv.chart.json)\n\n![Average spend per customer by region](charts/average-spend-per-customer-by-region.chart.json)\n\nOne caveat: the effect is genuine but modest in size — Cliff's δ ≈ 0.2 and ε² ≈ 0.02 mean region explains only a small slice of the variation in individual spend. East *tends* to spend more; it doesn't le"
+   }
+  },
+  {
+   "case": "group difference",
+   "passed": true,
+   "note": "East named: True; called real: True",
+   "seconds": 106.060161100002,
+   "details": {
+    "steps": 5,
+    "answer": "**Yes — it's real, not noise, and East is the region that stands out.**\n\nAcross the 1,200 customers in `customers.csv`, a Kruskal–Wallis test (right for skewed spend data) finds a significant difference between regions: **H = 27.7, p ≈ 4×10⁻⁶**. Pairwise Mann–Whitney tests (Holm-corrected) show the difference isn't spread evenly — it's entirely about East:\n\n| Pair | Holm-corrected p | Verdict |\n|---|---|---|\n| East vs North | 2.9×10⁻⁵ | East higher ✓ |\n| East vs South | 9.1×10⁻⁵ | East higher ✓ |\n| East vs West | 4.6×10⁻⁴ | East higher ✓ |\n| West vs South | 1.0 | not significant |\n| North vs West | 1.0 | not significant |\n| North vs South | 1.0 | not significant |\n\n![Spend by region](work/box_spend.png \"wide\")\n\n```stats\nEast median | 41.22 (highest)\nNorth / South / West medians | 31.7 / 31.8 / 33.2 (all similar)\nEast mean | 60.51 vs ~42–47 elsewhere\nKruskal–Wallis p | 4×10⁻⁶\n```\n\n**A couple of caveats on how big the difference is.** The effect size is small-to-modest (ε² ≈ 0.02): pick any East customer at random and they're only about 60% likely to spend more than a customer from another region. And East's high *mean* is inflated by a few extreme outliers (its top spender is 538); the cleaner picture is the median, where East sits at 41 vs ~32–33 for the others — a consistent bump, not a gulf.\n\nSo: North, South and West are statistically indistinguishable from each other; East genuinely spends more."
+   }
+  },
+  {
+   "case": "seasonal forecast",
+   "passed": true,
+   "note": "truth Jan-Mar [1734, 2081, 2122] within 12%: [True, True, True]",
+   "seconds": 182.79543549998198,
+   "details": {
+    "steps": 8,
+    "answer": "# Sales forecast: Jan–Mar 2026\n\n*Holt-Winters with multiplicative seasonality, chosen over a seasonal-naive baseline by backtesting on the last 6 months.*\n\nYour data ends at **Dec 2025**, so I forecast the next three months of the series — January through March 2026. (If your file is a year behind and you meant 2027, let me know and I'll extend it.)\n\n## The numbers\n\n```stats\n~1,906 | Jan 2026 forecast (range 1,777–2,036)\n~2,251 | Feb 2026 forecast (range 2,122–2,381)\n~2,312 | Mar 2026 forecast (range 2,183–2,442)\n~6,470 | Q1 2026 total forecast, ≈ +18% vs Q1 2025\n```\n\n| Month | Forecast | 80% range |\n|---|---:|---|\n| Jan 2026 | 1,906 | 1,777 – 2,036 |\n| Feb 2026 | 2,251 | 2,122 – 2,381 |\n| Mar 2026 | 2,312 | 2,183 – 2,442 |\n\n![Monthly sales with 3-month forecast and 80% range](charts/monthly-sales-actuals-3-month-forecast-a.chart.json)\n\n## How I got there\n\n- **Model choice, tested not guessed.** I held out the last 6 months: Holt-Winters beat the seasonal-naive baseline decisively — **5.2% vs 23.9% MAPE** — and a multiplicative-seasonal version was best still (**4.2% MAPE**), which fits your data well since the seasonal swings grow with the level (Dec 2023: 1,698 → Dec 2025: 2,869).\n- **Bias correction.** A rolling-origin backtest (10 origins, 3 steps ahead) showed the model systematically under-forecasts by ~103 units, so I added that back into the point forecasts.\n- **The range is honest.** It's an 80% interval built from the backtest's actual 3-step errors (σ ≈ 101): rough"
+   }
+  },
+  {
+   "case": "seasonal forecast",
+   "passed": true,
+   "note": "truth Jan-Mar [1734, 2081, 2122] within 12%: [True, True, True]",
+   "seconds": 210.5368015000131,
+   "details": {
+    "steps": 9,
+    "answer": "# Sales forecast — Jan to Mar 2026\n\n*Holt-Winters (multiplicative seasonality) fit on your 36 months of data, backtested against a seasonal-naive baseline.*\n\n![Monthly sales history and 3-month forecast with 80% range](charts/monthly-sales-actual-3-month-forecast-80.chart.json)\n\n## The forecast\n\n```stats\nJan 2026 | 1,629  (range 1,520 – 1,740)\nFeb 2026 | 2,031  (range 1,880 – 2,182)\nMar 2026 | 2,096  (range 1,922 – 2,271)\nQ1 total | ~5,756, up ~23% vs Q1 2025\n```\n\nEach month is up roughly 23–26% year-over-year, consistent with the trend you've held since 2023 (Jan 2024→2025 was +28%). The dip from February to March… actually doesn't appear — your pattern is a steady climb with a December spike, so Q1 2026 simply continues the ramp.\n\n## Why this model\n\nI held out the last three months (Oct–Dec 2025 — the hardest stretch, since it contains the December peak) and scored three candidates:\n\n| Model | Backtest MAPE |\n|---|---|\n| **Holt-Winters multiplicative** | **5.1%** |\n| Linear trend × seasonal index | 9.9% |\n| Seasonal naive (same month last year) | 20.8% |\n\nHolt-Winters clearly wins, so it's the one used for the final forecast. The ranges come from 5,000 stochastic simulations of the fitted model, taking the 10th–90th percentiles.\n\n**Caveats:** the range reflects the model's own residual noise, so treat it as somewhat tight — one bad month (or a big promotion) could blow past it. And with only three Decembers of history, the seasonal shape is estimated from few observations; "
+   }
+  },
+  {
+   "case": "seasonal forecast",
+   "passed": false,
+   "note": "ended timed out: None",
+   "seconds": 960.6537395999767,
+   "details": {
+    "steps": 0,
+    "answer": "Small bug in my dummy-column alignment — fixing:"
+   }
+  },
+  {
+   "case": "drivers of churn",
+   "passed": true,
+   "note": "support_calls top: True; a quality metric: True",
+   "seconds": 192.55424179998226,
+   "details": {
+    "steps": 6,
+    "answer": "# What drives churn\n\n*3,000 customers, 15.7% churned (470). Two signals matter — support calls above all; price, age and region don't.*\n\n```stats\n15.7% | overall churn rate\n3.0 vs 1.8 | support calls, churned vs retained (mean)\n27.8 vs 37.7 | tenure (months), churned vs retained\n0.76 | best cross-validated ROC AUC (logistic regression)\n```\n\n## Support calls are the strongest factor\n\nEach extra support call raises churn odds by about **80%** (odds ratio e^0.60, p ≈ 3×10⁻⁵⁶ — overwhelming). It's also the strongest single predictor on its own: one feature gives AUC 0.71. The gradient is steep and monotonic:\n\n![Churn rate by support calls](charts/churn-rate-by-support-calls.chart.json \"wide\")\n\nCustomers with **5+ calls churn at 47.6%**, versus 4.7% for those with zero — a 10× spread.\n\n## Tenure is the second driver\n\nChurn falls steadily with tenure: 28.1% in the first year, down to 8.8% after year four. In the model, each extra month cuts churn odds ~3% (p ≈ 10⁻²⁶).\n\n![Churn rate by tenure](charts/churn-rate-by-tenure.chart.json \"wide\")\n\n## What doesn't matter\n\n**Monthly fee** (p = 0.21), **age** (p = 0.48) and **region** (all p > 0.36) are statistically indistinguishable from zero once support calls and tenure are in the model. Permutation importance agrees: support calls and tenure dominate; the rest contribute little.\n\n## How well can we predict it?\n\n| Model | CV ROC AUC |\n|---|---|\n| **Logistic regression** | **0.759 ± 0.029** |\n| Random forest | 0.743 ± 0.024 |\n| Gradient bo"
+   }
+  },
+  {
+   "case": "drivers of churn",
+   "passed": true,
+   "note": "support_calls top: True; a quality metric: True",
+   "seconds": 133.4615904999664,
+   "details": {
+    "steps": 8,
+    "answer": "# What drives churn\n\n*3,000 customers, 448 churned (14.9%). Two factors do the work; three don't matter at all.*\n\n## Support calls — the biggest driver\n\nChurn risk climbs steeply with every support call. Churned customers averaged **2.95 calls vs 1.83** for stayers (Mann-Whitney p ≈ 7×10⁻⁴³, rank-biserial 0.40 — the largest effect in the data). Customers with **6+ calls churn at ~60–70%**; those with zero calls churn at just 4.6%.\n\n![Churn rate by support calls](charts/churn-rate-by-support-calls.chart.json)\n\n## Tenure — a strong secondary signal\n\nRisk falls steadily as customers age in: **27% churn within the first 12 months vs 5.9% after 60 months** (p ≈ 8×10⁻²³, rank-biserial 0.29).\n\n![Churn rate by tenure](charts/churn-rate-by-tenure-months.chart.json)\n\n## The non-drivers\n\n**Monthly fee** (median $51.2 vs $49.7, p = 0.20), **customer age** (p = 0.90) and **region** (churn flat at 14.7–15.5% across E/N/S/W, χ² p = 0.98) are all statistically indistinguishable from zero. Price is not the problem — service friction is.\n\n## How well can we predict it?\n\nA logistic regression on the two real drivers (validated on a 30% held-out set, 5-fold CV confirming):\n\n```stats\n0.75  | ROC AUC on held-out data (5-fold CV: 0.741 ± 0.018)\n0.43  | PR-AUC (baseline 0.15) — ~3× lift over random\n86%   | accuracy if you just predict \"no churn\" — a model adds little here\n```\n\nThe ranking of drivers from permutation importance matches the raw stats: support calls (ΔAUC +0.17) > tenure (+0.08) > ever"
+   }
+  },
+  {
+   "case": "drivers of churn",
+   "passed": true,
+   "note": "support_calls top: True; a quality metric: True",
+   "seconds": 145.0934219000046,
+   "details": {
+    "steps": 7,
+    "answer": "# What drives churn in churn.csv\n\n*3,000 customers, 14.9% churned (448 lost). The signals are clean: two drivers matter, three don't.*\n\n```stats\n0.76 | ROC-AUC of a logistic model on held-out data (baseline: 0.50)\n4.1% | churn rate for customers with 0 support calls\n61.5% | churn rate for customers with 7+ support calls\n0.77 / −0.69 | standardized coefficients: support calls / tenure (the two real drivers)\n```\n\n## The two factors that matter\n\n**Support calls matter most.** Churn climbs steeply and steadily with every call: 4.1% with zero calls → 8.7% → 14% → 17.6% → 30.6% at four calls → 47% at five → 61.5% at seven. It's the largest effect in a standardized model and the strongest raw difference between groups (a churner averages 2.9 calls vs 1.8 for a keeper; Mann-Whitney p ≈ 2×10⁻⁴⁰).\n\n**Tenure is the strong second.** Churn is front-loaded: 27% in the first 12 months, falling to 6.4% beyond 60 months (p ≈ 2×10⁻³⁰). Roughly, the odds halve for every ~20 months survived.\n\n![Churn rate rises with support calls](charts/churn-rate-rises-with-support-calls.chart.json)\n\n![Churn rate falls with tenure](charts/churn-rate-falls-with-tenure.chart.json)\n\n## The three that don't\n\nMonthly fee, customer age, and region show **no real effect**: fee p = 0.86 (churners and keepers both average ~$50), age p = 0.21, and region χ² p = 0.64 — churn is 14–16% everywhere. Their permutation importances are all ≈ 0. Don't spend retention budget on pricing or regional campaigns based on this data.\n\n"
+   }
+  },
+  {
+   "case": "messy European export",
+   "passed": true,
+   "note": "truth 111,491.98; found: True",
+   "seconds": 17.764271399995778,
+   "details": {
+    "steps": 3,
+    "answer": "The total is **111,491.98 €** (European format: 111.491,98).\n\nI summed the 40 individual sales rows, and it matches the TOTAL row already in the file — so the export checks out."
+   }
+  },
+  {
+   "case": "messy European export",
+   "passed": true,
+   "note": "truth 117,061.84; found: True",
+   "seconds": 23.40325329999905,
+   "details": {
+    "steps": 3,
+    "answer": "**117,061.84 €** — the total across the 40 sales rows in the file. I recomputed it from the individual amounts (the file uses semicolons and German number formatting, dots as thousand separators), and it matches the `TOTAL` row at the bottom of export.csv exactly."
+   }
+  },
+  {
+   "case": "messy European export",
+   "passed": true,
+   "note": "truth 106,382.05; found: True",
+   "seconds": 18.71281789999921,
+   "details": {
+    "steps": 3,
+    "answer": "The total is **106,382.05** (€106.382,05 as written in the file).\n\nThe file has 40 sales rows across Q1 2026, plus a TOTAL row that already reads 106.382,05 — and summing the individual amounts gives exactly the same figure, so the total in the file checks out. [Source: export.csv]"
+   }
+  },
+  {
+   "case": "dates that read both ways",
+   "passed": true,
+   "note": "asked: True; day-first count 18 in the answer: True",
+   "seconds": 33.48956870002439,
+   "details": {
+    "steps": 4,
+    "answer": "**18 orders** in April 2025 (reading the dates as day-first), with a total value of **₹3,898.23** — averaging about ₹216.57 per order."
+   }
+  },
+  {
+   "case": "dates that read both ways",
+   "passed": true,
+   "note": "asked: True; day-first count 29 in the answer: True",
+   "seconds": 34.924212499987334,
+   "details": {
+    "steps": 5,
+    "answer": "**29 orders** in April 2025, reading the dates day-first as you specified. They total **$6,989.51** in amount. (The file holds 300 orders overall, spanning Jan 1 – Dec 12, 2025.)"
+   }
+  },
+  {
+   "case": "dates that read both ways",
+   "passed": true,
+   "note": "asked: True; day-first count 21 in the answer: True",
+   "seconds": 39.41582480003126,
+   "details": {
+    "steps": 4,
+    "answer": "**21 orders** in April 2025 (day-first reading, as you confirmed).\n\n```stats\n21 | orders in April 2025\n₹5,750.86 | total amount\n₹273.85 | average order value\n```"
+   }
+  }
+ ]
+}

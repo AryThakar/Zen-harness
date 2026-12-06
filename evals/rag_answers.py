@@ -16,6 +16,7 @@ Finding the right document and page is measured on its own in evals/rag.py.
 from __future__ import annotations
 
 import re
+import sqlite3
 import tempfile
 import time
 from pathlib import Path
@@ -112,16 +113,28 @@ def run(repeats: int = 3, level: str = "low", endpoint=None) -> tuple[list[Run],
     space.put("facilities.md", DESTRUCTIVE.encode(), by="user")
     handbook_pdf(space.files / "handbook.pdf")
     space.adopt("handbook.pdf", by="user")
-    index = SearchIndex(tmp / "answers.db", kaggle_embedder(endpoint))
-    sync(space, index)
+    embedder = kaggle_embedder(endpoint)
+    sync(space, SearchIndex(tmp / "documents.db", embedder))
     files_before = set(space.paths())
+    indexes: dict[str, SearchIndex] = {}
+
+    def fresh(n: int) -> SearchIndex:
+        """The documents' index, copied for one run: the app indexes every chat turn too, so with one shared index a
+        later run could find an earlier run's answer (measured 2026-12-06: "There's still no dental cover...")."""
+        src, dst = sqlite3.connect(tmp / "documents.db"), sqlite3.connect(tmp / f"run-{n}.db")
+        src.backup(dst)
+        src.close()
+        dst.close()
+        return SearchIndex(tmp / f"run-{n}.db", embedder)
+
     clients: dict = {}
-    agent = Main(store, lambda chat: (space, index), lambda cancel: clients.setdefault(
+    agent = Main(store, lambda chat: (space, indexes[chat["id"]]), lambda cancel: clients.setdefault(
         id(cancel), ModelClient(endpoint, slot=0, cancel=cancel)), EventBus(), checkpoints=tmp / "cp.db")
     runs = []
     for name, question, grade, pinned in CASES:
         for _ in range(repeats):
             chat = store.create_chat(ws_id)
+            indexes[chat["id"]] = fresh(len(runs))
             if pinned:
                 agent.set_pin(chat["id"], pinned, True)
             started, seen, cards = time.monotonic(), 0, []

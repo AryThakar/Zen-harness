@@ -9,6 +9,7 @@ the final reply by code against the truth.
 
 from __future__ import annotations
 
+import os
 import re
 import tempfile
 import time
@@ -73,17 +74,26 @@ def job_regions(folder: Path, rng):
 
 
 def job_forecast(folder: Path, rng):
-    months = pd.period_range("2023-01", "2025-12", freq="M")
+    """Three years of monthly sales to last month - as a sales export runs - with a 2% monthly trend, a December peak
+    and a January dip; the truth is the next three months' noiseless level. Measured 2026-12-06, two faults fixed:
+    the file ended a year before the message's date, so "the next 3 months" read two ways (one run forecast from
+    today, and said so); and sales near 2,000 sat within 12% of the years 2026 and 2027, so a month's line passed on
+    its year - now sales are near 20,000 and each month's value must be on a line that names the month."""
+    end = pd.Timestamp.today().to_period("M") - 1
+    months = pd.period_range(end=end, periods=36, freq="M")
     season = {1: .85, 11: 1.15, 12: 1.4}
     t = np.arange(len(months))
-    level = 1000 * 1.02 ** t * np.array([season.get(p.month, 1) for p in months])
+    level = 10_000 * 1.02 ** t * np.array([season.get(p.month, 1) for p in months])
     pd.DataFrame({"month": months.astype(str), "sales": (level * rng.normal(1, .04, len(t))).round(0)}).to_csv(
         folder / "monthly_sales.csv", index=False)
-    truth = [1000 * 1.02 ** (36 + i) * season.get(m, 1) for i, m in enumerate((1, 2, 3))]
+    truth = [(end + i, 10_000 * 1.02 ** (35 + i) * season.get((end + i).month, 1)) for i in (1, 2, 3)]
 
     def grade(answer, asked):
-        hits = [near(answer, v, tol_rel=0.12) for v in truth]
-        return all(hits), f"truth Jan-Mar {[round(v) for v in truth]} within 12%: {hits}"
+        lines = answer.splitlines()
+        hits = [any(near(line, v, tol_rel=0.12) for line in lines
+                    if re.search(rf"\b(?:{p.strftime('%b')}|{p.strftime('%B')})\b", line, re.I)) for p, v in truth]
+        shown = ", ".join(f"{p.strftime('%b %Y')} {v:,.0f}" for p, v in truth)
+        return all(hits), f"truth {shown}; each within 12% on its month's line: {hits}"
     return "Forecast our sales for the next 3 months, with a range. (monthly_sales.csv)", grade
 
 
@@ -152,7 +162,10 @@ def run(repeats: int = 3, level: str = "high", endpoint=None) -> tuple[list[Run]
 
     agent = Main(store, lambda chat: spaces[chat["id"]], model_for, EventBus(), checkpoints=tmp / "cp.db")
     runs = []
+    only = [w.strip() for w in os.environ.get("EVAL_CASES", "").split(",") if w.strip()]  # run some jobs only
     for name, make in JOBS.items():
+        if only and not any(w in name for w in only):
+            continue
         for r in range(repeats):
             ws = Workspace(tmp / f"ws-{len(runs)}")
             question, grade = make(ws.files, np.random.default_rng(100 + r))

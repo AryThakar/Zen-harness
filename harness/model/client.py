@@ -7,6 +7,11 @@ Every call streams, with llama-server's own fields in ``extra_body``:
     id_slot            the slot (0), so the prompt cache stays the agent's
     return_progress    prompt-reading progress streams at once - measured: a cold 72k-token prompt sent its headers
                        after 4.5 s with it, 31 s without; Cloudflare's tunnel drops a request silent for 100 s
+
+A healthy call is never silent for long - progress while the prompt is read, then token after token - so STALL (120 s)
+ends one that is: a tunnel gone quiet. And Stop closes the call's connection, so it works even while nothing arrives
+(measured 2026-12-06: a stalled call hung an eval turn 16 minutes - 600 s a try, retried - and Stop couldn't end it,
+because the stream is only checked for Stop when a piece arrives).
     chat_template_kwargs   the thinking level (levels.py)
     top_k, min_p       Qwen 4's sampling
 
@@ -28,6 +33,8 @@ import openai
 
 from .endpoint import Endpoint
 from .levels import DEFAULT, SAMPLING, SAMPLING_EXTRA, Level, template_kwargs
+
+STALL = 120  # seconds a call may go without a byte (see above)
 
 DEFAULT_SLOT_TOKENS = 84_224  # the approved notebook's slot, until /props says
 MARGIN = 256                  # tokens kept back from the reply's room
@@ -119,12 +126,24 @@ class ModelClient:
     def __init__(self, endpoint: Endpoint, slot: int | None = None, cancel: threading.Event | None = None,
                  transport: httpx.BaseTransport | None = None, retries: int = 2):
         self.endpoint, self.slot, self.cancel = endpoint, slot, cancel
-        http = httpx.Client(transport=transport, timeout=httpx.Timeout(600, connect=20)) if transport else None
-        # retries: the SDK tries a failed connection again before anything streamed (a tunnel drops one now and then)
-        self.sdk = openai.OpenAI(base_url=endpoint.url + "/v1", api_key=endpoint.password or "none",
-                                 max_retries=retries, timeout=httpx.Timeout(600, connect=20), http_client=http)
+        self._transport, self._retries = transport, retries
+        self.sdk = self._sdk()
         self.http = httpx.Client(base_url=endpoint.url, headers=endpoint.headers, timeout=30, transport=transport)
         self._slot_tokens: int | None = None
+
+    def _sdk(self) -> openai.OpenAI:
+        http = httpx.Client(transport=self._transport, timeout=httpx.Timeout(STALL, connect=20)) if self._transport else None
+        # retries: the SDK tries a failed connection again before anything streamed (a tunnel drops one now and then)
+        return openai.OpenAI(base_url=self.endpoint.url + "/v1", api_key=self.endpoint.password or "none",
+                             max_retries=self._retries, timeout=httpx.Timeout(STALL, connect=20), http_client=http)
+
+    def _stop_on_cancel(self, done: threading.Event) -> None:
+        """Stop during a call closes its connection: the call ends now, not when a piece next arrives."""
+        while not done.is_set():
+            if self.cancel.wait(0.2):
+                if not done.is_set():
+                    self.sdk.close()
+                return
 
     # ------------------------------------------------------------------ the server
     def props(self) -> dict:
@@ -187,15 +206,26 @@ class ModelClient:
         if max_tokens:  # a small call of the app's own (a chat's title)
             kwargs["max_tokens"] = max_tokens
         started = time.monotonic()
+        if self.sdk.is_closed():  # a Stop closed the last call's connection
+            self.sdk = self._sdk()
+        done = threading.Event()
+        if self.cancel is not None:
+            threading.Thread(target=self._stop_on_cancel, args=(done,), daemon=True, name="stop-watch").start()
         try:
             with self.sdk.chat.completions.create(**kwargs) as stream:
                 reply = self._read(stream, on_event, started)
-        except openai.APIConnectionError as exc:
-            raise ModelUnavailable("The notebook isn't answering. Start it, then paste its new Zen code.") from exc
-        except openai.APIStatusError as exc:
-            raise _status_error(exc) from exc
-        except httpx.HTTPError as exc:  # the connection dropped part way through the stream
-            raise ModelError("The connection to the model dropped in the middle of the answer; try again.") from exc
+        except Exception as exc:
+            if self.cancel is not None and self.cancel.is_set():
+                raise Cancelled from exc  # Stop closed the connection mid-call
+            if isinstance(exc, openai.APIConnectionError):  # timeouts too: STALL ran out
+                raise ModelUnavailable("The notebook isn't answering. Start it, then paste its new Zen code.") from exc
+            if isinstance(exc, openai.APIStatusError):
+                raise _status_error(exc) from exc
+            if isinstance(exc, httpx.HTTPError):  # the connection dropped part way through the stream
+                raise ModelError("The connection to the model dropped in the middle of the answer; try again.") from exc
+            raise
+        finally:
+            done.set()
         reply.usage.seconds = time.monotonic() - started
         return reply
 

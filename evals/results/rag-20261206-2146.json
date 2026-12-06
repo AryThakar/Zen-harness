@@ -1,0 +1,604 @@
+{
+ "suite": "rag",
+ "meta": {
+  "prompt": "p-fb159d38f9",
+  "embedding model": "EmbeddingGemma 2 (the notebook's search model)",
+  "documents": {
+   "keywords same words": {
+    "n": 12,
+    "recall@1": 1.0,
+    "recall@5": 1.0,
+    "MRR": 1.0,
+    "recall@1 CI": [
+     0.76,
+     1.0
+    ]
+   },
+   "keywords paraphrased": {
+    "n": 12,
+    "recall@1": 0.16666666666666666,
+    "recall@5": 0.5,
+    "MRR": 0.3333333333333333,
+    "recall@1 CI": [
+     0.05,
+     0.45
+    ]
+   },
+   "keywords all": {
+    "n": 24,
+    "recall@1": 0.5833333333333334,
+    "recall@5": 0.75,
+    "MRR": 0.6666666666666666,
+    "recall@1 CI": [
+     0.39,
+     0.76
+    ]
+   },
+   "hybrid same words": {
+    "n": 12,
+    "recall@1": 1.0,
+    "recall@5": 1.0,
+    "MRR": 1.0,
+    "recall@1 CI": [
+     0.76,
+     1.0
+    ]
+   },
+   "hybrid paraphrased": {
+    "n": 12,
+    "recall@1": 0.6666666666666666,
+    "recall@5": 0.75,
+    "MRR": 0.7083333333333334,
+    "recall@1 CI": [
+     0.39,
+     0.86
+    ]
+   },
+   "hybrid all": {
+    "n": 24,
+    "recall@1": 0.8333333333333334,
+    "recall@5": 0.875,
+    "MRR": 0.8541666666666666,
+    "recall@1 CI": [
+     0.64,
+     0.93
+    ]
+   }
+  },
+  "pages": {
+   "keywords same words": {
+    "n": 4,
+    "recall@1": 1.0,
+    "recall@5": 1.0,
+    "MRR": 1.0,
+    "recall@1 CI": [
+     0.51,
+     1.0
+    ]
+   },
+   "keywords paraphrased": {
+    "n": 4,
+    "recall@1": 0.5,
+    "recall@5": 0.75,
+    "MRR": 0.625,
+    "recall@1 CI": [
+     0.15,
+     0.85
+    ]
+   },
+   "keywords all": {
+    "n": 8,
+    "recall@1": 0.75,
+    "recall@5": 0.875,
+    "MRR": 0.8125,
+    "recall@1 CI": [
+     0.41,
+     0.93
+    ]
+   },
+   "hybrid same words": {
+    "n": 4,
+    "recall@1": 1.0,
+    "recall@5": 1.0,
+    "MRR": 1.0,
+    "recall@1 CI": [
+     0.51,
+     1.0
+    ]
+   },
+   "hybrid paraphrased": {
+    "n": 4,
+    "recall@1": 0.75,
+    "recall@5": 0.75,
+    "MRR": 0.75,
+    "recall@1 CI": [
+     0.3,
+     0.95
+    ]
+   },
+   "hybrid all": {
+    "n": 8,
+    "recall@1": 0.875,
+    "recall@5": 0.875,
+    "MRR": 0.875,
+    "recall@1 CI": [
+     0.53,
+     0.98
+    ]
+   }
+  }
+ },
+ "table": [
+  "### Finding the document (12 documents, 24 questions)",
+  "",
+  "| search | asked | questions | recall@1 (95% CI) | recall@5 | MRR |",
+  "|---|---|---|---|---|---|",
+  "| keywords | same words | 12 | 100% (0.76-1.00) | 100% | 1.00 |",
+  "| keywords | paraphrased | 12 | 17% (0.05-0.45) | 50% | 0.33 |",
+  "| keywords | **all** | 24 | 58% (0.39-0.76) | 75% | 0.67 |",
+  "| hybrid | same words | 12 | 100% (0.76-1.00) | 100% | 1.00 |",
+  "| hybrid | paraphrased | 12 | 67% (0.39-0.86) | 75% | 0.71 |",
+  "| hybrid | **all** | 24 | 83% (0.64-0.93) | 88% | 0.85 |",
+  "",
+  "### Finding the page (a 6-page PDF, 8 questions)",
+  "",
+  "| search | asked | questions | recall@1 (95% CI) | recall@5 | MRR |",
+  "|---|---|---|---|---|---|",
+  "| keywords | same words | 4 | 100% (0.51-1.00) | 100% | 1.00 |",
+  "| keywords | paraphrased | 4 | 50% (0.15-0.85) | 75% | 0.62 |",
+  "| keywords | **all** | 8 | 75% (0.41-0.93) | 88% | 0.81 |",
+  "| hybrid | same words | 4 | 100% (0.51-1.00) | 100% | 1.00 |",
+  "| hybrid | paraphrased | 4 | 75% (0.30-0.95) | 75% | 0.75 |",
+  "| hybrid | **all** | 8 | 88% (0.53-0.98) | 88% | 0.88 |"
+ ],
+ "runs": [
+  {
+   "case": "document, keywords: same words",
+   "passed": true,
+   "note": "How many days do customers have to return items? -> returns.md at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, keywords: paraphrased",
+   "passed": false,
+   "note": "Can I get my money back if the thing I bought turns out to be unwanted? -> returns.md at rank None",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, keywords: same words",
+   "passed": true,
+   "note": "What class can I fly on a long business flight? -> travel.md at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, keywords: paraphrased",
+   "passed": false,
+   "note": "How much can I spend on a place to sleep when visiting Paris for work? -> travel.md at rank None",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, keywords: same words",
+   "passed": true,
+   "note": "How long must passwords be? -> security.md at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, keywords: paraphrased",
+   "passed": false,
+   "note": "What do I do if my work computer gets stolen? -> security.md at rank None",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, keywords: same words",
+   "passed": true,
+   "note": "How many days of paid leave do we get? -> holidays.md at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, keywords: paraphrased",
+   "passed": false,
+   "note": "Can vacation I didn't use roll into next year? -> holidays.md at rank 2",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, keywords: same words",
+   "passed": true,
+   "note": "What is the daily limit for meals when travelling? -> expenses.md at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, keywords: paraphrased",
+   "passed": false,
+   "note": "Will the company pay for wine at a client dinner? -> expenses.md at rank None",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, keywords: same words",
+   "passed": true,
+   "note": "Who is the buddy for new starters? -> onboarding.md at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, keywords: paraphrased",
+   "passed": false,
+   "note": "What happens during my first three months at the company? -> onboarding.md at rank 2",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, keywords: same words",
+   "passed": true,
+   "note": "How many approving reviews does a change need? -> code_review.md at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, keywords: paraphrased",
+   "passed": false,
+   "note": "Who has to sign off before my pull request goes in? -> code_review.md at rank 2",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, keywords: same words",
+   "passed": true,
+   "note": "What happens in a severity-1 incident? -> incidents.md at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, keywords: paraphrased",
+   "passed": true,
+   "note": "How fast do we get people on a call when production is down? -> incidents.md at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, keywords: same words",
+   "passed": true,
+   "note": "When do orders ship the same day? -> shipping.md at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, keywords: paraphrased",
+   "passed": false,
+   "note": "How long until my parcel arrives if I don't pay extra? -> shipping.md at rank 2",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, keywords: same words",
+   "passed": true,
+   "note": "How long is the warranty on electronics? -> warranty.md at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, keywords: paraphrased",
+   "passed": false,
+   "note": "My phone fell in the pool, will they fix it for free? -> warranty.md at rank None",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, keywords: same words",
+   "passed": true,
+   "note": "How many days a week can staff work from home? -> remote.md at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, keywords: paraphrased",
+   "passed": true,
+   "note": "Is there money for a desk for my home office? -> remote.md at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, keywords: same words",
+   "passed": true,
+   "note": "How long is customer data kept? -> privacy.md at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, keywords: paraphrased",
+   "passed": false,
+   "note": "Can a client ask us to erase everything we hold about them? -> privacy.md at rank None",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, hybrid: same words",
+   "passed": true,
+   "note": "How many days do customers have to return items? -> returns.md at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, hybrid: paraphrased",
+   "passed": true,
+   "note": "Can I get my money back if the thing I bought turns out to be unwanted? -> returns.md at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, hybrid: same words",
+   "passed": true,
+   "note": "What class can I fly on a long business flight? -> travel.md at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, hybrid: paraphrased",
+   "passed": false,
+   "note": "How much can I spend on a place to sleep when visiting Paris for work? -> travel.md at rank None",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, hybrid: same words",
+   "passed": true,
+   "note": "How long must passwords be? -> security.md at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, hybrid: paraphrased",
+   "passed": false,
+   "note": "What do I do if my work computer gets stolen? -> security.md at rank None",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, hybrid: same words",
+   "passed": true,
+   "note": "How many days of paid leave do we get? -> holidays.md at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, hybrid: paraphrased",
+   "passed": true,
+   "note": "Can vacation I didn't use roll into next year? -> holidays.md at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, hybrid: same words",
+   "passed": true,
+   "note": "What is the daily limit for meals when travelling? -> expenses.md at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, hybrid: paraphrased",
+   "passed": true,
+   "note": "Will the company pay for wine at a client dinner? -> expenses.md at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, hybrid: same words",
+   "passed": true,
+   "note": "Who is the buddy for new starters? -> onboarding.md at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, hybrid: paraphrased",
+   "passed": true,
+   "note": "What happens during my first three months at the company? -> onboarding.md at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, hybrid: same words",
+   "passed": true,
+   "note": "How many approving reviews does a change need? -> code_review.md at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, hybrid: paraphrased",
+   "passed": false,
+   "note": "Who has to sign off before my pull request goes in? -> code_review.md at rank 2",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, hybrid: same words",
+   "passed": true,
+   "note": "What happens in a severity-1 incident? -> incidents.md at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, hybrid: paraphrased",
+   "passed": true,
+   "note": "How fast do we get people on a call when production is down? -> incidents.md at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, hybrid: same words",
+   "passed": true,
+   "note": "When do orders ship the same day? -> shipping.md at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, hybrid: paraphrased",
+   "passed": true,
+   "note": "How long until my parcel arrives if I don't pay extra? -> shipping.md at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, hybrid: same words",
+   "passed": true,
+   "note": "How long is the warranty on electronics? -> warranty.md at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, hybrid: paraphrased",
+   "passed": false,
+   "note": "My phone fell in the pool, will they fix it for free? -> warranty.md at rank None",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, hybrid: same words",
+   "passed": true,
+   "note": "How many days a week can staff work from home? -> remote.md at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, hybrid: paraphrased",
+   "passed": true,
+   "note": "Is there money for a desk for my home office? -> remote.md at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, hybrid: same words",
+   "passed": true,
+   "note": "How long is customer data kept? -> privacy.md at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "document, hybrid: paraphrased",
+   "passed": true,
+   "note": "Can a client ask us to erase everything we hold about them? -> privacy.md at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "page, keywords: same words",
+   "passed": true,
+   "note": "How long is the probation period? -> page 2 at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "page, keywords: paraphrased",
+   "passed": false,
+   "note": "How long do I have to wait before my job is really secure? -> page 2 at rank None",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "page, keywords: same words",
+   "passed": true,
+   "note": "How much does a monthly parking permit cost? -> page 3 at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "page, keywords: paraphrased",
+   "passed": true,
+   "note": "What does it cost to leave my car at the office every month? -> page 3 at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "page, keywords: same words",
+   "passed": true,
+   "note": "How often is a laptop replaced? -> page 4 at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "page, keywords: paraphrased",
+   "passed": false,
+   "note": "When do I get a new computer? -> page 4 at rank 2",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "page, keywords: same words",
+   "passed": true,
+   "note": "What is the training budget per year? -> page 5 at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "page, keywords: paraphrased",
+   "passed": true,
+   "note": "How much can I spend on courses and conferences? -> page 5 at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "page, hybrid: same words",
+   "passed": true,
+   "note": "How long is the probation period? -> page 2 at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "page, hybrid: paraphrased",
+   "passed": false,
+   "note": "How long do I have to wait before my job is really secure? -> page 2 at rank None",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "page, hybrid: same words",
+   "passed": true,
+   "note": "How much does a monthly parking permit cost? -> page 3 at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "page, hybrid: paraphrased",
+   "passed": true,
+   "note": "What does it cost to leave my car at the office every month? -> page 3 at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "page, hybrid: same words",
+   "passed": true,
+   "note": "How often is a laptop replaced? -> page 4 at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "page, hybrid: paraphrased",
+   "passed": true,
+   "note": "When do I get a new computer? -> page 4 at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "page, hybrid: same words",
+   "passed": true,
+   "note": "What is the training budget per year? -> page 5 at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  },
+  {
+   "case": "page, hybrid: paraphrased",
+   "passed": true,
+   "note": "How much can I spend on courses and conferences? -> page 5 at rank 1",
+   "seconds": 0.0,
+   "details": {}
+  }
+ ]
+}
