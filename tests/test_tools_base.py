@@ -404,3 +404,45 @@ def test_a_forecast_chart_keeps_its_history_forecast_and_range(ws):
     assert chart_image.picture_of(ws, path) is not None
     short = run_python(ws, "import zen\nzen.chart('forecast', x=[1], y=[1], forecast_x=[2, 3], forecast=[4])")
     assert short.status == "failed" and "forecast_x has 2 periods but forecast has 1" in short.result["errors"]
+
+
+# ---------------------------------------------------------------- versions (2026-12-06)
+def test_each_file_keeps_its_own_versions_and_the_same_bytes_keep_none(ws):
+    for path in ("a/b.csv", "a b.csv"):  # one version folder name before: each wiped the other's on delete
+        ws.put(path, b"1")
+        ws.put(path, path.encode())
+    assert len(ws.versions("a/b.csv")) == len(ws.versions("a b.csv")) == 1
+    ws.delete("a b.csv")
+    assert len(ws.versions("a/b.csv")) == 1
+    ws.put("a/b.csv", b"a/b.csv")  # the same bytes again: nothing changes, no version pushes a real one out
+    assert len(ws.versions("a/b.csv")) == 1
+
+
+def test_a_script_keeps_the_version_before_it_changes_a_file(ws):
+    ws.put("out.txt", b"v0")
+    for _ in range(2):  # the second run writes the same bytes: no second version
+        assert run_python(ws, "open('out.txt', 'w').write('v1')").ok
+    assert ws.read_bytes("out.txt") == b"v1" and len(ws.versions("out.txt")) == 1
+    ws.restore("out.txt", ws.versions("out.txt")[0]["version"])
+    assert ws.read_bytes("out.txt") == b"v0"
+
+
+def test_a_native_library_cannot_write_over_the_users_file(ws):
+    """DuckDB writes from native code, which the audit hook never sees (measured 2026-12-06: it replaced a user's file);
+    the user's files are read-only on disk, so it fails - and the model is told why."""
+    pytest.importorskip("duckdb")
+    ws.put("mine.csv", b"a\n1\n", by="user")
+    out = run_python(ws, "import duckdb\nduckdb.sql(\"COPY (SELECT 8 AS a) TO 'mine.csv' (HEADER)\")")
+    assert not out.ok and "mine.csv is the user's own file" in out.result["error"]
+    assert ws.read_bytes("mine.csv") == b"a\n1\n"
+    ws.put("mine.csv", b"a\n2\n", by="user")  # their own change (or one they approved) still goes through
+    assert ws.read_bytes("mine.csv") == b"a\n2\n"
+
+
+def test_a_workspace_from_before_keeps_its_versions_under_the_new_names(ws, tmp_path):
+    ws.put("reports/q1.md", b"one")
+    ws.put("reports/q1.md", b"two")
+    old = ws.zen / "versions" / "reports_q1.md"  # the name before 2026-12-06
+    next((ws.zen / "versions").iterdir()).rename(old)
+    again = Workspace(ws.root)
+    assert len(again.versions("reports/q1.md")) == 1 and not old.exists()

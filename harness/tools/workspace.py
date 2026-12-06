@@ -4,13 +4,17 @@ script (its working folder) and the search index.
 
     files/                  every file at its path: 'sales.csv', 'charts/revenue.chart.json', 'work/fit.py'
     .zen/registry.json      per path: who brought it (user | assistant), size, hash, times, small facts
-    .zen/versions/<slug>/   the last VERSIONS_KEPT versions of a file, kept before each change
+    .zen/versions/<name>/   the last VERSIONS_KEPT versions of a file, kept before each change (version_dir: one
+                            folder per path, never shared)
 
 One write path: put() - and adopt(), for a file a script wrote in place - is the only way a file arrives or changes.
-It writes atomically and keeps the version before a change. Everything else reads.
+It writes atomically and keeps the version before a change; the same bytes again change nothing and keep no version
+(a re-run that rewrites its outputs as they were would push real versions out). Everything else reads.
 
-Conventions: scratch work in ``work/``, results at the top level. Files the user brought - uploads, downloads they approved - change only with their
-approval; agent.md is the standing memory.
+Conventions: scratch work in ``work/``, results at the top level. Files the user brought - uploads, downloads they
+approved - change only with their approval; agent.md is the standing memory. Those are read-only on disk too, so a
+script's native library (DuckDB, Polars, OpenCV - code the sandbox's audit hook can't see) can't write over them
+either: measured 2026-12-06, DuckDB's COPY and Polars' write_csv replaced a user's file with no refusal.
 """
 
 from __future__ import annotations
@@ -22,6 +26,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import threading
 from datetime import datetime
 from pathlib import Path, PurePosixPath
@@ -60,6 +65,7 @@ class Workspace:
         self._lock = threading.RLock()
         self._registry = self.zen / "registry.json"
         self._reg: dict[str, dict] = json.loads(self._registry.read_text("utf-8")) if self._registry.exists() else {}
+        self._settle()
 
     # ------------------------------------------------------------------ the one write path
     @_locked
@@ -76,8 +82,13 @@ class Workspace:
             if same:
                 return same
             path = self._free(path)
-        info = image_info(data, path) if kind_of(path) == "image" else {}
         known = self._key(path)
+        if known and self._reg[known].get("sha") == sha and (self.files / known).exists():
+            if meta:  # the same bytes again: nothing to write, no version to keep - only new facts
+                self._reg[known]["meta"] = {**self._reg[known].get("meta", {}), **meta}
+                self._save()
+            return known
+        info = image_info(data, path) if kind_of(path) == "image" else {}
         target = self.files / (known or path)
         if known:
             self._keep_version(known)
@@ -87,6 +98,7 @@ class Workspace:
         entry.update(sha=sha, bytes=len(data), updated=_now(), meta={**entry.get("meta", {}), **(meta or {}), **info})
         self._reg[path] = entry
         self._save()
+        self._lock_if_protected(path)
         return path
 
     @_locked
@@ -95,16 +107,22 @@ class Workspace:
         sandbox kept its version before the script changed it)."""
         path = self._key(path) or clean_path(path, strict=False)
         data = (self.files / path).read_bytes()
+        sha = hashlib.sha256(data).hexdigest()
         entry = self._reg.get(path, {"by": by, "created": _now()})
+        if entry.get("sha") == sha:  # rewritten as it was: the copy the sandbox kept before isn't a version
+            self._drop_copy_of(path, data)
+            return path
         meta = dict(entry.get("meta", {}))
         if kind_of(path) == "image":
             try:
                 meta.update(image_info(data, path))
             except ToolError:
                 pass  # not a readable picture: kept as a plain file
-        entry.update(sha=hashlib.sha256(data).hexdigest(), bytes=len(data), updated=_now(), meta=meta)
+        entry.update(sha=sha, bytes=len(data), updated=_now(), meta=meta)
         self._reg[path] = entry
         self._save()
+        self._prune(path)  # the sandbox keeps a version a run, outside this lock: the cap is kept here
+        self._lock_if_protected(path)
         return path
 
     @_locked
@@ -113,6 +131,8 @@ class Workspace:
         path = self.resolve(path)
         del self._reg[path]
         self._save()
+        if (self.files / path).exists():
+            _writable(self.files / path)
         (self.files / path).unlink(missing_ok=True)
         shutil.rmtree(self._versions(path), ignore_errors=True)
 
@@ -126,7 +146,7 @@ class Workspace:
         (self.files / path).replace(self.files / to)
         old_versions = self._versions(path)
         if old_versions.exists():
-            self._versions(to).parent.mkdir(parents=True, exist_ok=True)
+            shutil.rmtree(self._versions(to), ignore_errors=True)  # a stale folder by that name would stop the move
             old_versions.replace(self._versions(to))
         self._reg[to] = {**self._reg.pop(path), "updated": _now()}
         self._save()
@@ -240,7 +260,7 @@ class Workspace:
         return candidate
 
     def _versions(self, path: str) -> Path:
-        return self.zen / "versions" / re.sub(r"[^\w.-]+", "_", path)
+        return self.zen / "versions" / version_dir(path)
 
     def _keep_version(self, path: str) -> None:
         current = self.files / path
@@ -248,9 +268,37 @@ class Workspace:
             return
         folder = self._versions(path)
         folder.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(current, folder / f"{datetime.now():%Y%m%d-%H%M%S-%f}{current.suffix}")
-        for old in sorted(p for p in folder.iterdir() if p.is_file())[:-VERSIONS_KEPT]:
-            old.unlink(missing_ok=True)
+        # copyfile, not copy2: a copy of a read-only file must not be read-only (it couldn't be pruned)
+        shutil.copyfile(current, folder / f"{datetime.now():%Y%m%d-%H%M%S-%f}{current.suffix}")
+        self._prune(path)
+
+    def _prune(self, path: str) -> None:
+        folder = self._versions(path)
+        if folder.is_dir():
+            for old in sorted(p for p in folder.iterdir() if p.is_file())[:-VERSIONS_KEPT]:
+                old.unlink(missing_ok=True)
+
+    def _drop_copy_of(self, path: str, data: bytes) -> None:
+        """Take out the newest version when it holds these very bytes."""
+        folder = self._versions(path)
+        kept = sorted(p for p in folder.iterdir() if p.is_file()) if folder.is_dir() else []
+        if kept and kept[-1].stat().st_size == len(data) and kept[-1].read_bytes() == data:
+            kept[-1].unlink()
+
+    def _lock_if_protected(self, path: str) -> None:
+        """The user's files and agent.md: read-only on disk (put() lifts it for a change they approved)."""
+        entry, file = self._reg.get(path) or {}, self.files / path
+        if (entry.get("by") == "user" or path.casefold() == AGENT_FILE) and file.exists():
+            os.chmod(file, file.stat().st_mode & ~(stat.S_IWRITE | stat.S_IWGRP | stat.S_IWOTH))
+
+    def _settle(self) -> None:
+        """A workspace from before 2026-12-06 brought up to date: its version folders under their new names (a path's
+        '/' and ' ' both became '_', so 'a/b.csv', 'a b.csv' and 'a_b.csv' shared one), its protected files read-only."""
+        for path in self._reg:
+            old, new = self.zen / "versions" / re.sub(r"[^\w.-]+", "_", path), self._versions(path)
+            if old.is_dir() and not new.exists():
+                old.rename(new)
+            self._lock_if_protected(path)
 
     @_locked
     def _save(self) -> None:
@@ -300,11 +348,23 @@ def image_info(data: bytes, name: str) -> dict:
     return {"width": width, "height": height, "mime": IMAGE_FORMATS[fmt][1]}
 
 
+def version_dir(path: str) -> str:
+    """A file's version folder: its path as one safe name, and a hash of the path - so no two files share a folder."""
+    readable = re.sub(r"[^\w.-]+", "_", path)[:60]
+    return f"{readable}-{hashlib.sha1(path.casefold().encode('utf-8')).hexdigest()[:10]}"
+
+
 def _write_atomic(target: Path, data: bytes) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.with_name(f".{target.name}.part")
     tmp.write_bytes(data)
+    if target.exists():
+        _writable(target)  # a read-only file (the user's) can't be replaced until it's writable
     os.replace(tmp, target)
+
+
+def _writable(file: Path) -> None:
+    os.chmod(file, file.stat().st_mode | stat.S_IWRITE)
 
 
 def _now() -> str:

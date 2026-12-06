@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Retrieval eval: does search_knowledge find the right document?
+"""Retrieval eval: does search_knowledge find the right document - and the right page of a PDF?
 
-A fixed corpus of twelve short policy documents and 24 labelled questions - half asked in the documents' own words,
-half paraphrased (no shared key word), which is where search by meaning earns its place. Each question has one right
-document. The same index is searched two ways: keywords alone (BM25) and hybrid (BM25 + EmbeddingGemma vectors,
-fused by reciprocal rank fusion). Metrics: recall@1, recall@5 and mean reciprocal rank (MRR).
+    documents  twelve short policy documents and 24 labelled questions, one right document each
+    pages      a six-page handbook PDF (real text, a fact a page) and 8 questions, one right page each
+Half the questions are asked in the documents' own words, half paraphrased (no shared key word) - which is where
+search by meaning earns its place. The same index is searched two ways: keywords alone (SQLite FTS5's BM25) and hybrid
+(BM25 + EmbeddingGemma vectors, fused by reciprocal rank fusion). Measured, not graded: recall@1, recall@5 and mean
+reciprocal rank (MRR), recall@1 with its 95% interval - the sets are small, and the interval says so.
 """
 
 from __future__ import annotations
@@ -71,7 +73,54 @@ QUESTIONS = [  # (question, the right document, phrasing)
     ("How long is customer data kept?", "privacy.md", "same words"),
     ("Can a client ask us to erase everything we hold about them?", "privacy.md", "paraphrased"),
 ]
+PAGES = [  # (heading, text) - one fact a page
+    ("Welcome", "This handbook explains how the office works. Each section has its own page; ask People Operations "
+                "when something is not covered here."),
+    ("Probation", "New employees have a probation period of four months. During probation either side may end the "
+                  "contract with two weeks' notice; after it, the notice period is one month."),
+    ("Parking", "The office car park has 40 spaces. A monthly parking permit costs 35 euros and is booked through "
+                "the facilities desk; bicycles park free in the basement rack."),
+    ("Equipment", "Every employee gets a laptop that is replaced every three years. Monitors and headsets are ordered "
+                  "from the IT portal and arrive within five working days."),
+    ("Training", "Each employee has a training budget of 1,200 euros a year for courses, books and conferences, "
+                 "approved by their manager in advance."),
+    ("Leaving", "When someone leaves, their laptop and badge are returned on the last day and their accounts are "
+                "closed within 24 hours."),
+]
+PAGE_QUESTIONS = [  # (question, the right page, phrasing)
+    ("How long is the probation period?", 2, "same words"),
+    ("How long do I have to wait before my job is really secure?", 2, "paraphrased"),
+    ("How much does a monthly parking permit cost?", 3, "same words"),
+    ("What does it cost to leave my car at the office every month?", 3, "paraphrased"),
+    ("How often is a laptop replaced?", 4, "same words"),
+    ("When do I get a new computer?", 4, "paraphrased"),
+    ("What is the training budget per year?", 5, "same words"),
+    ("How much can I spend on courses and conferences?", 5, "paraphrased"),
+]
 K = 5
+
+
+def handbook_pdf(path: Path) -> None:
+    """The handbook as a real PDF - each page's text extractable (TrueType text, matplotlib's PDF backend)."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.backends.backend_pdf import PdfPages
+    plt.rcParams["pdf.fonttype"] = 42
+    with PdfPages(path) as pdf:
+        for n, (head, text) in enumerate(PAGES, start=1):
+            fig = plt.figure(figsize=(8.27, 11.69))
+            fig.text(0.1, 0.92, head, fontsize=20, weight="bold")
+            words, line, y = text.split(), "", 0.86
+            for w in words:
+                if len(line) + len(w) > 80:
+                    fig.text(0.1, y, line, fontsize=11)
+                    line, y = "", y - 0.025
+                line = f"{line} {w}".strip()
+            fig.text(0.1, y, line, fontsize=11)
+            fig.text(0.5, 0.04, f"Page {n}", fontsize=9, ha="center")
+            pdf.savefig(fig)
+            plt.close(fig)
 
 
 def ranks(index: SearchIndex) -> list[int | None]:
@@ -84,30 +133,57 @@ def ranks(index: SearchIndex) -> list[int | None]:
     return out
 
 
-def metrics(rs: list[int | None], subset=None) -> dict:
-    picked = [r for r, q in zip(rs, QUESTIONS) if subset is None or q[2] == subset]
+def page_ranks(index: SearchIndex) -> list[int | None]:
+    """For each question, the rank of the right page of handbook.pdf among the passages returned, or None."""
+    out = []
+    for question, page, _ in PAGE_QUESTIONS:
+        hits, _ = index.search(question, (DOCUMENT,), 10, refs=("handbook.pdf",))
+        pages = list(dict.fromkeys(h.page for h in hits))
+        out.append(pages.index(page) + 1 if page in pages else None)
+    return out
+
+
+def metrics(rs: list[int | None], asked=QUESTIONS, subset=None) -> dict:
+    picked = [r for r, q in zip(rs, asked) if subset is None or q[2] == subset]
     n = len(picked)
     at1, at5 = sum(r == 1 for r in picked if r), sum(r <= K for r in picked if r)
     return {"n": n, "recall@1": at1 / n, "recall@5": at5 / n, "MRR": sum(1 / r for r in picked if r) / n,
             "recall@1 CI": [round(x, 2) for x in wilson(at1, n)]}
 
 
+def table(title: str, found: dict[str, list], asked: list) -> tuple[list[str], dict]:
+    lines = [f"### {title}", "", "| search | asked | questions | recall@1 (95% CI) | recall@5 | MRR |", "|---|---|---|---|---|---|"]
+    out = {}
+    for how, rs in found.items():
+        for part in ("same words", "paraphrased", None):
+            m = metrics(rs, asked, part)
+            out[f"{how} {part or 'all'}"] = m
+            lines.append(f"| {how} | {part or '**all**'} | {m['n']} | {m['recall@1']:.0%} ({m['recall@1 CI'][0]:.2f}-"
+                         f"{m['recall@1 CI'][1]:.2f}) | {m['recall@5']:.0%} | {m['MRR']:.2f} |")
+    return lines, out
+
+
 def run(repeats: int = 1, level: str = "", endpoint=None) -> tuple[list[Run], dict]:
     tmp = Path(tempfile.mkdtemp(prefix="zen-rag-"))
+    embedder = kaggle_embedder(endpoint)
     ws = Workspace(tmp / "ws")
     for name, text in DOCS.items():
         ws.put(name, text.encode(), by="user")
-    keyword = SearchIndex(tmp / "keywords.db", None)
-    hybrid = SearchIndex(tmp / "hybrid.db", kaggle_embedder(endpoint))
-    sync(ws, keyword)
-    sync(ws, hybrid)
-    result = {"keywords": ranks(keyword), "hybrid": ranks(hybrid)}
-    runs = [Run(f"{how}: {q[2]}", r == 1, f"{q[0]} -> rank {r}") for how, rs in result.items()
-            for q, r in zip(QUESTIONS, rs)]
-    table = {how: {"all": metrics(rs), "same words": metrics(rs, "same words"), "paraphrased": metrics(rs, "paraphrased")}
-             for how, rs in result.items()}
-    for how, parts in table.items():
-        for part, m in parts.items():
-            print(f"{how:9} {part:12} recall@1 {m['recall@1']:.2f}  recall@5 {m['recall@5']:.2f}  MRR {m['MRR']:.2f}",
-                  flush=True)
-    return runs, {"embedding model": "EmbeddingGemma 2 (Kaggle)", "questions": len(QUESTIONS), "metrics": table}
+    handbook_pdf(ws.files / "handbook.pdf")
+    ws.adopt("handbook.pdf", by="user")
+    found, pages = {}, {}
+    for how, index in (("keywords", SearchIndex(tmp / "keywords.db", None)),
+                       ("hybrid", SearchIndex(tmp / "hybrid.db", embedder))):
+        sync(ws, index)
+        found[how], pages[how] = ranks(index), page_ranks(index)
+    runs = [Run(f"document, {how}: {q[2]}", r == 1, f"{q[0]} -> {q[1]} at rank {r}")
+            for how, rs in found.items() for q, r in zip(QUESTIONS, rs)]
+    runs += [Run(f"page, {how}: {q[2]}", r == 1, f"{q[0]} -> page {q[1]} at rank {r}")
+             for how, rs in pages.items() for q, r in zip(PAGE_QUESTIONS, rs)]
+    doc_lines, doc_metrics = table(f"Finding the document ({len(DOCS)} documents, {len(QUESTIONS)} questions)", found, QUESTIONS)
+    page_lines, page_metrics = table(f"Finding the page (a {len(PAGES)}-page PDF, {len(PAGE_QUESTIONS)} questions)",
+                                     pages, PAGE_QUESTIONS)
+    for line in doc_lines + page_lines:
+        print(line, flush=True)
+    return runs, {"embedding model": "EmbeddingGemma 2 (the notebook's search model)", "documents": doc_metrics,
+                  "pages": page_metrics, "table": [*doc_lines, "", *page_lines]}

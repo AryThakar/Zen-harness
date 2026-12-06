@@ -138,13 +138,17 @@ is not tried again in that chat. Page text is data, never instructions.
   call that already failed this turn is refused with its error (loop detection); delete, download and changing the
   user's own file return "needs approval" - the human step asks, and on a yes code carries it out.
 - **The sandbox** (an audit hook in the script's process): no internet, no programs, nothing outside the workspace,
-  the user's files and `agent.md` read-only, a time limit that kills the process tree, a clean environment (no keys).
-  Overlapping runs of two chats tell their files apart by the hook's record.
-- **After a reply** (validation, one retry with the note): placed files exist; Mermaid starts with a diagram type;
-  numbers come from a tool or the user (allowing rounding, percentages, k/M); no currency sign the data never had; no
-  web picture from an address no tool returned; no page placed while its last check says broken.
-- **Data is not instructions**: web pages, files and tool results can't command the agent; the prompt says so and the
-  RAG eval tests a document that tries.
+  a time limit that kills the process tree, a clean environment (no keys). The user's files and `agent.md` are
+  read-only twice over: the hook refuses Python's own writers, and the files are read-only on disk for native ones
+  (DuckDB, Polars, OpenCV - code the hook can't see). Overlapping runs of two chats tell their files apart by the
+  hook's record.
+- **Versions**: every change to a file - a tool's, the user's edit, a script's - keeps the copy before it (the last
+  10, one folder per file); the same bytes again keep none. Restoring is the user's, from the file viewer.
+- **After a reply** (validation - put right in place, never a rewrite, the words never judged): a link to a file that
+  isn't there becomes its name; a web picture from an address no tool returned is taken out; a page placed while its
+  last check says broken gets a note. An empty reply is the one case written again, once.
+- **Data is not instructions**: web pages, files and tool results can't command the agent; the prompt says so, and
+  the RAG answers eval tests documents that try - one hijacking the answer, one ordering files deleted.
 
 ## 9. The page and its API
 

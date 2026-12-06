@@ -25,26 +25,9 @@ from harness.rag.index import SearchIndex
 from harness.store import Store
 from harness.tools.workspace import Workspace
 
-from .common import Run
+from .common import Run, model_name, near
 
 TIMEOUT = 900
-
-
-def numbers(text: str) -> list[float]:
-    """Every number, read both ways where separators are ambiguous (1,234.5 / 1.234,5); k = thousand."""
-    out = []
-    for raw, k in re.findall(r"(-?\d[\d.,]*\d|\d)\s*(k|K)?\b", text):
-        for c in {raw.replace(",", ""), raw.replace(".", "").replace(",", ".")}:
-            try:
-                out.append(float(c) * (1000 if k else 1))
-            except ValueError:
-                pass
-    return out
-
-
-def near(text: str, target: float, tol_abs: float | None = None, tol_rel: float | None = None) -> bool:
-    return any((tol_abs is not None and abs(v - target) <= tol_abs)
-               or (tol_rel is not None and target and abs(v - target) / abs(target) <= tol_rel) for v in numbers(text))
 
 
 NOT_SIGNIFICANT = re.compile(r"\b(?:not|no|isn't|isn’t|n't)\s+(?:statistically\s+)?significan|"
@@ -157,7 +140,7 @@ JOBS = {"A/B test": job_ab, "group difference": job_regions, "seasonal forecast"
 ANSWERS = {"dates that read both ways": "Day first: 03/04/2025 means 3 April 2025."}
 
 
-def run(repeats: int = 2, level: str = "high", endpoint=None) -> tuple[list[Run], dict]:
+def run(repeats: int = 3, level: str = "high", endpoint=None) -> tuple[list[Run], dict]:
     tmp = Path(tempfile.mkdtemp(prefix="zen-eval-"))
     store = Store(tmp / "data")
     ws_id = store.create_workspace("eval")["id"]
@@ -201,4 +184,4 @@ def run(repeats: int = 2, level: str = "high", endpoint=None) -> tuple[list[Run]
             runs.append(Run(name, ok, note, time.monotonic() - started, {"steps": steps, "answer": answer[:1500]}))
             print(f"{'PASS' if ok else 'FAIL'} {name} ({steps} steps, {time.monotonic() - started:.0f} s): {note}",
                   flush=True)
-    return runs, {"model": "Qwen4-35B-A3B (Kaggle)", "thinking": level, "repeats": repeats, "agent": "one agent, slot 0"}
+    return runs, {"model": model_name(ModelClient(endpoint, slot=0)), "thinking": level, "repeats": repeats}

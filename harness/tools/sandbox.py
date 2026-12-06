@@ -6,8 +6,13 @@ The rules, enforced by an audit hook inside the process (kept from v1):
 - the network is refused (data comes in through web_fetch and download, which the user approves);
 - reading outside the workspace and Python's own installation, writing anywhere but the workspace, listing other
   folders, starting programs - refused;
-- the user's own files and agent.md are read-only (changing them is write/edit, which asks the user);
-- deleting or moving a workspace file is refused (delete asks the user).
+- the user's own files and agent.md are read-only (changing them is write/edit, which asks the user) - refused by
+  the hook for Python's own writers, and read-only on disk for native ones (workspace.py);
+- deleting or moving a workspace file is refused (delete asks the user);
+- a file about to change keeps its version before (once a run).
+The hook sees what Python opens, not what a library's native code opens: DuckDB, Polars or OpenCV writing over the
+agent's own file is found by the scan after the run, but its version before isn't kept (the user's files can't be
+written that way at all: read-only on disk).
 A clean environment (no keys), a time limit that kills the whole process tree, matplotlib off-screen.
 This is process isolation for one user's own assistant, not a security boundary against hostile code.
 
@@ -41,7 +46,7 @@ from pathlib import Path
 from harness.config import settings
 
 from .core import PAGE_CHARS, ToolError, ToolResult, failed, ok
-from .workspace import Workspace
+from .workspace import Workspace, version_dir
 
 TIME = (120, 600)  # seconds: (default, most)
 WORK_DIR = "work"
@@ -122,7 +127,7 @@ def _keep(p):
     folder = _os.path.join(_WS, ".zen", "versions", _TRACKED[p])
     _os.makedirs(folder, exist_ok=True)
     stamp = _dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-    _shutil.copy2(p, _os.path.join(folder, stamp + _os.path.splitext(p)[1]))
+    _shutil.copyfile(p, _os.path.join(folder, stamp + _os.path.splitext(p)[1]))
 
 def _guard(event, args):
     global _checking
@@ -330,7 +335,7 @@ def run_python(ws: Workspace, code: str | None = None, *, file: str | None = Non
         return failed(f"Stopped after {timeout} s (the time limit). Make the script faster or smaller"
                       + (f", or run it with a longer timeout (up to {most} s)." if timeout < most else "."), **result)
     if proc.returncode != 0:
-        result["error"] = "The script raised an error (see errors): fix the code and run it again." + _hint(errors, ws)
+        result["error"] = "The script raised an error (see errors): fix the code and run it again." + _hint(errors, ws, code)
         return _error_result(result)
     if "[refused] the internet" in errors:
         result["note"] = NO_INTERNET
@@ -370,7 +375,7 @@ def _error_result(result: dict):
 def _prepare(ws: Workspace, code: str, name: str | None, run_dir: Path, work: str, extra=()) -> list[str]:
     (run_dir / "tmp").mkdir(parents=True, exist_ok=True)
     MPL_CACHE.mkdir(parents=True, exist_ok=True)
-    tracked = {p: re.sub(r"[^\w.-]+", "_", p) for p in ws.paths()}  # the workspace's own version-folder names
+    tracked = {p: version_dir(p) for p in ws.paths()}  # each file's version folder, named as the workspace names it
     protected = [str(p.relative_to(ws.files)).replace("\\", "/") for p in ws.protected()] + list(extra)
     script = str((run_dir / "script.py").resolve())
     (run_dir / "_cell.py").write_text(PRELUDE.format(
@@ -465,7 +470,7 @@ MISSING_MODULE = re.compile(r"ModuleNotFoundError: No module named '(\w+)")
 NO_SUCH_FILE = re.compile(r"(?:FileNotFoundError|No such file or directory)[^\n]*?'([^'\n]+)'")
 
 
-def _hint(errors: str, ws: Workspace) -> str:
+def _hint(errors: str, ws: Workspace, code: str = "") -> str:
     """The way out of a mistake the error alone doesn't show."""
     if "EOFError" in errors and "input(" in errors:
         return " The program waits for typed input: run it again with input = what a person would type, a line per input()."
@@ -473,6 +478,11 @@ def _hint(errors: str, ws: Workspace) -> str:
         return " " + NO_INTERNET
     if "files on the user's computer are off limits" in errors:
         return " Only the workspace's files can be used - tell the user rather than trying again."
+    if re.search(r"denied|permission", errors, re.I):  # a native writer stopped by a read-only file of the user's
+        mine = next((p for p in ws.paths() if ws.by_user(p) and p.rsplit("/", 1)[-1] in errors + code), None)
+        if mine:
+            return (f" {mine} is the user's own file: a script never changes it - write the result to a new file "
+                    "(changing theirs is write or edit, which asks them).")
     m = MISSING_MODULE.search(errors)
     if m and m[1] not in INSTALLED:
         return f" {m[1]} isn't installed and nothing can be installed: use the standard library or {', '.join(INSTALLED)}."

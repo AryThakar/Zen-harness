@@ -4,8 +4,8 @@
 
 For each prompt size: a prompt of that many tokens (counted exactly by the server: model.count_tokens), cold - so
 the server reads all of it - then the same prompt with one more line, warm - the cache holds all but that line, as in
-a chat's next turn. Each answer writes ~150 tokens. Recorded: writing speed (tokens a second), reading speed and the
-seconds a full re-read costs. Not graded pass/fail: each size is a measurement, "passed" when its run completed.
+a chat's next turn. Each answer writes ~360 tokens. Recorded: the time to the first token, writing speed (tokens a
+second), reading speed and the seconds a full re-read costs. Measured, not graded: the report is a table.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import uuid
 
 from harness.model import Level, ModelClient
 
-from .common import Run, Timer
+from .common import Run, Timer, model_name
 
 SIZES = (4_000, 16_000, 32_000, 64_000, 90_000)
 FILLER = ("The quarterly report covers revenue by region, the cost of shipping, staff numbers and the results of the "
@@ -41,13 +41,27 @@ def run(repeats: int = 1, level: str = "low", endpoint=None) -> tuple[list[Run],
             reading = (u.prompt_tokens / u.prompt_seconds) if u.prompt_seconds else 0.0
             note = (f"{size:,}-token prompt ({'warm: cache held' if warm else 'cold: read whole'}): wrote "
                     f"{u.output_tokens} tokens at {u.tokens_per_second:.1f}/s; read {u.prompt_tokens:,} new tokens in "
-                    f"{u.prompt_seconds:.1f} s ({reading:,.0f}/s); {u.cached_tokens:,} from the cache")
+                    f"{u.prompt_seconds:.1f} s ({reading:,.0f}/s); {u.cached_tokens:,} from the cache; first token "
+                    f"after {u.first_token_seconds:.1f} s")
             runs.append(Run(f"{size // 1000}k {'warm' if warm else 'cold'}", True, note, t.seconds,
                             {"prompt": size, "warm": warm, "write_tps": round(u.tokens_per_second, 1),
                              "read_tokens": u.prompt_tokens, "read_seconds": round(u.prompt_seconds, 2),
-                             "cached": u.cached_tokens}))
+                             "cached": u.cached_tokens, "first_token": round(u.first_token_seconds, 2)}))
             print(note, flush=True)
-    return runs, {"model": "Qwen4-35B-A3B (Kaggle)", "thinking": level, "slot": client.slot_tokens}
+    return runs, {"model": model_name(client), "thinking": level, "slot": client.slot_tokens, "table": table(runs)}
+
+
+def table(runs: list[Run]) -> list[str]:
+    """One row a prompt size: what a cold read costs (a chat's first turn, or after a cut) and what a warm turn feels
+    like (the cache holds the prompt: the time to the first token, then the writing speed)."""
+    lines = ["| prompt | cold: tokens read | cold: reading | cold: first token | warm: first token | warm: writing |",
+             "|---|---|---|---|---|---|"]
+    for cold, warm in zip(runs[::2], runs[1::2]):
+        c, w = cold.details, warm.details
+        speed = c["read_tokens"] / c["read_seconds"] if c["read_seconds"] else 0
+        lines.append(f"| {c['prompt'] // 1000}k | {c['read_tokens']:,} | {c['read_seconds']:.1f} s ({speed:,.0f}/s) | "
+                     f"{c['first_token']:.1f} s | {w['first_token']:.1f} s | {w['write_tps']:.1f} tokens/s |")
+    return lines
 
 
 def _filler(client: ModelClient, system: dict, size: int) -> str:

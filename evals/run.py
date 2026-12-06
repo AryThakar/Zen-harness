@@ -11,8 +11,10 @@ import argparse
 from . import analysis, decisions, rag, rag_answers, speed
 from .common import endpoint, report
 
-SUITES = {"decisions": (decisions, 3, "low"), "analysis": (analysis, 2, "high"), "rag": (rag, 1, ""), "rag_answers": (rag_answers, 2, "low"),
-          "speed": (speed, 1, "low")}
+# suite -> (module, runs per case, thinking): decisions are one call each (cheap, 5 runs); an analysis is a whole turn
+# of 1-3 minutes (3 runs); retrieval and speed are measurements, run once
+SUITES = {"decisions": (decisions, 5, "low"), "analysis": (analysis, 3, "high"), "rag": (rag, 1, ""),
+          "rag_answers": (rag_answers, 3, "low"), "speed": (speed, 1, "low")}
 
 
 def main() -> None:
