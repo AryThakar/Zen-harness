@@ -54,8 +54,9 @@ SKIP_FILE = re.compile(r"(_d\.(exe|dll|pyd)|\.pdb|\dt\.(exe|dll)|_tkinter\.pyd|t
                        r"|\.cp\d+t-win_amd64\.pyd)$", re.I)
 SETTINGS = """\
 # Zen harness settings - NAME=value lines, read by Zen-harness.exe each time it starts.
-# Where Zen's model runs - the Kaggle notebook, a llama-server on this computer or a cloud's API - is set in Zen itself:
-# click the dot by the chat's name, or Settings. Zen writes it here (ZEN_MODEL and the lines after it) - no restart.
+# Zen's model runs on the Kaggle notebook (zen/kaggle/zen-qwen4-server.ipynb). Its last cell prints a Zen code: paste
+# it in Zen (Settings, or the dot by the chat's name). Zen checks it and saves the notebook's address and password
+# here (KAGGLE_URL, KAGGLE_PASSWORD) - no restart. Don't share this file once they are in it.
 
 # Your name, as Zen greets you
 # ASSISTANT_USER_NAME=

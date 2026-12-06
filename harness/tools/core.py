@@ -41,6 +41,29 @@ class Picture:
         return {"type": "image_url", "image_url": {"url": f"data:{self.mime};base64,{self.data}"}}
 
 
+MODEL_SIDE = 2_048  # pixels: a picture's long side as the model is shown it (the server reads one in ~560 tokens at most)
+
+
+def model_picture(data: bytes, label: str, side: int = MODEL_SIDE) -> tuple[Picture, tuple[int, int]]:
+    """A picture as the model is shown it - a PNG or JPEG that fits as it is, else a JPEG at most ``side`` pixels on its
+    long side - and its own size. OSError or ValueError when the bytes aren't a picture."""
+    import base64
+    import io
+
+    from PIL import Image
+    with Image.open(io.BytesIO(data)) as im:
+        size = im.size
+        if max(size) > side or im.format not in ("PNG", "JPEG"):
+            im = im.convert("RGB")
+            im.thumbnail((side, side))
+            out = io.BytesIO()
+            im.save(out, "JPEG", quality=90)
+            data, mime = out.getvalue(), "image/jpeg"
+        else:
+            mime = "image/png" if im.format == "PNG" else "image/jpeg"
+    return Picture(mime, base64.b64encode(data).decode("ascii"), label), size
+
+
 @dataclass
 class ToolResult:
     status: str  # ok | partial | failed | invalid | needs_approval
@@ -57,9 +80,9 @@ class ToolResult:
         return self.status in ("ok", "partial")
 
 
-def ok(result: dict | None = None, _card: dict | None = None, *, files: list[str] | None = None,
-       pictures: list[Picture] | None = None, partial: bool = False) -> ToolResult:
-    """A success. (``_card``: v1's UI card, ignored - in v2 only the reply shows things.)"""
+def ok(result: dict | None = None, *, files: list[str] | None = None, pictures: list[Picture] | None = None,
+       partial: bool = False) -> ToolResult:
+    """A success: the model's JSON, the files made or changed, the pictures to show the model."""
     return ToolResult("partial" if partial else "ok", result or {}, list(files or []), list(pictures or []))
 
 

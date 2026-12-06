@@ -62,7 +62,7 @@ export async function openViewer(source, kind, media = {}) {
     await img.decode().catch(() => {});
     V.item.append(img);
     V.w = img.naturalWidth || 800; V.h = img.naturalHeight || 600;
-    title = source.closest(".media")?.querySelector(".media-foot span")?.textContent || source.alt || "";
+    title = source.closest("figure")?.querySelector("figcaption")?.textContent || source.alt || "";  // its caption
     download = img.src;
   } else {
     const panel = h("div", { class: "viewer-panel" }), card = source.closest(".card");

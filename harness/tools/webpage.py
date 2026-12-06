@@ -1,44 +1,27 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""The web engine, kept from v1 (app/tools/web.py): search, and reading one page safely. v2's tools - web_search,
-web_fetch, download - are in web.py, on top of it.
+"""The web engine under web.py's tools (web_search, web_fetch, download): searching, and reading one address safely.
 
-web_search and read_webpage: find pages, then read one, with the source for every fact.
+search      titles, links and snippets from public search engines via the ddgs package (no key), each engine on
+            its own thread, in two tiers and rounds within one deadline; Wikipedia's own search API alongside;
+            results with the same page once (page_key), then fused by rank with meaning when the embedding model
+            runs. ``recent`` uses the engines' own time filter, for "latest" questions.
+reading     one address: HTML reduced to its main content (article / main, without scripts, navigation, headers,
+            footers, forms, cookie notices; a streamed React page put together first), plain text and JSON as they
+            are, PDF, Word and PowerPoint through the one document reader, a data file's first rows. Its card - site,
+            description, preview picture, favicon, author, dates - from the page's <head>. Special routes: GitHub
+            through its API (a repository's facts, files and README; a folder; a file's raw text), YouTube from its
+            watch page (what is said in a video can't be read), a /wiki/ page that refuses through the site's
+            MediaWiki API, and - when the plain read is refused, meets a bot check or is too thin - a real browser
+            (browser.py). Paced per site, cached an hour.
+look        what a link holds (name, type, size) from its first bytes, for the user to approve before a download;
+            a web page instead of a file is refused with the files it links to.
+fetch_icon / fetch_image   a site's favicon or a page's preview picture, fetched by this app's server for the page.
 
-web_search  - titles, links and snippets from public search engines via the ddgs package (no key);
-              recent (day, week, month, year) uses the engines' own time filter, for "latest" questions.
-              Engines are named in two tiers and the second is asked only when the first finds
-              nothing; ddgs's 'auto' mode is never used, so only these engines are contacted. ddgs
-              reports an empty search by raising, which is told apart from a real failure.
-read_webpage - the readable text of one page: HTML reduced to its main content (article / main,
-              without scripts, navigation, headers, footers, forms), plain text as is, PDF text by
-              pypdf. Only public addresses are fetched - localhost, private networks and link-local
-              addresses are refused, and every redirect is checked again - so a page can't make
-              the assistant read this computer's own services (llama-server, this app's API).
-              Downloads are capped at 3 MB; the text at 12,000 characters.
-              GitHub pages are read through GitHub's API instead (a repository's description, main
-              language, license, its file list and README; a folder's files; a file's raw text): the HTML pages are mostly
-              interface and answer 503 now and then. Without a token the API allows 60 calls an
-              hour; past that a file comes from raw.githubusercontent.com and a repository page is
-              read as HTML.
-              YouTube videos are read from their public watch page: title, channel, length, date,
-              views, category and the full description (YouTube's oEmbed - title and channel - when
-              the page doesn't have them). What is said in a video is not available: captions are
-              only served to YouTube's own player, which proves it is a real app.
-              For the UI, each page also yields its card: title, site name, description, preview
-              image (og:image), favicon, author and published date, read from the page's <head>.
-look       - what a link holds (name, type, size), read from its first bytes, for the user to
-              approve before anything is downloaded (app/tools/approval.py); then fetch_table stores
-              a data file (CSV, TSV, Excel) from any public link as a table, and fetch_file one file
-              from GitHub like an upload. The same address checks, an upload's size cap; a web page instead
-              of a file is refused with the files it links to.
-fetch_icon / fetch_image - a site's favicon or a page's preview image, fetched by the server with
-              the same public-address checks (size-capped, verified to be an image), so the UI shows
-              them from this app instead of the browser contacting every site.
-
-Design points (engine tiers, the empty-search exception, checking every redirect) from Unsloth
-Studio's web tools (studio/backend/core/inference/tools.py), written independently.
-Limit: the address is checked when resolved; a server that changes its DNS answer between the
-check and the connection (DNS rebinding) is not stopped.
+Safety: only public addresses - localhost, private networks and link-local addresses are refused, and every
+redirect is checked again - so a page can't make Zen read this computer's own services (the model's server, this
+app's API). Limit: a server that changes its DNS answer between the check and the connection (DNS rebinding) is
+not stopped. Design points (engine tiers, the empty-search exception, checking every redirect) from Unsloth Studio's
+web tools, written independently.
 """
 
 from __future__ import annotations
@@ -49,12 +32,14 @@ import json
 import re
 import socket
 import logging
-import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from datetime import date
-from pathlib import Path, PurePosixPath
+from html import unescape
+from itertools import zip_longest
+from pathlib import PurePosixPath
 from urllib.parse import parse_qs, quote, unquote, urljoin, urlsplit
 
 import httpx
@@ -65,10 +50,12 @@ from . import filetypes, net
 from .core import ToolError, ToolResult, ok, tool
 
 log = logging.getLogger(__name__)
-TIERS = (("duckduckgo", "brave", "mojeek", "wikipedia"), ("google", "yahoo", "startpage"))
+# Yahoo leads the first tier: measured 2026-12-06 from this computer, 3 searches - Yahoo found 7 results each time,
+# DuckDuckGo, Brave, Mojeek, Google, Startpage and Wikipedia none (blocked, or nothing for a sentence)
+TIERS = (("yahoo", "duckduckgo", "brave", "mojeek"), ("google", "startpage", "wikipedia"))
 SEARCH_DEADLINE = 15.0
-MAX_BYTES = 10 * 1024 * 1024  # v2: 10 MB (papers and reports are often larger than 3)
-MAX_TEXT = 12_000
+ROUNDS = 4
+MAX_BYTES = 10 * 1024 * 1024  # a page or a document read: papers and reports are often larger than 3 MB
 MAX_REDIRECTS = 5
 DROP = ("script", "style", "noscript", "svg", "nav", "header", "footer", "aside", "form", "iframe", "button",
         "template", "canvas", "select")
@@ -82,21 +69,15 @@ CHROME = re.compile(r"\b[\w-]*(?:nav|menu|sidebar|breadcrumb|related|footer|cook
                     r"promo|newsletter|subscribe|skip-link|toc)[\w-]*\b")
 
 
-# ---------------------------------------------------------------- what this chat has read
-
-# A helper remembers nothing between tasks, so the chat does, for a while: a page read in it comes back from memory
-# (same address, same find words), and a site that refused is refused at once with its earlier reason. Measured:
-# after leetcode.com refused (a bot check), the next two tasks of the same chat went to leetcode.com again and read
-# algo.monster again - minutes each. In memory only: a restart forgets, and a page is read afresh after
-# PAGE_MEMORY_HOURS.
 RECENT = {"day": "d", "week": "w", "month": "m", "year": "y"}  # ddgs's timelimit codes
 
 
 @tool
 def web_search(query: str, site: str | None = None, k: int = 5, recent: str | None = None, *,
-               engine=None, embedder=None) -> ToolResult:
+               engine=None, embedder=None, wikipedia=None) -> ToolResult:
     """Search the web; returns titles, links and snippets (read a page before quoting details), in the
-    engines' order fused with meaning when the embedding model runs (_by_meaning)."""
+    engines' order fused with meaning when the embedding model runs (_by_meaning). Wikipedia's own search runs
+    alongside (not for one site, the latest, or a site: query): its articles join the engines' results."""
     query = " ".join(str(query).split())
     if len(query) < 2:
         raise ToolError("query is empty.", field="query")
@@ -105,10 +86,25 @@ def web_search(query: str, site: str | None = None, k: int = 5, recent: str | No
     k = max(1, min(int(k), 10))
     domain = _domain(site) if site else None
     full_query = f"{query} site:{domain}" if domain else query
+    lookup = wikipedia if wikipedia is not None else (_wikipedia if engine is None else None)
+    asked = None
+    if lookup and not domain and recent is None and "site:" not in query:
+        asked = ThreadPoolExecutor(max_workers=1, thread_name_prefix="wikipedia")
+        found = asked.submit(lookup, query)
     results, error = _search(engine or _ddgs, full_query, k * 2 if domain else k, RECENT.get(recent))
     if domain:
         results = [r for r in results if _host_in(r["url"], domain)]
-    results = _by_meaning(query, results[:k], embedder)
+    results = results[:k]
+    if asked:
+        try:
+            have = {page_key(r["url"]) for r in results}
+            extra = [w for w in found.result(timeout=WIKI_WAIT) if page_key(w["url"]) not in have]
+            results = results[:k - len(extra)] + extra
+        except Exception:  # noqa: BLE001 - Wikipedia is extra: the engines' results stand without it
+            pass
+        finally:
+            asked.shutdown(wait=False)
+    results = _by_meaning(query, results, embedder)
     if error and not results:
         raise ToolError(error, invalid=False)
     out = {"query": query, **({"site": domain} if domain else {}), **({"recent": recent} if recent else {}),
@@ -117,9 +113,7 @@ def web_search(query: str, site: str | None = None, k: int = 5, recent: str | No
         out["note"] = "No results. Try other words, or read a known page with web_fetch."
         return ok(out)
     out["note"] = "These are only snippets: read a page with web_fetch before quoting details."
-    items = [{**r, "image": f"https://i.ytimg.com/vi/{v}/hqdefault.jpg", "video": v} if (v := youtube_id(r["url"])) else r
-             for r in results]  # video results show their thumbnail in the UI
-    return ok(out, {"type": "links", "query": query, "items": items})
+    return ok(out)
 
 
 RRF_K = 60  # as the search index fuses its rankings
@@ -127,10 +121,11 @@ RRF_K = 60  # as the search index fuses its rankings
 
 def _by_meaning(query: str, results: list[dict], embedder) -> list[dict]:
     """The engines' order fused by rank with meaning (the query against each result's title and snippet),
-    so the results worth reading come first. Measured on the user's own searches (bench/web_rank.py, 47
-    searches whose answer cited a result): the first cited result in the top 3 for 91% against 87% in the
-    engines' order, and first for 47% against 45% - on data that favours the engines' order (the helper
-    mostly read their top results); meaning alone did worse (83%). Without the model: the engines' order."""
+    so the results worth reading come first. Measured in v1 on the user's own searches (47 whose answer cited a
+    result; v1's bench/web_rank.py, not in this repository - to measure again before it is claimed): the first cited
+    result in the top 3 for 91% against 87% in the engines' order, and first for 47% against 45% - on data that
+    favours the engines' order (v1's web helper mostly read their top results); meaning alone did worse (83%).
+    Without the model: the engines' order."""
     if embedder is None or len(results) < 2:
         return results
     from harness.rag.embed import EmbedderUnavailable
@@ -146,12 +141,14 @@ def _by_meaning(query: str, results: list[dict], embedder) -> list[dict]:
 
 
 def _search(engine, query: str, k: int, timelimit: str | None = None) -> tuple[list[dict], str | None]:
-    """Ask tier 1, then tier 2 if it found nothing, within one overall deadline."""
+    """Ask tier 1, then tier 2 if it found nothing - and again, up to ROUNDS times, within one overall deadline: an
+    engine that answers turns a search away at random (measured 2026-12-06: Yahoo found the same search 4 times in
+    10, each try about a second)."""
     deadline = time.monotonic() + SEARCH_DEADLINE
     error = None
-    for tier in TIERS:
+    for tier in TIERS * ROUNDS:
         remaining = deadline - time.monotonic()
-        if remaining <= 0:
+        if remaining <= 1:
             break
         try:
             raw = engine(query, k, tier, remaining, timelimit) if timelimit else engine(query, k, tier, remaining)
@@ -163,12 +160,56 @@ def _search(engine, query: str, k: int, timelimit: str | None = None) -> tuple[l
             url = str(r.get("href") or r.get("url") or "").strip()
             if url.startswith(("http://", "https://")) and page_key(url) not in seen:
                 seen.add(page_key(url))
-                results.append({"title": " ".join(str(r.get("title") or "").split()), "url": url,
+                results.append({"title": _one_title(r.get("title"), url), "url": url,
                                 "snippet": " ".join(str(r.get("body") or r.get("snippet") or "").split())[:400],
                                 "site": _site(url), "favicon": urljoin(url, "/favicon.ico")})
         if results:
             return results, None
     return [], error
+
+
+WIKI_API = "https://en.wikipedia.org/w/api.php"
+WIKI_KEPT, WIKI_WAIT = 2, 8.0
+
+
+def _wikipedia(query: str, http: httpx.Client | None = None) -> list[dict]:
+    """Wikipedia's own full-text search - its API, made for programs: no bot check, no key, an answer in about a
+    second (measured 2026-12-06: 4 of 4, where the engines' Wikipedia matched article titles only and found nothing for
+    "nikola tesla biography"). Kept: the articles whose title shares a word with the question ("Kyoto one day
+    itinerary" found "Fukuoka" - not kept)."""
+    words = set(re.findall(r"\w{4,}", query.lower()))
+    try:  # its own client is closed after (one a search, left open, kept its connections)
+        with (httpx.Client(timeout=6.0, headers={"User-Agent": net.USER_AGENT}) if http is None
+              else nullcontext(http)) as client:
+            got = client.get(WIKI_API, params={"action": "query", "list": "search", "srsearch": query, "srlimit": 4,
+                                               "format": "json", "utf8": 1})
+            hits = got.json().get("query", {}).get("search", []) if got.status_code == 200 else []
+    except Exception:  # noqa: BLE001 - Wikipedia is extra
+        return []
+    out = []
+    for hit in hits:
+        title = str(hit.get("title") or "")
+        if not words & set(re.findall(r"\w{4,}", title.lower())):
+            continue
+        url = "https://en.wikipedia.org/wiki/" + quote(title.replace(" ", "_"))
+        snippet = " ".join(unescape(re.sub(r"<[^>]+>", "", str(hit.get("snippet") or ""))).split())
+        out.append({"title": f"{title} - Wikipedia", "url": url, "snippet": snippet[:400], "site": _site(url),
+                    "favicon": "https://en.wikipedia.org/favicon.ico"})
+    return out[:WIKI_KEPT]
+
+
+def _one_title(title, url: str) -> str:
+    """A result's own title. Yahoo runs the next results' titles on after the site's name (measured 2026-12-06:
+    "Induction Motor Basics - YouTubeHow does an Induction Motor work ? - YouTube...", "... | HISTORYNikola Tesla:
+    ...") - cut there; its broken separator (U+FFFD) shown as a dot."""
+    title = " ".join(str(title or "").split()).replace("�", "·")
+    labels = (urlsplit(url).hostname or "").split(".")
+    site = labels[-2] if len(labels) >= 2 else ""
+    if len(site) >= 3:
+        glued = re.search(rf"[-|·–—]\s*{re.escape(site)}(?=[A-Za-z0-9])", title, re.I)
+        if glued:
+            title = title[:glued.end()]
+    return title
 
 
 TRACKING = re.compile(r"^(?:utm_\w+|fbclid|gclid|msclkid|ref|ref_src)$", re.I)
@@ -205,8 +246,25 @@ def _ddgs(query: str, k: int, tier: tuple[str, ...], timeout: float, timelimit: 
     names = [n for n in tier if n in available]
     if not names:
         return []
-    return DDGS(timeout=max(1, int(timeout))).text(query, max_results=k, backend=",".join(names),
-                                                   **({"timelimit": timelimit} if timelimit else {}))
+
+    def one(name: str):
+        try:
+            return DDGS(timeout=max(1, int(timeout))).text(query, max_results=k, backend=name,
+                                                           **({"timelimit": timelimit} if timelimit else {}))
+        except Exception as exc:  # noqa: BLE001 - one engine's block or empty answer leaves the others
+            return exc
+
+    # Each engine on its own, all at once: given several, ddgs runs two, and when one fails fast it stops waiting for
+    # the other and drops its results (measured 2026-12-06: "No results found" for searches Yahoo alone answered)
+    with ThreadPoolExecutor(max_workers=len(names), thread_name_prefix="search") as pool:
+        got = list(pool.map(one, names))
+    found = [g for g in got if isinstance(g, list) and g]
+    if not found:
+        failed = next((g for g in got if isinstance(g, Exception) and "No results found" not in str(g)), None)
+        if failed:
+            raise failed
+        return []
+    return [r for row in zip_longest(*found) for r in row if r]  # interleaved: each engine's best results first
 
 
 def _domain(site: str) -> str:
@@ -256,7 +314,7 @@ def _pace(host: str) -> None:
 
 # Pages a site shows automated readers instead of its content (Cloudflare, reCAPTCHA, Imperva,
 # PerimeterX ...). Seen: "Verifying your browser… This takes less than a second." read as a source.
-# Such a page is not read past - it is reported, and the worker reads another source.
+# Such a page is not read past - it is reported, and the model reads another source.
 BOT_CHECK = re.compile(
     r"verifying (?:your browser|you are (?:a )?human)|checking (?:your|if the site connection is) |just a moment"
     r"|attention required|are you (?:a robot|human)|not a robot|captcha|security check|verify you are human"
@@ -375,8 +433,7 @@ def _read(http: httpx.Client, url: str, resolve) -> tuple[str | None, str, dict,
     elif kind in TABLE_SUFFIXES:
         title, text = _table_preview(final, kind, body, charset)
         meta["note"] = (f"This link is a data file ({kind.lstrip('.').upper()}), not a page: shown are its first rows. "
-                        "To work with it, give its link in downloads: main brings it in as a table, with the user's "
-                        "approval.")
+                        "To work with all of it, download it (the user approves); then a script opens it by its path.")
     elif ctype.startswith("image/"):
         raise ToolError(f"This link is an image ({ctype}), not a page: it has no text to read.", invalid=False,
                         reason="unsupported")
@@ -386,12 +443,7 @@ def _read(http: httpx.Client, url: str, resolve) -> tuple[str | None, str, dict,
         files = offered_files(body, final)
         if files:
             meta["files"] = files
-        if b"<table" in body[:2_000_000].lower() and not _on_github(final):
-            found = page_tables(body)
-            if found:  # said with the read, so a table's numbers come in as data instead of copied (fetch_table)
-                big = max(found, key=lambda t: t.size)
-                meta["data_table"] = {"rows": len(big), "columns": [str(c) for c in big.columns][:8]}
-        if len(text.split()) < 20 and meta.get("description"):  # content drawn by JavaScript
+        if len(text.split()) < THIN and meta.get("description"):  # content drawn by JavaScript
             text = (f"{meta['description']}\n\n(This page shows its content with JavaScript; only its description "
                     "could be read.)")
             meta["partial"] = True
@@ -474,37 +526,29 @@ def _from_github(http: httpx.Client, url: str, resolve) -> tuple[str, str, dict]
     return None
 
 
-# ---------------------------------------------------------------- downloads (import_table, download_file)
+# ---------------------------------------------------------------- downloads (download, after the user's approval)
 
 TABLE_SUFFIXES = filetypes.TABLE  # a .txt is a document (filetypes), not a table
 TABLE_TYPES = {"text/csv": ".csv", "application/csv": ".csv", "text/tab-separated-values": ".tsv",
                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
                "application/vnd.ms-excel": ".xls"}
-# a download is like an upload: the same limit (BIZ_MAX_UPLOAD_MB)
-MAX_TABLE_BYTES = MAX_FILE_BYTES = settings.max_upload_mb * 1024 * 1024
+MAX_FILE_BYTES = settings.max_upload_mb * 1024 * 1024  # a download is like an upload: the same limit
 GITHUB_HOSTS = {"github.com", "www.github.com", "raw.githubusercontent.com", "media.githubusercontent.com",
                 "gist.github.com", "gist.githubusercontent.com", "objects.githubusercontent.com",
                 "release-assets.githubusercontent.com", "codeload.github.com"}
+# what a link to a file ends in, when a page lists files to download: data, documents, code, notebooks, archives
+FILE_SUFFIXES = (*filetypes.TABLE, ".json", ".txt", ".pdf", ".docx", ".pptx", ".zip", ".py", ".ipynb")
 PEEK = 1024  # bytes read from a link to tell what it is, before the user approves the download
 
 
-def look(url: str, *, github: bool = False, tables: bool = False, table: int | None = None,
-         http: httpx.Client | None = None, resolve=None) -> dict:
-    """What a link holds, for the user to approve before anything is downloaded: the file's name,
-    type, size and the address to fetch it from (a GitHub file page gives its raw file; a file kept
-    in Git LFS, its real one). Only the first bytes of the response are read. A web page instead of
-    a file is a ToolError naming the files it links to. github: GitHub only (download_file);
-    tables: a CSV, TSV or Excel file (import_table) - or, from a page off GitHub, the page's own data table (the
-    largest, or number ``table``): a table on a page comes in as data, never retyped by a model (measured: a web
-    helper copied a month of share prices out of a page into its answer, with closes missing and a high below its
-    low, and the chart had nothing to draw from)."""
+def look(url: str, *, http: httpx.Client | None = None, resolve=None) -> dict:
+    """What a link holds, for the user to approve before anything is downloaded: the file's name, type, size and the
+    address to fetch it from (a GitHub file page gives its raw file; a file kept in Git LFS, its real one). Only the
+    first bytes of the response are read. A web page instead of a file is a ToolError naming the files it links to."""
     url = str(url).strip()
     if not re.match(r"^https?://", url, re.I):
         raise ToolError("Give the file's full http(s) link.", field="url")
     url = _raw_link(url)
-    if github and not _on_github(url):
-        raise ToolError("Only a file on GitHub (github.com, raw.githubusercontent.com, gists) is downloaded as it is; "
-                        "from another site, files(mode='download') brings in a data table (CSV, Excel).", field="url")
     resolve = resolve or socket.getaddrinfo
     with _downloader(http) as client:
         head, ctype, size, final = _peek(client, url, resolve)
@@ -518,104 +562,26 @@ def look(url: str, *, github: bool = False, tables: bool = False, table: int | N
         raw_file = urlsplit(final).hostname in ("raw.githubusercontent.com", "gist.githubusercontent.com")
         if not raw_file and (ctype in ("text/html", "application/xhtml+xml")
                              or head.lstrip().lower().startswith((b"<!doctype", b"<html"))):
-            page = _fetch(client, url, resolve)[0]  # a page, read like read_webpage would: which files does it offer?
-            if tables and not _on_github(final):
-                found_tables = page_tables(page)
-                if found_tables:
-                    return _page_table(found_tables, table, final)
-            found, total = _file_links(http, url, page, final, resolve, TABLE_SUFFIXES if tables else None)
-            what = "data file" if tables else "file"
+            page = _fetch(client, url, resolve)[0]  # a page: which files does it offer?
+            found, total = _file_links(http, url, page, final, resolve)
             if found:  # one call more instead of another search
                 shown = (f"Files it has ({len(found)} of {total}; a folder's link lists that folder): "
                          if total > len(found) else "Files it has: ")  # measured: 10 shown were taken for all
-                raise ToolError(f"That link is a web page, not a {what}. {shown}" + ", ".join(found)
-                                + " - ask for one of these.", invalid=False)
-            raise ToolError(f"That link is a web page, not a {what}" + (", and it shows no data table to a plain "
-                            "read (it may draw one with JavaScript)" if tables else "") + ". A file's own link ends in "
-                            "its name (e.g. .csv); ask research_web for it, or ask the user to upload the file.",
+                raise ToolError("That link is a web page, not a file. " + shown + ", ".join(found)
+                                + " - download one of these.", invalid=False)
+            raise ToolError("That link is a web page, not a file. A file's own link ends in its name (e.g. .csv or "
+                            ".pdf): read the page with web_fetch to find it, or ask the user to upload the file.",
                             invalid=False)
-    if github and not _on_github(final):
-        raise ToolError("That link leads away from GitHub: only a file on GitHub is downloaded as it is.",
-                        invalid=False)
     name = unquote(PurePosixPath(urlsplit(final).path).name) or "download"
-    limit = MAX_TABLE_BYTES if tables else MAX_FILE_BYTES
-    if size and size > limit:
-        raise ToolError(f"The file is {size / 2 ** 20:.1f} MB; at most {limit // 2 ** 20} MB can be downloaded.",
-                        invalid=False)
-    kind = PurePosixPath(name).suffix.lower()
-    # Data served as plain text counts (raw hosts serve CSV as text/plain) - not a document's own extension.
-    if tables and kind not in TABLE_SUFFIXES and not (
-            TABLE_TYPES.get(ctype) or (ctype.startswith("text/") and kind not in filetypes.DOCUMENT)):
-        if kind in filetypes.DOCUMENT:
-            raise ToolError(f"That link is a document ({kind}), not a data table. From outside GitHub only tables are "
-                            "brought in: research_web reads a document, or the user uploads it.", invalid=False)
-        raise ToolError(f"That link is not a CSV, TSV or Excel file (it is {ctype or 'of an unknown type'}). "
-                        "files(mode='download') brings in a data table from any site, or any file from GitHub.",
-                        invalid=False)
-    return {"url": final, "name": name, "type": ctype, "bytes": size, "host": urlsplit(final).hostname,
-            **({"github": True} if github else {})}
-
-
-MIN_TABLE_ROWS = 3  # a page's table with fewer rows is layout or a key figure, not data
-DATA_TABLE_NOTE = "This page holds a data table"  # read_webpage says it; the web check knows a page had one by it
-
-
-def page_tables(body: bytes) -> list:
-    """A page's data tables (pandas over lxml), in page order: at least MIN_TABLE_ROWS rows and two columns, the
-    headers plain text (a header of two rows joined), empty rows out."""
-    import io
-
-    import pandas as pd
-    try:
-        found = pd.read_html(io.StringIO(body.decode("utf-8", "replace")))
-    except (ValueError, ImportError):  # no <table> on the page
-        return []
-    out = []
-    for t in found:
-        if isinstance(t.columns, pd.MultiIndex):
-            t.columns = [" ".join(dict.fromkeys(str(p) for p in c if not str(p).startswith("Unnamed")))
-                         or f"column {i + 1}" for i, c in enumerate(t.columns)]
-        else:
-            t.columns = [f"column {i + 1}" if str(c).startswith("Unnamed") else str(c) for i, c in enumerate(t.columns)]
-        t.columns = [_plain_header(c) for c in t.columns]
-        t = t.dropna(how="all")
-        if len(t) >= MIN_TABLE_ROWS and t.shape[1] >= 2:
-            out.append(t)
-    return out
-
-
-def _plain_header(name: str) -> str:
-    """A header with its tooltip read in too - 'Close Close price adjusted for splits.', 'Adj Close Adjusted close price
-    adjusted for splits and dividend ...' (Yahoo's price history, measured 2026-10-17: the analyst's columns became
-    close_close_price_adjusted_for_splits, one query failed on them) - is the header alone: 'Close', 'Adj Close'."""
-    words = str(name).split()
-    if len(words) < 5 or not str(name).rstrip().endswith("."):
-        return str(name)
-    for k in range(1, min(4, len(words) - 2)):
-        if words[k][:1].isupper() and words[k].lower().startswith(words[0].lower()[:3]):
-            return " ".join(words[:k])
-    return str(name)
-
-
-def _page_table(found: list, table: int | None, final: str) -> dict:
-    """The page's table to bring in - the one asked for, else the largest - described for the user's approval."""
-    if table is not None and not 1 <= table <= len(found):
-        raise ToolError(f"That page has {len(found)} data table(s): table is 1 to {len(found)}.", field="table")
-    i = table - 1 if table else max(range(len(found)), key=lambda k: found[k].size)
-    host = urlsplit(final).hostname or "page"
-    stem = re.sub(r"[^\w-]+", "-", PurePosixPath(urlsplit(final).path).name.rsplit(".", 1)[0] or host).strip("-")
-    site = host.removeprefix("www.").split(".")[0]  # 'history.csv' says nothing: 'stockanalysis-history.csv'
-    name = f"{site}-{stem or 'table'}{f'-table-{i + 1}' if len(found) > 1 else ''}.csv"
-    t = found[i]
-    return {"url": final, "name": name, "type": "text/html", "bytes": len(t.to_csv(index=False).encode("utf-8")),
-            "host": host, "table": i + 1, "tables": len(found), "rows": len(t), "columns": [str(c) for c in t.columns][:12]}
+    if size and size > MAX_FILE_BYTES:
+        raise ToolError(f"The file is {size / 2 ** 20:.1f} MB; at most {MAX_FILE_BYTES // 2 ** 20} MB can be "
+                        "downloaded.", invalid=False)
+    return {"url": final, "name": name, "type": ctype, "bytes": size, "host": urlsplit(final).hostname}
 
 
 def _download(looked: dict, limit: int, http, resolve) -> tuple[bytes, str, str]:
     with _downloader(http, timeout=60.0) as client:
         body, ctype, _, final = _fetch(client, looked["url"], resolve or socket.getaddrinfo, limit)
-    if looked.get("github") and not _on_github(final):
-        raise ToolError("The file's link led away from GitHub; nothing was saved.", invalid=False)
     return body, ctype, final
 
 
@@ -669,14 +635,13 @@ def _on_github(url: str) -> bool:
     return parts.scheme == "https" and (parts.hostname or "").lower() in GITHUB_HOSTS
 
 
-FILE_LINKS = 10
+FILE_LINKS = 10  # files a refused download names
+OFFERED = 8  # files a page read lists
 
 
-def _file_links(http: httpx.Client | None, url: str, body: bytes, final: str, resolve,
-                suffixes: tuple[str, ...] | None) -> tuple[list[str], int]:
-    """(the first FILE_LINKS links to files on a page, how many there are) - only those with these
-    suffixes, if given: for a GitHub repository or folder, from its file tree (the page itself is drawn
-    by JavaScript); otherwise the page's own links to such files."""
+def _file_links(http: httpx.Client | None, url: str, body: bytes, final: str, resolve) -> tuple[list[str], int]:
+    """(the first FILE_LINKS links to files on a page, how many there are): for a GitHub repository or folder, from
+    its file tree (the page itself is drawn by JavaScript); otherwise the page's own links to files."""
     parts, segs = urlsplit(url), [s for s in urlsplit(url).path.split("/") if s]
     if (parts.hostname or "").lower() in ("github.com", "www.github.com") and len(segs) >= 2 and (
             len(segs) == 2 or segs[2] == "tree"):
@@ -688,31 +653,18 @@ def _file_links(http: httpx.Client | None, url: str, body: bytes, final: str, re
                                          headers=GITHUB_JSON)[0])
         except (ToolError, ValueError):
             return [], 0
-        paths = [e["path"] for e in tree.get("tree", []) if e.get("type") == "blob"
-                 and e.get("path", "").startswith(under) and (suffixes is None or (
-                     PurePosixPath(e["path"]).suffix.lower() in suffixes and not e["path"].lower().endswith(".txt")))]
+        paths = [e["path"] for e in tree.get("tree", []) if e.get("type") == "blob" and e.get("path", "").startswith(under)]
         return [f"https://raw.githubusercontent.com/{owner}/{repo}/{ref}/{p}" for p in paths[:FILE_LINKS]], len(paths)
-    from lxml import html as lxml_html
-    try:
-        doc = lxml_html.document_fromstring(body)
-    except (ValueError, lxml_html.etree.ParserError):
-        return [], 0
-    wanted = suffixes or (".csv", ".tsv", ".xlsx", ".xls", ".json", ".txt", ".pdf", ".zip", ".py", ".ipynb")
-    found = []
-    for href in doc.xpath("//a/@href"):
-        link = urljoin(final, str(href)).split("#")[0]
-        if (PurePosixPath(urlsplit(link).path).suffix.lower() in wanted and link not in found
-                and link.startswith(("http://", "https://"))):
-            found.append(link)
+    found = _links_to_files(body, final)
     return found[:FILE_LINKS], len(found)
 
 
-OFFERED = 8  # files a page lists in read_webpage's result
-
-
 def offered_files(body: bytes, final: str) -> list[str]:
-    """Links on a page to files main can download with the user's approval: data tables from any site,
-    and files on GitHub (a file page or a raw file)."""
+    """Links on a page to files download can bring in (with the user's approval), for a page read to list."""
+    return _links_to_files(body, final)[:OFFERED]
+
+
+def _links_to_files(body: bytes, final: str) -> list[str]:
     from lxml import html as lxml_html
     try:
         doc = lxml_html.document_fromstring(body)
@@ -723,13 +675,14 @@ def offered_files(body: bytes, final: str) -> list[str]:
         link = urljoin(final, str(href)).split("#")[0]
         if link.startswith(("http://", "https://")) and link not in found and is_file_link(link):
             found.append(link)
-    return found[:OFFERED]
+    return found
 
 
 def is_file_link(link: str) -> bool:
-    """A link files(mode='download') can fetch: a data table from any site, or a file on GitHub."""
+    """A link to a file, not a page: by its name (data, a document, code, a notebook, an archive) - or a file on
+    GitHub (a file page or a raw file)."""
     suffix = PurePosixPath(urlsplit(link).path).suffix.lower()
-    if suffix in TABLE_SUFFIXES:
+    if suffix in FILE_SUFFIXES:
         return True
     return bool(_on_github(link) and suffix and (urlsplit(link).hostname != "github.com" or "/blob/" in link
                                                   or "/raw/" in link))
@@ -1175,7 +1128,7 @@ def _link_kind(url: str, ctype: str, body: bytes) -> str | None:
 
 
 def _document_text(url: str, kind: str, body: bytes) -> tuple[str | None, str]:
-    """A PDF, Word or PowerPoint file read by the one document reader (the knowledge helper's and files(read)'s)."""
+    """A PDF, Word or PowerPoint file read by the one document reader (the search index's and read's)."""
     from harness.rag.extract import DocumentError, extract, lines
     name = PurePosixPath(urlsplit(url).path).name or "document"
     try:
@@ -1186,7 +1139,7 @@ def _document_text(url: str, kind: str, body: bytes) -> tuple[str | None, str]:
 
 
 def _table_preview(url: str, kind: str, body: bytes, charset: str | None) -> tuple[str | None, str]:
-    """A data file's first rows and its columns - what it holds, so the helper can say whether it is the one."""
+    """A data file's first rows and its columns - what it holds, so the model can say whether it is the one."""
     import pandas as pd
     name = PurePosixPath(urlsplit(url).path).name or f"data{kind}"
     try:

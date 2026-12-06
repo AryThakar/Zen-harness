@@ -15,3 +15,8 @@
 
 # Measurement results are reviewed as reports (their .md), not line by line.
 bench/**/*.json -diff linguist-generated
+
+# Third-party libraries (scripts/vendor_web.py) are stored byte for byte as their npm packages have them - some carry
+# CR bytes - so the SHA-256s in VERSIONS.json (checked by tests/test_vendor.py) hold on every checkout.
+web/vendor/** binary
+web/vendor/VERSIONS.json text eol=lf

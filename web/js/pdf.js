@@ -7,8 +7,7 @@
 
 import { h, svg } from "./util.js";
 
-const VERSION = "4.10.38";
-const BASE = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${VERSION}/build`;
+const BASE = "/static/vendor/pdfjs";  // pdfjs-dist 4.10.38, kept in web/vendor (scripts/vendor_web.py)
 const KEPT = 24;  // pages kept drawn: the ones further from the page in view are let go
 const OWN = "zen.pdf.own";  // the user keeps the pages in their own colours in the dark theme
 // the app's own sun and moon (index.html, the theme button), turning as the pages' colours do

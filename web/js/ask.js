@@ -3,19 +3,15 @@
 // question (it stays in view; what is typed is the answer), and once they decide it goes, leaving one
 // line in the chat. Esc only ever skips or cancels; a delete is given by a click only, never a key.
 
-import { helperName } from "./steps.js";
-import { $, cap, escapeHtml, h, svg } from "./util.js";
+import { $, escapeHtml, h, svg } from "./util.js";
 
 const ASK = "Ask anything · @ points at a file";  // the message box's own placeholder (index.html), put back after a question
 
 const DANGER = new Set(["delete_files", "replace_file"]);
 let open = null;  // { card, onChoose }
 
-const helperOf = card => helperName(card.via || card.tool || card.name);
 function who(card) {
   if (card.approval) return "Needs your permission";
-  const helper = helperOf(card);
-  if (helper) return `The ${helper.toLowerCase()} needs you to decide`;
   return card.retry ? "Zen needs you" : "Zen asks";
 }
 const basename = url => { try { return decodeURIComponent(new URL(url).pathname.split("/").filter(Boolean).pop() || url); } catch { return url; } };
@@ -33,7 +29,7 @@ function facts(approval) {
     : [a.host, a.type, a.size, a.url].filter(Boolean);
 }
 
-export function openAsk(card, { onChoose, onStop, stoppable }) {
+export function openAsk(card, { onChoose }) {
   closeAsk(true);
   const box = $("#composer"), field = $("#input");
   const danger = DANGER.has(card.approval?.action), text = !card.approval && card.allow_text !== false;
@@ -45,8 +41,7 @@ export function openAsk(card, { onChoose, onStop, stoppable }) {
   const icon = card.approval ? svg(danger ? "trash" : "lock") : '<svg class="ask-moon" aria-hidden="true"><use href="#mark"/></svg>';
   const key = i => card.approval ? (i === 1 ? '<kbd class="key">Esc</kbd>' : "") : i < 9 ? `<kbd class="key">${i + 1}</kbd>` : "";
   const panel = h("div", { class: "ask-panel", role: "group", "aria-label": who(card) },
-    h("div", { class: "ask-top", html: `${icon}<span>${escapeHtml(who(card))}</span>` },
-      stoppable ? h("button", { type: "button", class: "stop", onclick: onStop }, "Stop task") : null),
+    h("div", { class: "ask-top", html: `${icon}<span>${escapeHtml(who(card))}</span>` }),
     h("div", { class: "ask-q" }, card.question || ""),
     card.approval && facts(card.approval).length ? h("div", { class: "facts" }, facts(card.approval).map(f => h("span", {}, f))) : null,
     h("div", { class: "ask-row" },
@@ -102,10 +97,9 @@ export function decision(card, said, allowed) {
     allowed ??= said != null && card.options?.length && said.trim().toLowerCase() === card.options[0].toLowerCase();
     [mark, html] = allowed ? ["ok", `Allowed: <b>${escapeHtml(action(card.approval))}</b>`] : ["no", `Declined: <b>${escapeHtml(action(card.approval))}</b>`];
   } else {
-    const helper = helperOf(card), whom = helper ? `the ${helper.toLowerCase()}` : "Zen";
     [mark, html] = said == null
-      ? ["skip", `Skipped. ${cap(whom)} went on with a sensible default`]
-      : ["ok", `${helper ? `Answered the ${escapeHtml(helper.toLowerCase())}` : "You answered"}: <b>${escapeHtml(said)}</b>`];
+      ? ["skip", "Skipped. Zen went on with a sensible default"]
+      : ["ok", `You answered: <b>${escapeHtml(said)}</b>`];
   }
   const paths = { ok: "check", no: "cross", skip: "skip" };
   return h("div", { class: `record ${mark}`, html: `${svg(paths[mark])}<span>${html}</span>` });

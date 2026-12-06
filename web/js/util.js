@@ -29,7 +29,7 @@ const ICONS = {
   expand: '<path d="M14 4.5h5.5V10M19.5 4.5 13 11M10 19.5H4.5V14M4.5 19.5 11 13"/>',
   doc: '<path d="M7 3.5h6.5L18 8v12.5H7z"/><path d="M13 3.5V8h5M10 12.5h5M10 16h5"/>',
   note: '<path d="M6 3.5h12a1.5 1.5 0 0 1 1.5 1.5v14.5l-4-3H6A1.5 1.5 0 0 1 4.5 15V5A1.5 1.5 0 0 1 6 3.5z"/><path d="M8.5 8.5h7M8.5 12h4.5"/>',
-  trash: '<path d="M4.5 7h15M10 11v6M14 11v6"/><path d="m6.5 7 .8 12a1.5 1.5 0 0 0 1.5 1.4h6.4a1.5 1.5 0 0 0 1.5-1.4l.8-12M9.5 7V5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v2"/>',
+  trash: '<path d="M4 7h16"/><path d="m6.5 7 .85 11.6a2 2 0 0 0 2 1.9h5.3a2 2 0 0 0 2-1.9L17.5 7"/><path d="M9.5 7V5.5A1.5 1.5 0 0 1 11 4h2a1.5 1.5 0 0 1 1.5 1.5V7"/>',
   pencil: '<path d="M16.5 4.5a2 2 0 0 1 2.8 2.8L8.5 18.1 5 19l.9-3.5z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   pin: '<path d="M9.5 4h5M10.5 4v5.2L7.5 13h9l-3-3.8V4M12 13v7"/>',
@@ -152,11 +152,18 @@ export function prettyModel(name) {  // "gemma-4-E4B-it-qat-UD-Q4_K_XL" -> "Gemm
   const base = (name || "").replace(/\.gguf$/i, "").replace(/[-_](it|instruct|chat)([-_].*)?$/i, "").replace(/[-_]Q\d.*$/i, "");
   return base.replace(/[-_]+/g, " ").replace(/^\w/, c => c.toUpperCase()) || "Model";
 }
+// A run's traceback, said by its error line ("TypeError: chart() got an unexpected keyword argument 'xlabel'")
+const errorLine = text => {
+  const lines = String(text || "").split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  return lines.filter(l => /^[\w.]*(Error|Exception|Interrupt)\b/.test(l)).at(-1) || lines.at(-1) || "";
+};
 export function errorText(summary = "") {
   try {
     const r = JSON.parse(summary), e = r.error;
-    return (typeof e === "object" ? e?.message : e) || r.message || summary;
-  } catch {  // results are cut for the UI: take the message out of the cut JSON
+    return (r.errors && errorLine(r.errors)) || (typeof e === "object" ? e?.message : e) || r.message || summary;
+  } catch {  // results are cut for the UI: take the error out of the cut JSON
+    const run = summary.match(/"errors":\s*"((?:[^"\\]|\\.)*)"/);
+    if (run) { try { const line = errorLine(JSON.parse(`"${run[1]}"`)); if (line) return line; } catch {} }
     const m = summary.match(/"message":\s*"((?:[^"\\]|\\.)*)("?)/);
     if (!m) return summary.split("\n")[0];
     try { return JSON.parse(`"${m[1]}"`) + (m[2] ? "" : " …"); } catch { return m[1]; }
@@ -197,13 +204,18 @@ const MATH = { extensions: [
     },
     renderer: t => tex(t.text, !!t.display) },
 ] };
-// ![caption](panda.jpg): a file of the project, named by its path - kept as a reference (data-item) for the finished
-// answer to show (cards.finishAnswer), never fetched from the page's own address. A web or data address stays as it is.
-const PROJECT_FILES = { renderer: { image({ href, text }) {
-  if (!href || /^(?:[a-z][a-z0-9+.-]*:|\/\/|\/|#)/i.test(href)) return false;
+// ![caption](panda.jpg): a file of the project, named by its path - kept as a reference (data-item) for the answer to
+// show (answer.js arrange), never fetched from the page's own address. A web address stays as it is (app.js turns it
+// into data-web); a data address is Marked's own. The line's title is where it goes - ![caption](url "side") - kept as
+// data-hint, not a tooltip.
+const PROJECT_FILES = { renderer: { image({ href, text, title }) {
+  if (!href) return false;
+  const alt = escapeHtml(text || ""), hint = title ? ` data-hint="${escapeHtml(title.trim().toLowerCase())}"` : "";
+  if (/^https?:/i.test(href)) return `<img src="${escapeHtml(href)}" alt="${alt}"${hint}>`;
+  if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|\/|#)/i.test(href)) return false;
   let path = href;
   try { path = decodeURI(href); } catch {}
-  return `<img data-item="${escapeHtml(path)}" alt="${escapeHtml(text || "")}">`;
+  return `<img data-item="${escapeHtml(path)}" alt="${alt}"${hint}>`;
 } } };
 // ~~struck~~ only with two tildes: one is "about" in a reply (measured 2026-10-21: "the most (~1,455/day), while
 // Thursdays are slowest (~1,160/day)" came out struck through between the two). No match is no strike (no fallback).
@@ -235,7 +247,7 @@ export function polish(root) {
 const lastNode = el => { let n = el.lastChild; while (n?.nodeType === 3 && !n.textContent.trim()) n = n.previousSibling; return n; };
 export function addCaret(root) {
   let node = root, into = root;
-  for (let next = lastNode(node); next?.nodeType === 1 && !["TABLE", "PRE", "DIV"].includes(next.tagName); next = lastNode(node)) {
+  for (let next = lastNode(node); next?.nodeType === 1 && !["TABLE", "PRE", "DIV", "FIGURE"].includes(next.tagName); next = lastNode(node)) {
     node = next;
     if (["P", "LI", "H1", "H2", "H3", "H4", "STRONG", "EM"].includes(node.tagName)) into = node;
   }

@@ -4,14 +4,17 @@
 
 import { api, detail, KEYS, send, serverEvents, state, API } from "./api.js";
 import { closeAsk, decision, openAsk } from "./ask.js";
-import { CARD_TYPES, addRun, artifactCard, codeCard, finishAnswer, onDrawn, passagesEl, redrawDiagrams, resultsCard, webSourcesEl } from "./cards.js";
+import { arrange, openFence, readyText } from "./answer.js";
+import { finishAnswer, onDrawn, passagesEl, redrawDiagrams, webSourcesEl } from "./cards.js";
 import { forgetCharts, redrawCharts } from "./charts.js";
-import { attachedCount, closeAsked, closeDrawer, closeFile, drawerOpen, fileOpen, fillDrawer, forgetSent, hooks, isWorking, madeKind, offerFollowUps, openDrawer, openItem, point, sendFiles, sentFiles, takeSent, wireFiles } from "./files.js";
+import { attachedCount, closeAsked, closeDrawer, closeFile, drawerOpen, fileOpen, fillDrawer, forgetSent, hooks, offerFollowUps, openDrawer, openItem, point, sendFiles, sentFiles, takeSent, wireFiles } from "./files.js";
 import { hooks as mentionHooks, wireMention } from "./mention.js";
 import { hooks as pinHooks, pinsFromZen, renderPins } from "./pins.js";
 import { LOADER, activityEl, loadTools, traceEl } from "./steps.js";
-import { $, addCaret, age, cap, closeDialog, confirmDialog, dialogOpen, h, load, markdown, plural, polish, prettyModel, promptDialog, save, showDialog, svg, toast, copyText, projectHue } from "./util.js";
+import { $, addCaret, age, cap, closeDialog, confirmDialog, dialogOpen, h, host, load, markdown, plural, polish, prettyModel, promptDialog, save, showDialog, svg, toast, copyText, projectHue } from "./util.js";
 import { wireViewer } from "./viewer.js";
+import { wireLevel } from "./level.js";
+import { wireTips } from "./tips.js";
 
 const thread = $("#thread"), scroller = $("#scroller"), input = $("#input"), composer = $("#composer");
 
@@ -30,10 +33,19 @@ function applyTheme(theme) {
 const tellWindow = theme => send("PUT", "/window-theme", { theme }).catch(() => {});
 applyTheme(load(KEYS.theme) || "dark");
 if (load(KEYS.theme)) tellWindow(load(KEYS.theme));
+// The switch as one change: the page fades from one theme to the other, and nothing animates its own colours meanwhile
+// (2026-12-06: for half a second, some parts had switched and others were still sliding over - the page looked broken)
 $("#themeBtn").addEventListener("click", () => {
   const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
   save(KEYS.theme, next);
-  applyTheme(next);
+  const root = document.documentElement;
+  const swap = () => {
+    root.classList.add("theme-swap");
+    applyTheme(next);
+    requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove("theme-swap")));
+  };
+  if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) document.startViewTransition(swap);
+  else swap();
   tellWindow(next);
 });
 
@@ -112,7 +124,9 @@ async function refreshStatus() {
   chip.textContent = STATE_WORDS[s.state] || "";
   chip.title = s.ready ? `${prettyModel(s.model)} - ready` : s.message || "";
   chip.setAttribute("aria-label", s.ready ? `Model ready: ${prettyModel(s.model)}` : `${STATE_WORDS[s.state]}: ${s.message || ""}`);
-  $("#here").title = s.ready ? `${prettyModel(s.model)}, running ${s.where || "on its server"}` : s.message || "";
+  // the model's state is the header dot's hint, not the project's (2026-12-06: the project's corner said "Qwen4 35B A3B
+  // UD, running on Kaggle" when pointed at): where it runs joins the dot's words
+  if (s.ready) chip.title = `${prettyModel(s.model)} - ready, running ${s.where || "on its server"}`;
   renderHello();
   clearTimeout(state.poll);
   state.poll = setTimeout(refreshStatus, s.ready ? 30000 : 5000);
@@ -124,19 +138,40 @@ async function refreshStatus() {
 // v2 runs on one endpoint (zen-v2/04): the notebook's last cell prints a Zen code - its address and password in one
 // line - and Zen tries it before saving it; the chat carries on, no restart. (v1 chose between Kaggle, this PC and a
 // cloud here.)
+// The dialog says first how things are now (2026-12-06: it always showed an empty field and "Connect", even while
+// connected): connected - the model and where it runs, Done, and a new code only to switch notebooks; not connected -
+// why, and the code to paste.
 async function openSettings(error = "") {
-  const field = h("input", { spellcheck: "false", autocomplete: "off", placeholder: "zen1.… from the notebook's last cell" });
+  settingsOffered = true;  // opened now: the first-run offer (offerSettings, from refreshStatus) mustn't open a second
+  await refreshStatus().catch(() => {});
+  const s = state.status || {}, on = !!s.ready;
+  const NOW = { ready: ["ok", "Connected"], loading: ["wait", "Model loading"], down: ["off", "Not connected"],
+    offline: ["off", "This app's server is off"] };
+  const [tone, said] = NOW[s.state] || NOW.down;
+  const now = h("div", { class: `model-now ${tone}` }, h("span", { class: "dot" }), h("div", {},
+    h("b", {}, said), h("small", {}, on ? `${prettyModel(s.model)} · running ${s.where || "on its server"}` : s.message || "")));
+  const field = h("input", { spellcheck: "false", autocomplete: "off",
+    placeholder: on ? "Paste a new Zen code to switch notebooks" : "zen1.… from the notebook's last cell" });
   const err = h("p", { class: "settings-error", role: "alert", hidden: !error }, error);
-  const form = h("div", { class: "settings" },
-    h("p", { class: "pane-lede" }, "Qwen 4 on Kaggle's free GPUs: run the notebook (kaggle/zen-qwen4-server.ipynb), then paste the Zen code its last cell prints."),
+  const form = h("div", { class: "settings" }, now,
+    h("p", { class: "pane-lede" }, on
+      ? "To move Zen to a new notebook session, paste the Zen code it prints. Your chats carry on."
+      : "Start the notebook kaggle/zen-qwen4-server.ipynb on Kaggle. Its last cell prints a Zen code: paste it here."),
     h("label", { class: "field" }, h("span", {}, "Zen code"), field,
-      h("small", {}, "Its password is kept on this computer only and never shown again.")), err);
+      h("small", {}, "Zen tests it before saving. The password inside stays on this computer.")), err);
   field.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("#dialogOk").click(); } });
   const ok = $("#dialogOk");
-  const closed = showDialog({ title: "Model settings", text: "Where Zen's model runs. Zen tries it before saving, and your chat carries on.",
-    ok: "Connect", extra: form });
+  const idle = () => on && !field.value.trim();  // connected, nothing pasted: the button closes
+  const label = () => {
+    ok.textContent = idle() ? "Done" : on ? "Switch" : "Connect";
+    $("#dialogCancel").hidden = idle();  // Done closes it already
+  };
+  field.addEventListener("input", label);
+  const closed = showDialog({ title: "Model settings", text: "", ok: "Connect", extra: form });
+  label();
   setTimeout(() => field.focus(), 30);
   ok.onclick = async () => {
+    if (idle()) { $("#dialogCancel").onclick?.(); return; }  // closes it (closeDialog would click this very button)
     if (!field.value.trim()) { err.textContent = "Paste the Zen code first."; err.hidden = false; return; }
     ok.disabled = true;
     ok.textContent = "Connecting…";
@@ -149,7 +184,7 @@ async function openSettings(error = "") {
       refreshStatus();
     } catch (e) {
       ok.disabled = false;
-      ok.textContent = "Connect";
+      label();
       err.textContent = e.message;
       err.hidden = false;
     }
@@ -368,22 +403,14 @@ async function openChat(id, again = false) {
   state.pending = null;
   save(KEYS.chat, id);
   clearThread();
-  const rows = data.messages, live = rows.filter(m => m.live);
+  const rows = data.messages;
   showHello(!rows.length);
   if (rows.length) {
-    // A turn still running (the page reloaded, or the chat was left mid-answer): show what is stored
-    // before it, then follow the turn from its start.
-    const continues = data.running && !live.some(m => m.role === "user");  // answering a question
-    let view = replay(rows.filter(m => !m.live), data.chat, continues);
-    if (data.running) {
-      if (continues && view) {
-        const said = live.find(m => m.role === "tool");
-        view.resume(said?.skipped ? null : said?.answer ?? null, said?.id);
-      } else {
-        const user = live.find(m => m.role === "user");
-        if (user) addUser(user.text, user.files);
-        view = assistantView();
-      }
+    // A turn still running (the page reloaded, or the chat was left mid-answer): all it did so far is stored, so the
+    // chat is drawn as saved with its last reply kept open, and the turn's stream goes on in it
+    const view = replay(rows, data.chat, data.running);
+    if (data.running && view) {
+      view.follow();
       run(`/chats/${id}/stream`, null, view);
     }
   }
@@ -421,7 +448,7 @@ const searching = () => !$("#searchBox").hidden;
 /* ═══ The project's items ═══════════════════════════════════════════════ */
 async function loadItems() {
   try { state.items = await api(`/workspaces/${state.ws.id}/items`); } catch { state.items = []; }
-  const n = state.items.length;
+  const n = state.items.filter(i => !i.memory).length;  // what you and Zen added: the project's memory note isn't counted
   $("#filesBadge").hidden = !n;
   $("#filesBadge").textContent = n > 99 ? "99+" : n;
   $("#filesCount").textContent = n || "";
@@ -438,10 +465,11 @@ function renderHello() {
   $("#helloText").textContent = `What can I help with${user ? `, ${user}` : ""}?`;
   const notice = $("#helloNotice");
   notice.hidden = !s || s.ready;
+  notice.className = `notice ${s?.state || ""}`;  // its dot: amber loading, red down (as Model settings)
   if (s && !s.ready) notice.replaceChildren(h("b", {}, { loading: "The model is still loading", down: "The model can't be reached",
     offline: "This app's server isn't running" }[s.state] || "The model isn't ready"), s.message || "",
     s.state === "down" ? h("button", { class: "btn-s link-btn", type: "button", onclick: () => openSettings() }, "Model settings") : "");
-  const mine = i => !/^work\//.test(i.name || "");  // not a helper's working file (work/)
+  const mine = i => !/^work\//.test(i.name || "");  // not one of Zen's working files (work/)
   const tables = state.items.filter(i => i.kind === "table" && !i.parent && mine(i));
   // a document to summarise - not a page, a program or a chart (v2: an item's kind "file" covers them all)
   const files = state.items.filter(i => i.kind === "file" && !i.memory && mine(i) && /\.(pdf|docx|pptx|md|txt)$/i.test(i.name || ""));
@@ -452,7 +480,7 @@ function renderHello() {
              ["image", "Create an image of a cosy reading corner"], ["flow", "Draw a flowchart of how a web request is served"]);
   $("#starters").replaceChildren(...ideas.filter(([, t]) => t !== "Analyse a table" || !tables.length).slice(0, 4).map(([icon, text]) =>
     h("button", { class: "starter", type: "button", onclick: () => text === "Analyse a table" ? $("#fileInput").click() : submit(text) },
-      h("span", { class: "starter-ic", html: svg(icon) }), h("span", {}, text))));
+      h("span", { class: "starter-ic", html: svg(icon) }), h("span", {}, text.split("_").map((part, i) => i ? ["_", h("wbr"), part] : part)))));  // a long file name breaks at its _
 }
 
 /* ═══ The thread ════════════════════════════════════════════════════════ */
@@ -465,9 +493,12 @@ scroller.addEventListener("scroll", () => {
 }, { passive: true });
 $("#jump").addEventListener("click", () => { scroller.scrollTo({ top: scroller.scrollHeight, behavior: "smooth" }); state.stick = true; });
 // v2: the jump button rides just above the message box, however tall it grows (files in it, several lines, or the words
-// on a row of their own when the box is narrow) - page.css reads --dock-h
+// on a row of their own when the box is narrow) - app.css reads --dock-h
 new ResizeObserver(([e]) => $(".main").style.setProperty("--dock-h", `${Math.round(e.target.offsetHeight)}px`)).observe($(".dock"));
 onDrawn(() => stick());
+// whatever makes the thread taller - the "Thinking…" line under a message just sent, a step, a picture loading - keeps
+// it at the bottom while the user is there (2026-12-06: the thinking line sat at the bottom edge until the first words)
+new ResizeObserver(() => stick()).observe(thread);
 
 function addUser(text, files = null) {  // files: those a saved message was sent with
   hideHello();
@@ -477,9 +508,8 @@ function addUser(text, files = null) {  // files: those a saved message was sent
 }
 
 // The line under a reply: copy and how it ran - one line at any width (measured: "Stopped · Worked for 7m 55s · 6 steps
-// · 12 helper actions · 1 didn't work · first word 94.2 s · 47 tok/s" over two lines on a phone). How long it took is
-// in the reply's head when it took steps (else here); the rest - helper actions, first word, speed - is on hover and in
-// "how this answer ran". worked: {said, more, shown} (steps.js finish); answer: the words to copy.
+// · 1 didn't work · first word 94.2 s · 47 tok/s" over two lines on a phone). How long it took is in the reply's head
+// when it took steps (else here); the rest - first word, speed - is on hover and in "how this answer ran". worked: {said, more, shown} (steps.js finish); answer: the words to copy.
 function metaEl({ seconds, first, stats, answer, stopped, worked }) {
   const tokens = stats.reduce((n, s) => n + (s.output_tokens || 0), 0);
   const gen = stats.reduce((t, s) => t + (s.tokens_per_second ? (s.output_tokens || 0) / s.tokens_per_second : 0), 0);
@@ -500,16 +530,33 @@ function metaEl({ seconds, first, stats, answer, stopped, worked }) {
 
 // "[Source: ComicBook.com]" as the model writes it: shown as a small source pill
 const SOURCE_TAG = /\[(?:Source|Sources):\s*([^\]\n]{1,80})\]/gi;
-// A source tag ("[Source: notes.pdf, p. 24]") opens that file of the project - a PDF at its page
+// A source the answer names ("Britannica", "en.wikipedia.org", "CBS News") and the page it means: one of the pages read
+// or the search results of this reply - by its site or its title
+const bare = s => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+function sourceFor(name, pages) {
+  const n = bare(name);
+  if (n.length < 3 || /\b\d{4}\b/.test(name)) return null;  // a date ("Nov 17 2026") names no page
+  return pages.find(p => bare(host(p.url)).includes(n) || bare(p.site).includes(n)) ||
+    (n.length >= 5 ? pages.find(p => bare(p.title).includes(n)) : null);
+}
+// "[Source: Wikipedia; iplt20.com, Nov 17 2026]": the names it gives, each to its page
+const sourcesNamed = (text, pages) => [...String(text).matchAll(SOURCE_TAG)]
+  .flatMap(m => m[1].split(/[;,]/)).map(s => sourceFor(s.trim(), pages)).filter(Boolean);
+// A source tag opens what it names: a file of the project ("[Source: notes.pdf, p. 24]" - a PDF at its page), else the
+// web page it means (2026-12-06: a click on "Wikipedia" did nothing)
 document.addEventListener("click", e => {
   const tag = e.target.closest?.(".answer .cite");
   if (!tag) return;
   const said = tag.textContent.trim().toLowerCase();
   const item = (state.items || []).filter(i => i.name && said.includes(i.name.toLowerCase()))
     .sort((a, b) => b.name.length - a.name.length)[0];
-  if (!item) return;
-  const page = Number((said.match(/\bp(?:age|\.|g\.?)?\s*(\d+)/) || [])[1]) || null;
-  openItem(item, null, { page });
+  if (item) {
+    const page = Number((said.match(/\bp(?:age|\.|g\.?)?\s*(\d+)/) || [])[1]) || null;
+    openItem(item, null, { page });
+    return;
+  }
+  const page = sourcesNamed(`[Source: ${tag.textContent}]`, tag.closest(".reply")?.pages?.() || [])[0];
+  if (page) window.open(page.url, "_blank", "noopener,noreferrer");
 });
 
 // One reply, built from the stream (or from a saved chat, through the same calls). Its blocks keep the order things
@@ -523,11 +570,13 @@ function assistantView() {
   root.append(activity.head, flow, activity.tail, foot);
   thread.append(root);
   const blocks = [];  // the model's words: {el, text}, one block for each stretch between steps or cards
-  let block = null, frame = 0, streaming = true, flowing = false, current = null, question = null, fresh = false;
+  let block = null, frame = 0, streaming = true, flowing = false, question = null, fresh = false;
   const latest = () => block && flow.lastElementChild === block.el ? block : null;  // words nothing came after yet
   const pause = () => { flowing = false; activity.words(false); repaint(); };  // the words stopped: the caret goes
   const stats = [], web = new Map(), passages = [], traces = [];
-  const fileCards = new Map();  // a file's card in this reply: a later change replaces it (one card per file)
+  const searched = new Map();  // this reply's search results: a source its words name joins the Sources row
+  root.pages = () => [...web.values(), ...searched.values()];
+  const weathers = [];  // the weather tool's readings: shown where the answer places them (![..](weather))
   let finished = false, traceBtn = null;
   // How the reply ran (the server's trace of each part of the turn): one small button beside the answer's
   // copy and read-aloud, opening the developer's view
@@ -540,53 +589,42 @@ function assistantView() {
     if (meta) meta.insertBefore(traceBtn, meta.querySelector(".stats, .stopped"));
     else foot.append(h("div", { class: "meta" }, traceBtn));
   };
+  // Each repaint draws the block's Markdown again and lays out what it places (answer.js): live, a piece shows as soon
+  // as its line is whole, and the same element comes back on every repaint
   const paint = (b = block) => {
     frame = 0;
     if (!b) return;
-    b.el.innerHTML = markdown(b.text.replace(SOURCE_TAG, (_, s) => `<span class="cite">${s.replace(/[<>&"]/g, "")}</span>`)
-      .replace(/\{(image_\d+)\}/g, "![]($1)"))  // "{image_2}" written as a placeholder: shown as the picture (or dropped when it's on show already)
-      .replace(/(<img\b[^>]*?)\bsrc="(image_\d+)"/g, '$1data-item="$2"')  // a workspace picture: resolved once the answer is done, not fetched as a page path
-      .replace(/(<img\b[^>]*?)\bsrc="(https?:[^"]+)"/g, '$1data-web="$2"')  // v2: a picture or video from the web - shown through the server once done
-      .replace(/(<img\b[^>]*?)\bsrc="(?!data:|\/)([^"]+)"/g, '$1data-item="$2"');  // v2: a file of the workspace, by its path
+    const live = streaming && b === block;
+    b.el.innerHTML = markdown(readyText(b.text, live).replace(SOURCE_TAG, (_, s) => `<span class="cite">${s.replace(/[<>&"]/g, "")}</span>`))
+      .replace(/(<img\b[^>]*?)\bsrc="(https?:[^"]+)"/g, '$1data-web="$2"')  // a picture or video from the web (answer.js)
+      .replace(/(<img\b[^>]*?)\bsrc="(?!data:|\/)([^"]+)"/g, '$1data-item="$2"');  // a file of the workspace, by its path
     polish(b.el);
+    arrange(b.el, b.kept, { weathers, live, open: live && openFence(b.text) });
     if (streaming && flowing && b === block && b.text) addCaret(b.el);
     stick();
   };
   const repaint = () => { if (!frame) frame = requestAnimationFrame(() => paint()); };
-  // A whole reply the app's check sent back (it claimed what no tool did, or broke a rule): it stays, folded and
-  // marked, and the reply written again follows it
+  // A whole reply the app's check sent back (it claimed what no tool did, or broke a rule): it fades while the model
+  // writes it again, and the rewrite takes its place - the user reads one answer (2026-12-06: the folded "first answer"
+  // read as noise); what the check found stays in "How this answer ran"
+  let replaced = null;
   const sentBack = () => {
     const b = latest();
     if (!b || !b.text.trim()) return;
     cancelAnimationFrame(frame);
-    flowing = false;  // drawn once more without the caret (measured: the folded draft kept a blinking caret)
+    flowing = false;  // drawn once more without the caret
     paint(b);
-    const fold = h("details", { class: "draft enter" }, h("summary", {}, "First answer · the app's check sent it back"));
-    flow.replaceChild(fold, b.el);
-    fold.append(b.el);
+    b.el.classList.add("checked");
     blocks.splice(blocks.indexOf(b), 1);
+    replaced = b;
     block = null;
   };
-  const show = el => {
-    if (!el) return;
-    // a picture a helper made shows once: with the first card that carries it (the save, or its run)
-    const seen = new Set([...flow.querySelectorAll(":scope > :not(.answer) img")].map(i => i.getAttribute("src")));
-    el.querySelectorAll(".outputs img").forEach(img => { if (seen.has(img.getAttribute("src"))) img.remove(); });
-    el.querySelectorAll(".outputs:empty").forEach(o => o.remove());
-    el.querySelectorAll(".below:empty").forEach(o => o.remove());
-    flow.append(el);
-    stick();
-  };
-  const promote = step => {  // what a helper found, as cards once it is done
-    if (!step) return;
-    if (step.tables.length) show(resultsCard(step.tables.slice(-4)));
-    // a helper's working script (work/) stays in its step, where its code and output already are - but the pictures
-    // its runs made are what the user asked for (an edited photo, a chart drawn as an image): those are cards
-    if (step.code && !(isWorking(step.code.name) && !step.fileCard)) step.fileCard ? addRun(step.fileCard, step.code) : show(codeCard(step.code));
-    for (const f of step.pictures?.values() || []) show(artifactCard({ type: "image", id: f.id, prompt: f.path }));
-    step.pictures = null;
-    step.tables = [];
-    step.code = null;
+  const replace = () => { replaced?.el.remove(); replaced = null; };  // the rewrite began: one answer
+  const keepReplaced = () => {  // no rewrite came (stopped, failed): the first answer is the answer
+    if (!replaced) return;
+    replaced.el.classList.remove("checked");
+    blocks.push(replaced);
+    replaced = null;
   };
   // A question: asked in the message box; where it was asked, the chat keeps the decision's line
   const ask = card => {
@@ -596,7 +634,8 @@ function assistantView() {
       q.decided = true;
       q.slot.replaceWith(decision(q.card, said, allowed));
     };
-    show(q.slot);
+    flow.append(q.slot);
+    stick();
     return q;
   };
 
@@ -604,7 +643,8 @@ function assistantView() {
     get question() { return question; },
     text(chunk) {
       if (!latest()) {  // the first words, or words after steps or a card: a block of their own, below them
-        block = { el: h("div", { class: "answer" }), text: "" };
+        replace();
+        block = { el: h("div", { class: "answer" }), text: "", kept: new Map() };
         blocks.push(block);
         flow.append(block.el);
       } else if (fresh && block.text.trim()) block.text = block.text.trimEnd() + "\n\n";  // a next step's words (a reply cut off at the length limit) go on as a paragraph
@@ -612,6 +652,7 @@ function assistantView() {
       if (!flowing) activity.writing();
       block.text += chunk;
       flowing = true;
+      if (block.text.length > 160) activity.answering();  // past a step's short lead-in ("Let me search…"): the answer
       repaint();
     },
     // A saved chat's next model step (it replays a stored turn, step by step)
@@ -621,10 +662,10 @@ function assistantView() {
     steer(text) { pause(); flow.append(h("div", { class: "user steer enter" }, h("p", {}, text))); fresh = true; stick(); },
     composing(d) { activity.composing(d); },  // a call being written: its size grows on the status line
     toolStart(d) {
+      replace();
       pause();
       latest()?.el.classList.add("said");  // words before a step: part of the work, quieter, folded with it
-      const step = activity.start(d);
-      if (step?.delegate) current = step;
+      activity.start(d);
     },
     toolEnd(d) {
       const step = activity.steps.get(d.id);
@@ -638,52 +679,20 @@ function assistantView() {
         }
         activity.end(d);
       }
-      if (step?.delegate) { promote(step); if (current === step) current = null; }
     },
     artifact(a) {
-      if (a.step) {  // v2: what a step's tool showed goes into that step (its links, its page, its run)
+      if (a.type === "weather") weathers.push(a);  // shown only where the answer places it
+      if (a.type === "links") for (const r of a.items || []) if (r.url && !searched.has(r.url)) searched.set(r.url, r);
+      // v2: what a tool showed is its step's (its links, its page, its run); nothing shows in the answer by itself -
+      // only what the answer places (answer.js). A step's sources also make the Sources rows under the reply.
+      if (a.step) {
         const step = activity.steps.get(a.step);
         if (step) activity.evidence(step, a);
-        if (a.type !== "sources") return;
-        a = { ...a, step: null };
       }
-      if (a.type === "question") {
-        question = ask(a);
-      } else if (a.type === "answer") {  // the user's answer to a helper's question asked in place
-        question?.decide(a.skipped ? null : a.answer);
-      } else if (a.type === "pins") {  // Zen pinned or unpinned a file
-        pinsFromZen(a.pins);
-      } else if (a.type === "sources") {
-        for (const item of a.items || []) item.url ? web.set(item.url, item) : passages.push(item);
-        if (current && !(a.tool || "").endsWith("_worker")) activity.evidence(current, a);
-      } else if (a.type === "file" && current && isWorking(a.name)) {  // a helper's working file: in its step, not a card
-        activity.evidence(current, a);
-      } else if (CARD_TYPES.has(a.type) || !current) {
-        const el = artifactCard(a);
-        if (a.type === "file" && current && el) current.fileCard = el;
-        if (a.type === "file" && a.id && el) {  // the same file changed again in this reply: one card, the latest
-          // (measured: three "Updated work/pcie_protocol_demo.py" cards in a row, one per edit)
-          const before = fileCards.get(a.id);
-          if (before) {
-            el.times = (before.times || 1) + 1;
-            before.remove();
-            el.querySelector(".what")?.append(h("small", { class: "times" }, `changed ${el.times} times`));
-          }
-          fileCards.set(a.id, el);
-        }
-        show(el);
-      } else {  // a helper's working: shown in its step; its result tables and last code also as cards
-        activity.evidence(current, a);
-        if (a.type === "code") {
-          current.code = a;
-          if (isWorking(a.name)) for (const f of a.files || []) {  // the last version of each picture
-            if (f.id && madeKind(f) === "image") (current.pictures ??= new Map()).set(f.path, f);
-          }
-        }
-        else if (a.type === "table" && !/^Columns of /.test(a.title || "")) current.tables.push(a);
-      }
+      if (a.type === "question") question = ask(a);
+      else if (a.type === "pins") pinsFromZen(a.pins);  // Zen pinned or unpinned a file
+      else if (a.type === "sources") for (const item of a.items || []) item.url ? web.set(item.url, item) : passages.push(item);
     },
-    worker(e) { if (current) activity.worker(current, e); if (e.event === "turn" && e.usage) stats.push(e.usage); },
     trace(t) { if (t) { traces.push(t); traceButton(); } },
     stats(s) { stats.push(s); fresh = true; },
     ask(pending) {  // the turn pauses here until the user answers, in the message box
@@ -693,37 +702,42 @@ function assistantView() {
       paint();
       if (!question || question.decided) question = ask(pending);
       Object.assign(question.card, pending);
-      openAsk(question.card, { stoppable: !!pending.inplace, onChoose: said => giveAnswer(said), onStop: stopWaiting });
+      openAsk(question.card, { onChoose: said => giveAnswer(said) });
       activity.wait(pending.call_id);
       stick();
     },
-    resume(said, callId = state.pending?.call_id, inplace = state.pending?.inplace) {
+    resume(said, callId = state.pending?.call_id) {
       question?.decide(said);
       closeAsk();
-      if (inplace) {  // a helper asked in place: its step goes on working
-        activity.resumed(callId);
-        streaming = true;
-        return;
-      }
       activity.answered(callId);
-      const step = activity.steps.get(callId);
-      if (step === current) current = null;
+      view.follow();
+    },
+    // a saved reply whose turn still runs: it goes on live from here (opened mid-answer, or after an answer)
+    follow() {
       streaming = true;
       activity.running("Thinking…");
     },
     finish(final, timing) {
       end();
+      keepReplaced();
       // the server's own copy of the last words (cleaned of what the model shouldn't have written): it stands in
       // for them when nothing came after them; a turn that ended on steps keeps its words as they were
       if (final) {
         if (latest()) latest().text = final;
         else if (!blocks.length) { text(final); end(); }
       }
-      if (current) { promote(current); current = null; }
       const answer = latest();
       blocks.forEach(b => { paint(b); finishAnswer(b.el); });  // only once finished: a half-written diagram would fail to draw
       const worked = activity.finish(timing?.seconds ?? traceSeconds(), !!answer);
-      if (web.size) foot.append(webSourcesEl([...web.values()]));
+      // the Sources row: the pages read, and the search results the answer names as its sources (2026-12-06: an answer
+      // from search results alone - "[Source: Britannica]" - had no Sources row, and read as if the AI forgot it)
+      const named = sourcesNamed(words(), [...searched.values()]).filter(p => !web.has(p.url));
+      const listed = [...web.values(), ...new Map(named.map(p => [p.url, p])).values()];
+      if (listed.length) foot.append(webSourcesEl(listed));
+      for (const tag of flow.querySelectorAll(".answer .cite")) {  // its page's title on hover
+        const page = sourcesNamed(`[Source: ${tag.textContent}]`, root.pages())[0];
+        if (page?.title) tag.title = page.title;
+      }
       if (passages.length) foot.append(passagesEl(passages));
       if (timing || worked.said || answer) foot.append(metaEl({ ...(timing || {}), worked, stats, answer: answer?.text.trim() }));
       finished = true;
@@ -733,6 +747,7 @@ function assistantView() {
     // failed or stopped: its words stay, its running steps say so, and the line under it still copies what was written
     error(message) {
       end();
+      keepReplaced();
       refreshStatus();  // a failed reply may mean the model went down: the dot says so at once
       blocks.forEach(b => paint(b));
       const worked = activity.stop(undefined, "didn't finish");
@@ -744,6 +759,7 @@ function assistantView() {
     },
     stop(timing) {
       end();
+      keepReplaced();
       blocks.forEach(b => paint(b));
       const worked = activity.stop(timing?.seconds);
       foot.append(metaEl({ ...timing, worked, stats, stopped: true, answer: words() }));
@@ -890,18 +906,17 @@ async function run(path, body, view) {
       else if (event === "tool_start") view.toolStart(data);
       else if (event === "tool_end") view.toolEnd(data);
       else if (event === "artifact") view.artifact(data.artifact);
-      else if (event === "worker") view.worker(data);
       else if (event === "steer") view.steer(data.text);
       else if (event === "writing") { try { view.composing(JSON.parse(data.text)); } catch {} }
       else if (event === "stats") view.stats(data);
       else if (event === "checking") view.checking();
-      else if (event === "question") { ended = true; closedBy = data.inplace ? "inplace" : event; state.pending = { ...data, view }; view.ask(data); }  // the stream ends here; the answer's request streams the rest
+      else if (event === "question") { ended = true; closedBy = event; state.pending = { ...data, view }; view.ask(data); }  // the stream ends here; the answer's request streams the rest
       else if (event === "done") { ended = true; closedBy = event; view.finish(data.answer, timing()); }
       else if (event === "stopped") { ended = true; closedBy = event; view.stop(timing()); }
       else if (event === "error") { ended = true; closedBy = event; view.error(data.message); }
     }
-    // the part of the turn that just ended has its trace stored by now (a helper asking in place goes on: not yet)
-    if (closedBy && closedBy !== "inplace") api(`/chats/${chatId}/traces`).then(all => view.trace(all.at(-1))).catch(() => {});
+    // the part of the turn that just ended has its trace stored by now
+    if (closedBy) api(`/chats/${chatId}/traces`).then(all => view.trace(all.at(-1))).catch(() => {});
     if (!ended && body === null && !seen) {  // the turn ended meanwhile: show the chat as stored
       controller.detached = true;
       state.controller = null;
@@ -944,13 +959,6 @@ function stopTurn() {  // Stop: the server stops the turn (at its next token), t
   }
   state.controller.abort();
   closeAsk();
-}
-function stopWaiting() {  // a helper waiting in place on the user: its turn is stopped, and the chat shown as stored
-  if (!state.chat) return;
-  const id = state.chat.id;
-  state.pending = null;
-  closeAsk();
-  fetch(`${API}/chats/${id}/stop`, { method: "POST" }).catch(() => {}).finally(() => setTimeout(() => { if (state.chat?.id === id) openChat(id, true); }, 700));
 }
 function detach() {  // leaving the chat: its turn goes on, and opening the chat again follows it
   if (!state.controller) return;
@@ -1018,6 +1026,8 @@ Object.assign(hooks, { thread, stick, loadItems, submit, hideHello, updateCompos
 wireViewer();
 wireFiles();
 wireMention();
+wireTips();
+wireLevel();
 mentionHooks.point = point;
 Object.assign(pinHooks, { open: openItem, ensureChat, changed: () => { if (drawerOpen()) fillDrawer(); } });
 playIntro();

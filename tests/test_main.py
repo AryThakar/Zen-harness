@@ -123,19 +123,19 @@ def test_a_waiting_turn_survives_a_restart(tmp_path):
     assert [m for m in s.store.messages(s.chat["id"]) if m["role"] == "assistant"][-1]["content"] == "Going on, as you said."
 
 
-def test_a_reply_placing_a_missing_file_is_checked_once(tmp_path):
-    s = Setup(tmp_path, ["Here: ![Chart](charts/none.png)", "Sorry - no chart was made."])
+def test_a_reply_placing_a_missing_file_is_put_right_without_a_rewrite(tmp_path):
+    s = Setup(tmp_path, ["Here: ![Chart](charts/none.png)", "never asked for"])
     s.say("show the chart")
-    check = [m for m in s.store.messages(s.chat["id"]) if m["kind"] == "check"][0]
-    assert "charts/none.png" in check["content"] and s.reply() == "Sorry - no chart was made."
+    assert "check" not in s.kinds() and s.reply() == "Here:"
+    assert any("charts/none.png" in c for c in s.store.traces(s.chat["id"])[-1]["body"]["checks"])
 
 
-def test_invented_numbers_after_tool_use_are_checked(tmp_path):
-    s = Setup(tmp_path, [call("read", path="sales.csv"), "Sales were 1,234, then 5,678 and 9,999.", "Sales were 120."])
+def test_the_words_are_not_policed_live(tmp_path):
+    # the live numbers check sent 4 good replies of 5 back in real chats (2026-12-06): the evals measure it instead
+    s = Setup(tmp_path, [call("read", path="sales.csv"), "Sales were 1,234, then 5,678 and 9,999.", "never asked for"])
     s.ws.put("sales.csv", b"month,sales\nJan,120\n")
     s.say("sales?")
-    check = [m for m in s.store.messages(s.chat["id"]) if m["kind"] == "check"][0]
-    assert "1,234" in check["content"] and s.reply() == "Sales were 120."
+    assert "check" not in s.kinds() and s.reply() == "Sales were 1,234, then 5,678 and 9,999."
 
 
 def test_the_same_failing_call_is_refused_the_second_time(tmp_path):
@@ -268,17 +268,17 @@ def test_a_picture_sent_with_a_message_goes_to_the_model_with_it(tmp_path):
     assert parts[1]["type"] == "image_url"
 
 
-def test_a_page_placed_while_still_broken_is_checked(tmp_path, monkeypatch):
+def test_a_page_placed_while_still_broken_gets_a_note(tmp_path, monkeypatch):
     from harness.tools import browser
     monkeypatch.setattr(browser, "available", lambda: True)
-    monkeypatch.setattr(browser, "try_page", lambda html, shot: {"errors": ["Uncaught TypeError: x is null"],
+    monkeypatch.setattr(browser, "try_page", lambda html, shot, card=None: {"errors": ["Uncaught TypeError: x is null"],
                                                                  "clicked": ["Start"]})
     s = Setup(tmp_path, [call("write", path="game.html", content="<button>Start</button>"),
-                         "Here's your game! ![Game](game.html)", "It doesn't work yet: the Start button fails."])
+                         "Here's your game! ![Game](game.html)", "never asked for"])
     s.say("make a game")
-    check = [m for m in s.store.messages(s.chat["id"]) if m["kind"] == "check"][0]
-    assert "game.html" in check["content"] and "x is null" in check["content"]
-    assert s.reply() == "It doesn't work yet: the Start button fails."
+    assert "check" not in s.kinds()
+    assert s.reply().startswith("Here's your game! ![Game](game.html)\n\n> **Note:** game.html fails when used: ")
+    assert "x is null" in s.reply() and s.reply().endswith("- it may not work yet.")
 
 
 def test_the_time_stamp_carries_the_time_zone():
@@ -288,11 +288,10 @@ def test_the_time_stamp_carries_the_time_zone():
     assert stamped == "[Sat 05 Dec 2026, 09:30 UTC+05:30]" and notes.without_notes(stamped + " Hello.") == "Hello."
 
 
-def test_a_web_picture_shown_must_come_from_a_tool(tmp_path):
-    s = Setup(tmp_path, ["Here: ![Panda](https://made.up/panda.jpg)", "I couldn't find a picture to show."])
+def test_a_web_picture_no_tool_returned_is_taken_out(tmp_path):
+    s = Setup(tmp_path, ["Here: ![Panda](https://made.up/panda.jpg)", "never asked for"])
     s.say("show me a red panda")
-    check = [m for m in s.store.messages(s.chat["id"]) if m["kind"] == "check"][0]
-    assert "https://made.up/panda.jpg" in check["content"] and "no search or page you read" in check["content"]
+    assert "check" not in s.kinds() and s.reply() == "Here:"
 
 
 def test_a_web_picture_from_a_search_is_shown_without_any_approval(tmp_path, monkeypatch):
@@ -395,3 +394,60 @@ def test_a_turn_stopped_in_the_middle_of_a_step_says_where_it_stopped(tmp_path):
     assert s.main.idle(s.chat["id"], 10)
     trace = s.store.traces(s.chat["id"])[-1]["body"]
     assert trace["how"] == "stopped" and trace["stopped_in"]["step"] == 1 and trace["stopped_in"]["prompt_tokens"] > 0
+
+
+def test_a_fault_in_the_app_still_ends_the_turn_and_says_why(tmp_path):
+    def broken(messages):
+        raise RuntimeError("a bug in a node")
+    s = Setup(tmp_path, [broken, "Fine now."])
+    s.say("hi")
+    chat = s.chat["id"]
+    assert not s.main.running(chat)  # before: the turn stayed "running" (its live dot on) until the next message
+    errors = s.main.bus.of(chat, "error")
+    assert errors and "RuntimeError: a bug in a node" in errors[-1]["message"]
+    trace = s.store.traces(chat)[0]["body"]
+    assert trace["how"] == "failed" and "a bug in a node" in trace["error"]
+    s.say("again")  # the chat goes on
+    assert s.reply() == "Fine now." and not s.main.running(chat)
+
+
+def test_each_message_gets_its_own_id_while_chats_store_at_once(tmp_path):
+    store = Store(tmp_path / "data")
+    ws = store.create_workspace("Busy")
+    chats = [store.create_chat(ws["id"])["id"] for _ in range(4)]
+    got: dict[str, list[tuple[int, int]]] = {c: [] for c in chats}
+
+    def write(chat):
+        for n in range(150):
+            got[chat].append((store.append(chat, "assistant", {"role": "assistant", "content": f"{chat}:{n}"}), n))
+    threads = [threading.Thread(target=write, args=(c,)) for c in chats]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    by_id = {m["id"]: (c, m["content"]) for c in chats for m in store.messages(c)}
+    for chat, ids in got.items():  # each id returned is that chat's own message, the one just stored
+        assert all(by_id[i] == (chat, f"{chat}:{n}") for i, n in ids)
+
+
+def test_a_step_counts_its_prompt_once(tmp_path):
+    s = Setup(tmp_path, ["Hello!"])
+    counted = []
+    real = s.model.count_tokens
+    s.model.count_tokens = lambda messages, tools=None, level=None: counted.append(1) or real(messages, tools)
+    s.say("hi")
+    assert len(counted) == 1  # fit() counts it; the step's numbers reuse that (before: 2, a round trip each)
+
+
+def test_a_store_from_before_loses_its_lane_column_and_keeps_its_traces(tmp_path):
+    import sqlite3
+    db = sqlite3.connect(tmp_path / "zen.db")  # as the two-agent design left it: a lane on every trace
+    db.executescript("CREATE TABLE traces (id INTEGER PRIMARY KEY, chat TEXT NOT NULL, ref TEXT NOT NULL, lane TEXT "
+                     "NOT NULL, body TEXT NOT NULL, created TEXT NOT NULL); INSERT INTO traces (chat, ref, lane, body, "
+                     "created) VALUES ('c', 't1', 'main', '{\"how\": \"done\"}', '2026-12-01');")
+    db.commit()
+    db.close()
+    store = Store(tmp_path)
+    store.add_trace("c", "t2", {"how": "failed"})
+    assert [(t["ref"], t["body"]["how"]) for t in store.traces("c")] == [("t1", "done"), ("t2", "failed")]
+    assert "lane" not in {r[1] for r in store._db.execute("PRAGMA table_info(traces)")}

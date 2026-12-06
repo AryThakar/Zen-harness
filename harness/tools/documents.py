@@ -21,7 +21,7 @@ INLINE = re.compile(r"(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)")
 
 def markdown_docx(text: str, picture=lambda ref: None) -> bytes:
     """A Word document from Markdown: # headings, paragraphs, - and 1. lists, | tables |, **bold**,
-    *italic*, `code`, and a picture on a line of its own: ![caption](image_7) (``picture`` finds its file)."""
+    *italic*, `code`, and a picture on a line of its own: ![caption](charts/sales.png) (``picture`` finds its file)."""
     from docx import Document
     from docx.shared import Inches
     doc = Document()
@@ -72,7 +72,7 @@ def markdown_docx(text: str, picture=lambda ref: None) -> bytes:
 def markdown_pptx(text: str, picture=lambda ref: None) -> bytes:
     """A slide deck (16:9) from Markdown: each # (or ##) heading starts a slide with that title; its lines are
     its bullets (- or 1. or plain; indented ones a level down; **bold** kept), a line that is only
-    ![caption](image_7) its picture (beside the bullets, or alone, large), a 'Notes:' line its speaker notes.
+    ![caption](photo.png) its picture (beside the bullets, or alone, large), a 'Notes:' line its speaker notes.
     A first slide with no more than one line under its heading is a title slide (that line its subtitle)."""
     from pptx import Presentation
     from pptx.util import Inches, Pt

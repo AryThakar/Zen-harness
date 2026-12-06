@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Text out of documents: PDF, Word (.docx), PowerPoint (.pptx), plain text and Markdown - the one
-reader for uploads, files(read) and web links to documents.
+reader for uploads, the read tool and web links to documents.
 
 Each document becomes a list of blocks - a paragraph (or table row) with the PDF
 page or slide it is on and the heading it sits under - so search results can say
@@ -49,7 +49,7 @@ def kind_of(filename: str) -> str:
 
 
 def extract(filename: str, data: bytes) -> Extracted:
-    kind = kind_of(filename)  # any size: it is read into passages (uploads have their limit: BIZ_MAX_UPLOAD_MB)
+    kind = kind_of(filename)  # any size: it is read into passages (uploads have their limit: ZEN_MAX_UPLOAD_MB)
     if not data:
         raise DocumentError("The file is empty.")
     stem = PurePath(filename).stem

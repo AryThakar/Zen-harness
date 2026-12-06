@@ -8,8 +8,8 @@ Thanks for your interest in Zen harness. This covers setting it up, verifying a 
 - **Python 3.11+** (tested on 3.13)
 - For the browser tool and the page checks: **Node.js 22+** and Playwright MCP, driving the installed
   Microsoft Edge (see the README's *Run it*)
-- For anything the model does: a llama-server with Qwen 3.6 35B-A3B - on your GPU, or the Kaggle notebook in
-  [`kaggle/`](kaggle/) - or any OpenAI-style API, chosen in Zen's Model settings
+- For anything the model does: Qwen 4 35B-A3B on the Kaggle notebook in [`kaggle/`](kaggle/) (one slot of 168,448
+  tokens), connected with its Zen code in Zen's Model settings
 
 ## Setting up
 

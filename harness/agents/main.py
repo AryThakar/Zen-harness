@@ -4,7 +4,8 @@
 The graph (a ReAct loop with a human step and an output check):
 
     START -> agent ⇄ tools -(a question or an approval)-> human -> agent ... -> validate -> END
-                                                                     (one retry with the check's note)
+                                                                     (code puts the reply right in place;
+                                                                      an empty one is written again)
 
 LangGraph does three jobs here that would otherwise be hand-written (zen-v2/04-lean-plan.md, section 4):
 - the **checkpointer** (SQLite) holds the turn in flight, so a turn paused for the user survives a restart;
@@ -27,6 +28,7 @@ and relayed every question through main. The same model did the same analyses al
 from __future__ import annotations
 
 import json
+import logging
 import queue
 import sqlite3
 import threading
@@ -51,6 +53,7 @@ from harness.tools.workspace import AGENT_FILE
 from . import context, notes, permissions, prompts, snapshot, validation
 from .events import EventBus
 
+log = logging.getLogger(__name__)
 MAX_ROUNDS = 60  # model steps a turn: a long analysis took 9-20, building and testing a program up to ~30
 STEPS_WARN = MAX_ROUNDS - 5  # from here each step is told how many are left
 TITLE_CHARS = 60
@@ -161,7 +164,16 @@ class Main:
         if last_round or state["steps"] >= STEPS_WARN:  # the app's note to this step only: never stored
             history = history + [{"role": "user", "kind": "check", "content": prompts.NO_TOOLS_LEFT if last_round else
                                   prompts.STEPS_LEFT.format(left=MAX_ROUNDS - state["steps"])}]
-        count = lambda m: model.count_tokens(m, tools, level)  # noqa: E731
+        counted: dict[int, tuple[list, int]] = {}
+
+        def count(messages: list[dict]) -> int:
+            """The prompt's exact size, asked of the server once per prompt: fit() counts the prompt it settles on,
+            and the step's numbers reuse that count (before: counted again - two more round trips to the notebook
+            every step). Kept by identity, with the list held, so a list freed and another made never shares an id."""
+            hit = counted.get(id(messages))
+            if hit is None or hit[0] is not messages:
+                hit = counted[id(messages)] = (messages, model.count_tokens(messages, tools, level))
+            return hit[1]
         sent, window = context.fit(system_prompt(before.memory), history, context.cap(model.slot_tokens), count, before)
         if window.dropped > before.dropped:  # old turns just left the window: the turn's message says so, once - and
             window.memory = window.memory_seen = memory  # the prompt's start changes anyway: agent.md as it is now
@@ -276,22 +288,33 @@ class Main:
         return {"card": None}
 
     def _validate(self, state: TurnState) -> dict:
+        """The reply, checked by code before it is final (validation.py): an empty one is written again, once; what the
+        app can check exactly - a picture no search returned, a link to a file that isn't there, work presented as
+        working whose test failed - is put right in the reply itself, with no second model call. Whether the words
+        are true is measured by the evals, not policed here (2026-12-06: 4 of the 5 rewrites in real chats were false
+        alarms, each 20-60 s)."""
         chat_id, turn = state["chat_id"], state["turn"]
         messages = [m for m in self.store.messages(chat_id, sent_only=True) if m.get("turn") == turn]
         reply = next((m for m in reversed(messages) if m["role"] == "assistant"), {})
-        chat = self.store.chat(chat_id)
-        ws, _ = self.open_workspace(chat)
+        text = str(reply.get("content") or "")
+        if not text.strip():
+            self._traces.setdefault(turn, {}).setdefault("checks", []).append(validation.EMPTY)
+            if not state["checked"]:
+                self._store(chat_id, turn, "check", {"role": "user", "content": "[App check] " + validation.EMPTY + RETRY})
+                return {"checked": True, "retry": True}
+            return {"retry": False}
+        ws, _ = self.open_workspace(self.store.chat(chat_id))
         history = self.store.messages(chat_id, sent_only=True)
         evidence = [str(m.get("content")) for m in history if m["role"] in ("tool", "user")]
-        evidence += [c["function"]["arguments"] for m in messages if m["role"] == "assistant"  # this turn's code
-                     for c in m.get("tool_calls") or [] if c["function"]["name"] == "run_python"]
-        problems = validation.check_reply(str(reply.get("content") or ""), exists=ws.exists, evidence=evidence,
-                                          used_tools=any(m["role"] == "tool" for m in messages),
-                                          broken=validation.still_broken(messages))
-        self._traces.setdefault(turn, {}).setdefault("checks", []).extend(problems)
-        if problems and not state["checked"]:
-            self._store(chat_id, turn, "check", {"role": "user", "content": "[App check] " + " ".join(problems) + RETRY})
-            return {"checked": True, "retry": True}
+        fixed, did = validation.repair(text, exists=ws.exists, evidence=evidence, broken=validation.still_broken(messages))
+        if did:
+            self._traces.setdefault(turn, {}).setdefault("checks", []).extend(did)
+        if fixed != text and reply.get("id"):  # the stored reply and the page's final copy (the "done" event) both
+            body = {k: v for k, v in reply.items() if k not in ("id", "turn", "kind", "created")}
+            body["content"] = fixed
+            self.store.update_message(reply["id"], body)
+            self.bus.publish(chat_id, {"type": "message", "id": reply["id"], "kind": reply.get("kind", "assistant"),
+                                       "turn": turn, "message": body})
         return {"retry": False}
 
     # ------------------------------------------------------------------ helpers
@@ -506,6 +529,13 @@ class _ChatLoop:
         except ModelError as exc:
             main.bus.publish(chat_id, {"type": "error", "message": str(exc)})
             return self._end(turn, config, "failed", str(exc))
+        except Exception as exc:  # noqa: BLE001 - a fault in the app itself: the turn still ends, and says why
+            # (before, only the two above ended it: anything else left the chat "running" - its live dot on, a reopened
+            # chat following a stream of keep-alives, no trace - until the next message)
+            log.exception("turn %s of chat %s failed", turn, chat_id)
+            said = f"Something went wrong in the app ({type(exc).__name__}: {exc}). Try again."
+            main.bus.publish(chat_id, {"type": "error", "message": said})
+            return self._end(turn, config, "failed", said)
         snapshot = main.graph.get_state(config)
         if snapshot.next:  # waiting for the user (interrupt)
             card = snapshot.values.get("card")

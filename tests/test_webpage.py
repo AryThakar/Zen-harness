@@ -18,13 +18,14 @@ from harness.tools.webpage import web_search
 
 
 def engine(*answers):
-    """A fake search engine: one answer (list of results, or an exception) per tier asked."""
+    """A fake search engine: one answer (list of results, or an exception) per tier asked - the last one again for
+    every later ask (a search tries the tiers again, up to webpage.ROUNDS times)."""
     asked = []
 
     def search(query, k, tier, timeout, timelimit=None):
         asked.append((query, tier))
         search.timelimits.append(timelimit)
-        answer = answers[len(asked) - 1]
+        answer = answers[min(len(asked), len(answers)) - 1]
         if isinstance(answer, Exception):
             raise answer
         return answer
@@ -87,6 +88,42 @@ def test_second_tier_only_when_the_first_finds_nothing():
     assert r.result["results"][0]["title"] == "Python 3.14 released"
     r = web_search("nothing at all", engine=engine([], []))
     assert r.status == "ok" and r.result["results"] == [] and "No results" in r.result["note"]
+
+
+def test_a_search_turned_away_is_tried_again():
+    # measured 2026-12-06: Yahoo, the one engine answering this computer, found the same search 4 times in 10
+    e = engine([], [], HITS[:1])
+    r = web_search("nikola tesla biography", engine=e)
+    assert len(e.asked) == 3 and r.result["results"][0]["title"] == "Python 3.14 released"
+    e = engine([], [])
+    web_search("nothing at all", engine=e)
+    assert len(e.asked) == 2 * web.ROUNDS
+
+
+def test_each_engine_alone_so_one_failing_fast_drops_nothing(monkeypatch):
+    import ddgs
+
+    class Fake:
+        def __init__(self, timeout=None):
+            pass
+
+        def text(self, query, max_results, backend, **kw):
+            if backend == "yahoo":
+                return [{"title": "Nikola Tesla - Wikipedia", "href": "https://en.wikipedia.org/wiki/Nikola_Tesla"}]
+            if backend == "brave":
+                return [{"title": "Tesla | Britannica", "href": "https://www.britannica.com/biography/Nikola-Tesla"}]
+            raise Exception("No results found.")
+    monkeypatch.setattr(ddgs, "DDGS", Fake)
+    found = web._ddgs("nikola tesla", 8, ("yahoo", "duckduckgo", "brave", "mojeek"), 5)
+    assert [r["href"].split("/")[2] for r in found] == ["en.wikipedia.org", "www.britannica.com"]
+
+
+def test_titles_run_together_are_cut_at_the_site():
+    yt = "https://www.youtube.com/watch?v=AOC7uTnxmTI"
+    assert web._one_title("Induction Motor Basics - YouTubeHow does an Induction Motor work ? - YouTube", yt) ==         "Induction Motor Basics - YouTube"
+    assert web._one_title("Nikola Tesla - Facts | HISTORYNikola Tesla: Inventions", "https://www.history.com/a") ==         "Nikola Tesla - Facts | HISTORY"
+    assert web._one_title("Nikola Tesla - Wikipedia", "https://en.wikipedia.org/wiki/N") == "Nikola Tesla - Wikipedia"
+    assert web._one_title("Releases � ggml-org/llama.cpp", "https://github.com/x") == "Releases · ggml-org/llama.cpp"
 
 
 def test_rate_limit_is_a_clear_failure():
@@ -398,7 +435,8 @@ def test_a_page_says_how_old_it_is_and_which_files_it_offers():
     r = read_webpage("https://news.example.com/bikes", http=http, resolve=resolve).result
     assert r["updated"] == "2026-03-02" and r["age"].startswith("updated 2026-03-02, ")
     assert r["file_links"] == ["https://news.example.com/files/trips-2025.csv", "https://news.example.com/files/stations.xlsx",
-                          "https://github.com/city/bikes/blob/main/clean.py"]  # tables and GitHub files only
+                               "https://news.example.com/files/readme.txt",
+                               "https://github.com/city/bikes/blob/main/clean.py"]  # files download brings in: no pages
 
 
 # ---------------------------------------------------------------- statuses, wiki pages, recent searches
@@ -601,7 +639,8 @@ def test_a_data_file_link_shows_its_first_rows_and_how_to_bring_it_in():
     r = read_webpage("https://data.example.com/sales.csv", http=http, resolve=resolve).result
     assert "Columns (2): region, sales" in r["text"] and "R19,19" in r["text"]
     assert "R20,20" not in r["text"]  # the first rows only
-    assert "data file" in r["note"] and "downloads" in r["note"] and "brings it in as a table" in r["note"] and "import_table" not in r["note"]
+    assert "data file" in r["note"] and "download it" in r["note"]
+    assert not any(v1 in r["note"] for v1 in ("import_table", "downloads", "main brings"))  # only tools that exist
 
 
 def test_an_excel_link_shows_its_first_rows():
@@ -691,3 +730,86 @@ def test_a_json_api_answer_is_compact_with_its_base64_content_decoded():
     assert "keys_url" not in text and text.endswith("Its content, decoded from base64:\n# Zen\n\nA private voice assistant.\n")
     listing = json_text([{"path": f"f{i}.rs", "size": i} for i in range(3)])
     assert listing.splitlines()[1] == '{"path": "f0.rs", "size": 0},' and len(listing.splitlines()) == 5
+
+
+# ---------------------------------------------------------------- Wikipedia's own search, alongside the engines
+WIKI_HIT = {"title": "Nikola Tesla - Wikipedia", "url": "https://en.wikipedia.org/wiki/Nikola_Tesla", "snippet": "Inventor",
+            "site": "en.wikipedia.org", "favicon": "https://en.wikipedia.org/favicon.ico"}
+
+
+def test_wikipedia_answers_when_the_engines_find_nothing():
+    asked = []
+    r = web_search("nikola tesla biography", engine=engine([], []), wikipedia=lambda q: asked.append(q) or [WIKI_HIT])
+    assert asked == ["nikola tesla biography"] and [x["url"] for x in r.result["results"]] == [WIKI_HIT["url"]]
+
+
+def test_wikipedia_joins_the_engines_once_and_not_for_one_site_or_the_latest():
+    tesla = [{"title": "Nikola Tesla - Wikipedia", "href": "https://en.wikipedia.org/wiki/Nikola_Tesla", "body": "x"},
+             {"title": "Tesla | Britannica", "href": "https://www.britannica.com/biography/Nikola-Tesla", "body": "y"}]
+    r = web_search("nikola tesla", engine=engine(tesla), wikipedia=lambda q: [WIKI_HIT])
+    assert [x["url"] for x in r.result["results"]].count(WIKI_HIT["url"]) == 1 and len(r.result["results"]) == 2
+    asked = []
+    web_search("tesla", recent="week", engine=engine(tesla), wikipedia=lambda q: asked.append(q) or [])
+    web_search("tesla", site="britannica.com", engine=engine(tesla), wikipedia=lambda q: asked.append(q) or [])
+    assert asked == []
+
+
+def test_wikipedia_keeps_articles_that_share_a_word_with_the_question():
+    def answer(request):
+        return httpx.Response(200, json={"query": {"search": [
+            {"title": "Fukuoka", "snippet": "a city"},
+            {"title": "Kyoto", "snippet": "<span class=\"searchmatch\">Kyoto</span> &amp; its temples"}]}})
+    http = httpx.Client(transport=httpx.MockTransport(answer))
+    found = web._wikipedia("kyoto one day itinerary", http=http)
+    assert [f["title"] for f in found] == ["Kyoto - Wikipedia"] and found[0]["snippet"] == "Kyoto & its temples"
+    assert found[0]["url"] == "https://en.wikipedia.org/wiki/Kyoto"
+
+
+# ---------------------------------------------------------------- download: what a link holds, before the user approves
+
+def test_a_file_link_is_described_from_its_first_bytes():
+    from harness.tools import web as web_tools
+    body = b"region,sales\n" + b"R,1\n" * 3000
+    http = site({"https://data.example.com/sales.csv": httpx.Response(
+        200, content=body, headers={"content-type": "text/csv", "content-length": str(len(body))})})
+    asked = web_tools.download("https://data.example.com/sales.csv", http=http, resolve=resolve)
+    assert asked.status == "needs_approval" and asked.approval["name"] == "sales.csv"
+    assert asked.approval["bytes"] == len(body) and "sales.csv" in asked.approval["summary"]
+
+
+def test_a_page_instead_of_a_file_names_its_files_or_how_to_find_one():
+    from harness.tools import web as web_tools
+    http = site({"https://news.example.com/bikes": httpx.Response(200, content=DATASETS,
+                                                                  headers={"content-type": "text/html"}),
+                 "https://news.example.com/plain": httpx.Response(200, content=ARTICLE,
+                                                                  headers={"content-type": "text/html"})})
+    listed = web_tools.download("https://news.example.com/bikes", http=http, resolve=resolve)
+    assert listed.status == "failed" and "trips-2025.csv" in listed.result["error"]
+    assert "download one of these" in listed.result["error"]
+    bare = web_tools.download("https://news.example.com/plain", http=http, resolve=resolve).result["error"]
+    assert "web_fetch" in bare and "research_web" not in bare  # only tools that exist
+
+
+def test_an_empty_address_is_said_plainly():
+    from harness.tools import web as web_tools
+    assert "url is empty" in web_tools.download("  ").result["error"]
+
+
+def test_no_results_keep_their_own_note():
+    from harness.tools import web as web_tools
+    r = web_tools.web_search("zzqx unknown words", engine=engine([], []))
+    assert r.result["results"] == [] and r.result["note"].startswith("No results")
+
+
+def test_wikipedia_closes_the_client_it_opens(monkeypatch):
+    closed = []
+
+    class Client(httpx.Client):
+        def __init__(self, **kwargs):
+            super().__init__(transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"query": {"search": []}})))
+
+        def __exit__(self, *exc):  # the with block's end closes it
+            closed.append(True)
+            return super().__exit__(*exc)
+    monkeypatch.setattr(web.httpx, "Client", Client)
+    assert web._wikipedia("kyoto temples") == [] and closed == [True]

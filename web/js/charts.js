@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Charts: the analyst's chart artifacts, drawn in the answer itself (no boxes). One series takes the data
-// colour; groups take the series colours. Each chart can open larger in the viewer.
+// Charts: the chart files zen.chart() makes (line, area, bar, scatter, histogram, pie, forecast), drawn in the
+// answer itself (no boxes). One series takes the data colour; groups take the series colours. Each chart can open
+// larger in the viewer.
 
 import { csvUrl, pngUrl } from "./api.js";
 import { addExpand } from "./viewer.js";
@@ -101,13 +102,9 @@ export function chartCard(a) {
 }
 
 function drawChart(a) {
-  if (a.chart === "forecast") return a.series ? forecastGroupsCard(a) : forecastCard(a);
-  if (a.chart === "box") return boxCard(a);
-  if (a.chart === "heatmap") return heatmapCard(a);
+  if (a.chart === "forecast") return forecastCard(a);
   if (a.chart === "pie") return pieCard(a);
-  if (a.chart === "unusual") return unusualCard(a);
   if (a.series) return seriesCard(a);
-  if (a.chart === "scatter" && (a.groups || a.trend)) return scatterCard(a);
   const fmt = formatter(a.unit), x = a.x || [], y = a.y || [];
   if (a.chart === "bar" && x.length <= 24) return barsCard(a.title, x.map((label, i) => ({ label: String(label), value: y[i] })), fmt, a.y_label);
   const { el, body } = card(a.title, a.chart === "histogram" ? `${plural(y.reduce((s, v) => s + v, 0), "row")} in ${plural(y.length, "bin")}` : plural(x.length, "point"));
@@ -158,73 +155,6 @@ function seriesCard(a) {
   return el;
 }
 
-function scatterCard(a) {
-  const fmt = formatter(a.unit), x = a.x || [], y = a.y || [], names = a.groups || [a.y_label || "points"];
-  const tone = (n, g) => n === "other" ? css("--soft") : a.groups ? SERIES()[g % 6] : DATA();
-  const { el, body } = card(a.title, plural(x.length, "point"), a.groups ? legendFor(names, names.map(tone)) : null);
-  const host = plotHost();
-  body.append(host);
-  plot(host, () => {
-    const datasets = names.map((n, g) => ({ label: n, data: x.map((v, i) => ({ x: v, y: y[i] })).filter((_, i) => !a.group || a.group[i] === g),
-      pointRadius: x.length > 300 ? 2 : 3.5, backgroundColor: rgba(tone(n, g), .7) }));
-    if (a.trend) datasets.push({ type: "line", label: "trend", data: a.trend.map(([tx, ty]) => ({ x: tx, y: ty })), borderColor: css("--soft"),
-      borderDash: [5, 4], borderWidth: 1.5, pointRadius: 0, hideInTooltip: true });
-    return { type: "scatter", label: a.title, data: { datasets }, options: chartOptions(fmt, { xNumeric: true, xTitle: a.x_label, yTitle: a.y_label }) };
-  });
-  return el;
-}
-
-function boxCard(a) {
-  const fmt = formatter(a.unit), boxes = a.boxes || [], names = a.x || [];
-  const all = boxes.flatMap(b => [b.min, b.max, ...(b.outliers || [])]).filter(v => v != null);
-  const lo = Math.min(...all), hi = Math.max(...all), span = hi - lo || 1;
-  const pos = v => `${(100 * (v - lo) / span).toFixed(2)}%`;
-  const { el, body } = card(a.title, `Median and middle half${boxes.length > 1 ? `, ${plural(boxes.length, "group")}` : ""}`);
-  const rows = boxes.map((b, i) => h("div", { class: "boxrow" }, h("span", { class: "nm", title: names[i] }, names[i]),
-    h("div", { class: "btrack", title: `min ${fmt.full(b.min)} · Q1 ${fmt.full(b.q1)} · median ${fmt.full(b.median)} · Q3 ${fmt.full(b.q3)} · max ${fmt.full(b.max)}` },
-      h("div", { class: "wh", style: `left:${pos(b.min)};width:calc(${pos(b.max)} - ${pos(b.min)})` }),
-      h("div", { class: "iqr", style: `left:${pos(b.q1)};width:calc(${pos(b.q3)} - ${pos(b.q1)})` }),
-      h("div", { class: "med", style: `left:${pos(b.median)}` }),
-      ...(b.outliers || []).map(o => h("div", { class: "out", style: `left:${pos(o)}` }))),
-    h("span", { class: "val" }, fmt.full(b.median))));
-  const visual = h("div", { class: "boxes" }, rows, h("span"), h("div", { class: "bscale" }, h("span", {}, fmt.axis(lo)), h("span", {}, fmt.axis(hi))));
-  body.append(visual);
-  addExpand(visual);
-  return el;
-}
-
-function heatmapCard(a) {
-  const fmt = formatter(a.unit), values = a.values || [], cols = a.x || [], rows = a.rows || [];
-  const flat = values.flat().filter(v => v != null), max = Math.max(...flat.map(Math.abs), 1), numbers = cols.length <= 8;
-  const { el, body } = card(a.title, `${a.row_label || ""} × ${a.x_label || ""}`,
-    h("div", { class: "legend" }, h("span", {}, "fewer"), h("i", { style: "width:60px;height:8px;border-radius:4px;background:linear-gradient(90deg,color-mix(in srgb,var(--data) 10%,transparent),var(--data))" }), h("span", {}, "more")));
-  const head = h("tr", {}, h("th"), ...cols.map(c => h("th", {}, String(c))));
-  const lines = rows.map((r, i) => h("tr", {}, h("th", { class: "row" }, String(r)), ...cols.map((c, j) => {
-    const v = values[i]?.[j];
-    return h("td", { title: `${r} · ${c}: ${fmt.full(v)}`, style: v == null ? "" : `background:color-mix(in srgb, var(--data) ${Math.round(8 + 82 * Math.abs(v) / max)}%, transparent)` },
-      numbers && v != null ? fmt.axis(v) : "");
-  })));
-  const visual = h("div", { class: "heat" }, h("table", {}, h("thead", {}, head), h("tbody", {}, lines)));
-  body.append(visual);
-  addExpand(visual);
-  return el;
-}
-
-function unusualCard(a) {
-  const fmt = formatter(a.unit), x = a.x || [], flagged = new Set(a.flagged || []);
-  const legend = h("div", { class: "legend", html: `<span><i style="background:var(--data)"></i>Actual</span><span><i class="dash"></i>Expected</span>` +
-    `<span><i class="dot" style="background:var(--red)"></i>Unusual</span>` });
-  const { el, body } = card(a.title, plural(flagged.size, "unusual " + (a.x_label || "period")), legend);
-  const host = plotHost();
-  body.append(host);
-  plot(host, () => ({ type: "line", label: a.title, data: { labels: xLabels(x), datasets: [
-    { label: "Unusual", data: x.map((d, i) => flagged.has(d) ? a.y[i] : null), showLine: false, pointRadius: 5, pointBackgroundColor: css("--red"), borderColor: css("--red") },
-    { label: "Actual", data: a.y, borderColor: DATA(), borderWidth: 1.8, pointRadius: 0, tension: .2 },
-    { label: "Expected", data: a.expected, borderColor: css("--soft"), borderWidth: 1.4, borderDash: [5, 4], pointRadius: 0, tension: .2 },
-  ] }, options: chartOptions(fmt, { yTitle: a.y_label }) }));
-  return el;
-}
-
 function pieCard(a) {
   const fmt = formatter(a.unit), x = a.x || [], y = a.y || [], total = y.reduce((s, v) => s + (v || 0), 0) || 1;
   const shades = () => x.map((n, i) => n === "other" ? css("--soft") : SERIES()[i % 6]);
@@ -248,31 +178,6 @@ function barsCard(title, items, fmt, sub) {
   }));
   body.append(visual);
   addExpand(visual);
-  return el;
-}
-
-function forecastGroupsCard(a) {
-  const fmt = formatter(a.unit), series = a.series || [];
-  const labels = [...new Set(series.flatMap(s => [...(s.x || []), ...(s.forecast_x || [])]))].sort();
-  const at = new Map(labels.map((l, i) => [l, i]));
-  const { el, body } = card(a.title || "Forecast", `${plural(series[0]?.forecast_x?.length || 0, a.x_label || "period")} ahead · dashed = forecast`,
-    legendFor(series.map(s => s.name), SERIES()));
-  const host = plotHost();
-  body.append(host);
-  plot(host, () => {
-    const colors = SERIES();
-    const datasets = series.flatMap((s, i) => {
-      const actual = Array(labels.length).fill(null), predicted = Array(labels.length).fill(null);
-      (s.x || []).forEach((d, j) => { actual[at.get(d)] = s.y[j]; });
-      if (s.x?.length) predicted[at.get(s.x.at(-1))] = s.y.at(-1);
-      (s.forecast_x || []).forEach((d, j) => { predicted[at.get(d)] = s.forecast[j]; });
-      return [{ label: s.name, data: actual, borderColor: colors[i % 6], borderWidth: 1.8, pointRadius: 0, tension: .3 },
-              { label: `${s.name} (forecast)`, data: predicted, borderColor: colors[i % 6], borderWidth: 2.2, borderDash: [6, 4], pointRadius: 0, tension: .3, spanGaps: false }];
-    });
-    const options = chartOptions(fmt, { yTitle: a.y_label });
-    options.plugins.tooltip.displayColors = true;
-    return { type: "line", label: a.title, data: { labels: xLabels(labels), datasets }, options };
-  });
   return el;
 }
 

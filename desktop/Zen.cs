@@ -3,16 +3,15 @@
 //
 // The folder it sits in (desktop/build.py makes it):
 //     Zen-harness.exe  this launcher
-//     settings.env     Zen's Model settings - where the model runs, its address and key - and any other setting
+//     settings.env     the Kaggle notebook's address and password (saved from the app's Zen code) and other settings
 //     runtime\         Python with Zen's libraries (the code sandbox runs scripts with this Python too)
-//     zen\             app\ and web\
-//     tools\           node and Playwright MCP: the browser Zen reads blocked pages with and tries its games in
-//     data\            projects, chats and files - everything that is yours; logs\ holds the servers' output
+//     zen\             harness\, web\ and kaggle\ (the notebook that runs the model)
+//     tools\           node and Playwright MCP: the browser Zen reads blocked pages with and tries its pages in
+//     data\            v2\ - projects, chats and files: everything that is yours; logs\ holds the server's output
 //
 // One click: the app, then the window - Zen's own (WebView2, its page drawing the title bar), or without WebView2 Edge's
-// app mode. Closing the window stops the app. A second click while Zen runs opens another window. The app reaches the
-// model itself - the Kaggle notebook, a llama-server here or a cloud - as its Model settings say (set in the app; the
-// first time, they open by themselves).
+// app mode. Closing the window stops the app. A second click while Zen runs opens another window. The app reaches its
+// model on the Kaggle notebook by the Zen code pasted in the app (the first time, Model settings open by themselves).
 // Built by desktop/build.py with the C# compiler every Windows has (.NET Framework 4): C# 5, and Microsoft's WebView2 SDK
 // (desktop/webview2: its three files go beside the exe).
 using System;
@@ -122,8 +121,9 @@ static class Zen
         };
         var env = info.EnvironmentVariables;
         foreach (var pair in settings) env[pair.Key] = pair.Value;
-        // the user's own things live in data\, next to this launcher; the browser tool's node comes with it
-        env["ASSISTANT_DATA_DIR"] = Path.Combine(Data, "assistant");
+        // the user's own things live in data\v2\, next to this launcher - not in zen\, the code (harness/config.py reads
+        // ZEN_DATA_DIR; the window-theme file OpenWindow reads is written there too)
+        env["ZEN_DATA_DIR"] = Path.Combine(Data, "v2");
         // the file the app's Model settings are in: written from the app, read again by it when it changes
         env["ZEN_MODEL_SETTINGS"] = SettingsFile;
         string mcp = Path.Combine(Root, "tools", "playwright-mcp");
@@ -292,14 +292,14 @@ static class Zen
         MessageBox.Show(what + "\n\nThe last lines of " + log + ":\n\n" + tail, "Zen harness", MessageBoxButtons.OK, MessageBoxIcon.Error);
     }
 
-    // Zen's own colours (web/app.css, dark): the page, a raised surface, the text, the quieter texts, the line between
-    // things, and the moon's two ends and its middle
-    internal static readonly Color Bg = Color.FromArgb(0x1c, 0x1c, 0x1c);
-    internal static readonly Color Surface = Color.FromArgb(0x2a, 0x2a, 0x2a);
+    // Zen's own colours (web/app.css, the black dark theme): the page, a raised surface (--bubble), the text, the
+    // quieter texts, the line between things (the page's hairline on black), and the moon's two ends and its middle
+    internal static readonly Color Bg = Color.FromArgb(0x00, 0x00, 0x00);
+    internal static readonly Color Surface = Color.FromArgb(0x1a, 0x1a, 0x1a);
     internal static readonly Color Ink = Color.FromArgb(0xec, 0xec, 0xec);
     internal static readonly Color Muted = Color.FromArgb(0xb4, 0xb4, 0xb4);
     internal static readonly Color Soft = Color.FromArgb(0x8e, 0x8e, 0x8e);
-    internal static readonly Color Line = Color.FromArgb(0x38, 0x38, 0x38);
+    internal static readonly Color Line = Color.FromArgb(0x1c, 0x1c, 0x1c);
     internal static readonly Color MoonA = Color.FromArgb(0xb9, 0xad, 0xff);
     internal static readonly Color MoonB = Color.FromArgb(0x5a, 0x47, 0xe0);
     internal static readonly Color Moon = Color.FromArgb(0x8e, 0x7d, 0xf5);
@@ -593,7 +593,7 @@ class Pill : Button
         g.Clear(Parent.BackColor);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         Color fill = main ? (down ? Color.FromArgb(0xd0, 0xd0, 0xd0) : hover ? Color.White : Zen.Ink)
-                          : (down ? Color.FromArgb(0x3a, 0x3a, 0x3a) : hover ? Color.FromArgb(0x33, 0x33, 0x33) : Zen.Surface);
+                          : (down ? Color.FromArgb(0x2e, 0x2e, 0x2e) : hover ? Color.FromArgb(0x26, 0x26, 0x26) : Zen.Surface);
         var box = new RectangleF(0.5f, 0.5f, Width - 2, Height - 2);
         using (var path = Zen.Rounded(box, box.Height / 2))
         using (var brush = new SolidBrush(fill))

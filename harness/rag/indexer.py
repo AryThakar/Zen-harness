@@ -27,6 +27,8 @@ from .ingest import sync
 log = logging.getLogger(__name__)
 WAIT = 30          # seconds a search waits for a running pass
 AGENT_WAIT = 120   # seconds the agent waits for its own new files to be indexed
+RETRY_STALE = 90   # seconds before passages still without vectors are tried again - no new file needed (measured
+                   # 2026-12-06: a chat's game and 7 charts stayed keyword-only for hours, as nothing tried again)
 
 _INDEXERS: dict[int, Indexer] = {}
 _GUARD = threading.Lock()
@@ -92,7 +94,7 @@ class Indexer:
         """A pass: every new file's text first (searchable by keywords at once - what the agent and a search wait
         for), then the vectors, a batch at a time, stopping for a new file (its text first again)."""
         while True:
-            self._wake.wait()
+            self._wake.wait(RETRY_STALE if self.state.get("keyword_only") else None)  # a file arrived, or time to retry
             with self._lock:
                 self._wake.clear()
                 self._pending = False

@@ -129,8 +129,10 @@ _add(Tool("run_python", (
     "pandas, numpy, scipy, statsmodels, scikit-learn, matplotlib, seaborn, duckdb, sympy, openpyxl, python-docx, "
     "Pillow and more; no internet, and no other programs (no shell, no node: a page you write is tried in a browser "
     "for you). Print what you need to see - only printed output comes back. For a chart in the "
-    "app's theme: import zen; path = zen.chart('line', x=[...], y=[...], title='...') - then place that path in "
-    "your reply. Pass code, or file= a .py file to run; input= for a program that reads typed input."),
+    "app's theme: import zen; path = zen.chart('line', x=[...], y=[...], title='...') - line, area, bar, scatter, "
+    "histogram or pie; a forecast is zen.chart('forecast', x=..., y=..., forecast_x=..., forecast=..., low=..., "
+    "high=...) - then place that path in your reply. Pass code, or file= a .py file to run; input= for a program "
+    "that reads typed input."),
     _schema([], code=_d("the Python to run", **S), file=_d("a .py file in the workspace to run instead", **S),
             input=_d("what a person would type, one line per input() call", **S),
             timeout=_d(f"seconds: {sandbox.TIME[0]} by default, up to {sandbox.TIME[1]} for long work", **I)),
@@ -194,7 +196,8 @@ _add(Tool("web_fetch", (
 _add(Tool("weather", (
     "The weather, air quality and local time for a place - now, or a daily forecast for up to 7 days (days=1: today "
     "and tomorrow). Without a place it is the user's own: their home-location setting, else found from this "
-    "computer's internet address (city level - the result says which)."),
+    "computer's internet address (city level - the result says which). Its card shows where your reply places it: "
+    "![Weather in Pune](weather)."),
     _schema([], place=_d("a place name, e.g. 'Pune' or 'Paris, France'; leave it out for the user's own", **S),
             days=_d("0 (now) to 7", **I)),
     run=lambda ctx, place=None, days=0: weather.get_weather(place, days)))
@@ -258,9 +261,10 @@ def execute(ctx: Context, name: str, arguments: dict | None) -> ToolResult:
 
 
 def check_arguments(tool: Tool, arguments: dict) -> str | None:
-    """The arguments against the tool's schema: required ones there, no unknown ones, basic types right."""
+    """The arguments against the tool's schema: required ones there, no unknown ones, basic types right. An empty
+    text is given, not missing - edit's new_text '' removes a passage; a tool that can't take one says so itself."""
     props, required = tool.parameters["properties"], tool.parameters.get("required", [])
-    missing = [r for r in required if arguments.get(r) in (None, "")]
+    missing = [r for r in required if arguments.get(r) is None]
     if missing:
         return f"{tool.name} needs {', '.join(missing)}."
     unknown = [k for k in arguments if k not in props]
@@ -270,9 +274,9 @@ def check_arguments(tool: Tool, arguments: dict) -> str | None:
         want = props[key].get("type")
         if value is None:
             continue
-        ok = {"string": isinstance(value, str), "integer": isinstance(value, int) and not isinstance(value, bool),
-              "array": isinstance(value, list), "boolean": isinstance(value, bool)}.get(want, True)
-        if not ok:
+        fits = {"string": isinstance(value, str), "integer": isinstance(value, int) and not isinstance(value, bool),
+                "array": isinstance(value, list), "boolean": isinstance(value, bool)}.get(want, True)
+        if not fits:
             return f"{key} must be " + {"integer": "a number", "array": "a list", "boolean": "true or false"}.get(want, "text") + "."
         if "enum" in props[key] and value not in props[key]["enum"]:
             return f"{key} must be one of {', '.join(props[key]['enum'])}."

@@ -26,8 +26,8 @@ import tempfile
 from pathlib import Path, PurePosixPath
 
 from . import documents
-from .core import PAGE_CHARS, Picture, ToolError, needs_approval, ok
-from .filetypes import BINARY, CODE, FROM_MARKDOWN, IMAGE, TABLE, is_document, suffix
+from .core import PAGE_CHARS, Picture, ToolError, model_picture, needs_approval, ok
+from .filetypes import BINARY, CODE, FROM_MARKDOWN, IMAGE, is_document, suffix
 from .workspace import AGENT_FILE, Workspace, clean_path
 
 MAX_WRITE = 1_000_000
@@ -42,7 +42,6 @@ AGENT_TEMPLATE = (
     f"{AGENT_ZEN}\n"
     "_Zen's notes: facts about you and your work, and what you ask it to remember. You can edit them too._\n")
 LIST_PAGE = 100
-PICTURE_SIDE = 2_048  # bigger pictures are shrunk before sending: the server reads at most ~560 tokens of one
 TABLE_ROWS = 50
 SHOWN_AROUND = 2
 GUTTER = re.compile(r"^\s*\d+\| ?", re.M)  # the line numbers read shows
@@ -127,22 +126,12 @@ def _page_lines(path: str, lines: list[str], start: int, numbered: bool = False)
 
 
 def _picture(path: str, data: bytes):
-    from PIL import Image
     try:
-        with Image.open(io.BytesIO(data)) as im:
-            size = im.size
-            if max(size) > PICTURE_SIDE or im.format not in ("PNG", "JPEG"):
-                im = im.convert("RGB")
-                im.thumbnail((PICTURE_SIDE, PICTURE_SIDE))
-                out = io.BytesIO()
-                im.save(out, "JPEG", quality=90)
-                data, mime = out.getvalue(), "image/jpeg"
-            else:
-                mime = "image/png" if im.format == "PNG" else "image/jpeg"
+        shown, size = model_picture(data, path)
     except (OSError, ValueError) as exc:
         raise ToolError(f"{path} is not a readable picture.", invalid=False) from exc
     return ok({"path": path, "picture": f"{size[0]}x{size[1]}", "note": "The picture is shown to you below."},
-              pictures=[Picture(mime, base64.b64encode(data).decode("ascii"), path)])
+              pictures=[shown])
 
 
 SCAN_PAGES = 3      # scanned pages shown a read (each a picture: ~500-1,500 tokens)
@@ -304,7 +293,7 @@ def render(ws: Workspace, path: str, content: str) -> bytes:
     if path.casefold() == AGENT_FILE and len(content) > AGENT_MD_CHARS:
         raise ToolError(f"agent.md holds at most {AGENT_MD_CHARS:,} characters (it is in every prompt): keep standing "
                         "instructions and facts short; longer notes go in notes/ as ordinary files.", field="content")
-    if ext in BINARY or ext in TABLE[2:]:
+    if ext in BINARY:
         raise ToolError(f"A {ext} file isn't text, so it can't be written here. Write .md, .txt, .csv, code, a page "
                         f"(.html), or .docx / .pptx (built from Markdown); a script makes a {ext} file.", field="path")
     if ext == ".docx":
@@ -315,10 +304,15 @@ def render(ws: Workspace, path: str, content: str) -> bytes:
 
 
 def _picture_for(ws: Workspace):
+    """A picture a document places, by its path: a picture file - or a chart file, drawn as a picture (chart_image)."""
     def find(ref: str):
-        if ref.lower().endswith(".chart.json"):
-            raise ToolError(f"{ref} is drawn by the page, not a picture: for a document, save the chart as a PNG with "
-                            "matplotlib in run_python (plt.savefig) and place that.", field="content")
+        if ref.lower().endswith(".chart.json") and ws.exists(ref):
+            from .chart_image import picture_of
+            drawn = picture_of(ws, ws.resolve(ref))
+            if drawn is None:
+                raise ToolError(f"{ref} couldn't be drawn as a picture, so nothing was written: save the chart as a "
+                                "PNG with matplotlib in run_python (plt.savefig) and place that.", field="content")
+            return drawn
         if not ws.exists(ref) or suffix(ref) not in IMAGE:
             pictures = [p for p in ws.paths() if suffix(p) in IMAGE][-10:]
             raise ToolError(f"No picture {ref} in the workspace, so nothing was written. Pictures: "
@@ -354,36 +348,29 @@ def preview_path(ws: Workspace, path: str) -> Path:
 
 
 def try_page(path: str, content: str, keep: Path | None = None) -> tuple[dict, list[Picture]]:
-    """A page tried in a headless browser (browser.try_page): opened, its controls clicked and keys pressed - its
-    errors, a game that is over before any key, a canvas that draws nothing - and its picture as it opens, shown to
-    the model, so it sees what it made. v1 measured why: a cup game whose script failed on line 478 was answered with
-    "Here's your game!", and a racing game's Start button stayed hidden through three fixes."""
+    """A page tried in a headless browser (browser.try_page): opened, its controls clicked and keys pressed - the
+    errors it throws - and its picture as it opens, shown to the model, so it sees what it made. v1 measured why: a cup
+    game whose script failed on line 478 was answered with "Here's your game!"."""
     from . import browser
     with tempfile.TemporaryDirectory() as tmp:
-        shot = Path(tmp) / "page.png"
-        tried = browser.try_page(content, shot)
+        shot, card = Path(tmp) / "page.png", Path(tmp) / "card.png"
+        tried = browser.try_page(content, shot, card=card if keep is not None else None)
         pictures = ([Picture("image/png", base64.b64encode(shot.read_bytes()).decode("ascii"), f"{path} as it opens")]
                     if shot.is_file() else [])
-        if keep is not None and shot.is_file():
+        kept = card if card.is_file() else shot  # the chat's card: its first screen, as the user will open it
+        if keep is not None and kept.is_file():
             keep.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(shot, keep)
+            shutil.copyfile(kept, keep)
     if tried is None:
         return {"tried": "Not tried (no browser here): you haven't seen it run - don't say how it behaves."}, []
     if tried.get("errors"):
         last = (tried.get("clicked") or ["opening it"])[-1]
         return {"check": f"broken: {path} fails when used: {tried['errors'][0]} (tried in a browser, after '{last}'). "
                          "Fix it before saying it works."}, pictures
-    if tried.get("over_at_start"):
-        return {"check": f"broken: {path} shows '{tried['over_at_start']}' within three seconds of opening, before any "
-                         "key or click: the game ends by itself before the player can start. Fix it before saying it "
-                         "works."}, pictures
-    if tried.get("flat"):
-        return {"check": f"broken: {path} opens without errors, but its canvas ({tried['flat'][0]}) still shows one "
-                         "flat colour after its controls were clicked and keys pressed: nothing is drawn on it. Fix it "
-                         "before saying it works."}, pictures
     clicked = len(tried.get("clicked") or [])
     return {"tried": f"Tried in a browser: opened, {clicked} controls clicked and keys pressed, no errors. Its picture "
-                     "as it opens is shown to you; how it plays beyond that is not known."}, pictures
+                     "as it opens is shown to you: look at it - whether it looks and plays as asked is yours to judge, "
+                     "and beyond the picture it isn't known."}, pictures
 
 
 def pictures_of(ws: Workspace, paths: list[str]) -> list[Picture]:

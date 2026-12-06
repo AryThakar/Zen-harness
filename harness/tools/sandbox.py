@@ -27,6 +27,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -39,7 +40,7 @@ from pathlib import Path
 
 from harness.config import settings
 
-from .core import PAGE_CHARS, ToolError, failed, ok
+from .core import PAGE_CHARS, ToolError, ToolResult, failed, ok
 from .workspace import Workspace
 
 TIME = (120, 600)  # seconds: (default, most)
@@ -189,19 +190,33 @@ def path(name):
             return _os.path.join(_FILES, p)
     raise FileNotFoundError(f"No file {{name!r}} in the workspace.")
 
-_CHARTS = ("line", "area", "bar", "scatter", "histogram", "pie")
+_CHARTS = ("line", "area", "bar", "scatter", "histogram", "pie", "forecast")
 
-def chart(type, x, y=None, series=None, title=None, x_label=None, y_label=None):
+def chart(type, x, y=None, series=None, title=None, x_label=None, y_label=None, forecast_x=None, forecast=None,
+          low=None, high=None):
     """A chart the page draws live in the app's theme: chart('line', x=[...], y=[...], title='...'), or several
-    lines or bars with series=[{{'name': 'A', 'y': [...]}}, ...]. Saved as charts/<title>.chart.json; returns its
-    path - place it in your reply with ![caption](that path). Data only: the app chooses the colours."""
+    lines or bars with series=[{{'name': 'A', 'y': [...]}}, ...]. A forecast: chart('forecast', x=past periods,
+    y=their values, forecast_x=the periods ahead, forecast=the predictions, low=..., high=... - its 80% range).
+    Saved as charts/<title>.chart.json; returns its path - place it in your reply with ![caption](that path). Data
+    only: the app chooses the colours."""
     import re as _re
     if type not in _CHARTS:
         raise ValueError(f"chart type must be one of {{', '.join(_CHARTS)}}")
     tolist = lambda v: v.tolist() if hasattr(v, "tolist") else list(v)
     spec = {{"chart": type, "title": str(title or y_label or "chart"), "x": tolist(x), "x_label": x_label,
             "y_label": y_label}}
-    if series is not None:
+    if type == "forecast":
+        if y is None or forecast_x is None or forecast is None:
+            raise ValueError("a forecast needs x and y (the history) and forecast_x and forecast (what is ahead)")
+        if (low is None) != (high is None):
+            raise ValueError("give low and high together (the range), or neither")
+        spec.update(y=tolist(y), forecast_x=tolist(forecast_x), forecast=tolist(forecast))
+        if low is not None:
+            spec.update(low=tolist(low), high=tolist(high))
+        for name in ("forecast", "low", "high"):
+            if name in spec and len(spec[name]) != len(spec["forecast_x"]):
+                raise ValueError(f"forecast_x has {{len(spec['forecast_x'])}} periods but {{name}} has {{len(spec[name])}}")
+    elif series is not None:
         spec["series"] = [{{"name": str(s["name"]), "y": tolist(s["y"])}} for s in series]
     elif y is not None:
         spec["y"] = tolist(y)
@@ -349,7 +364,6 @@ def own_errors(errors: str, ws: Workspace, run_dir: Path) -> str:
 
 
 def _error_result(result: dict):
-    from .core import ToolResult
     return ToolResult("failed", result, list(result.get("files") or []))
 
 
@@ -512,5 +526,4 @@ def _kill_tree(proc: subprocess.Popen) -> None:
 
 
 def _cleanup(run_dir: Path) -> None:
-    import shutil
     shutil.rmtree(run_dir, ignore_errors=True)

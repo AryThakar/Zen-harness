@@ -147,7 +147,10 @@ def test_a_word_document_and_slides_are_built_from_markdown_with_pictures(ws):
     files.write(ws, "r.docx", "# Report\n\nSome **bold** text.\n\n![The chart](chart.png)\n")
     files.write(ws, "d.pptx", "# Deck\nsubtitle\n# Slide\n- point\n![c](chart.png)\n")
     assert ws.read_bytes("r.docx")[:2] == b"PK" and ws.read_bytes("d.pptx")[:2] == b"PK"
-    with pytest.raises(ToolError, match="drawn by the page"):
+    ws.put("charts/sales.chart.json", b'{"chart": "bar", "title": "Sales", "x": ["Q1", "Q2"], "y": [3, 5]}')
+    chart = files.write(ws, "c.docx", "# Sales\n\n![Sales by quarter](charts/sales.chart.json)\n")  # drawn as a picture
+    assert chart.status == "ok" and b"word/media/" in ws.read_bytes("c.docx")
+    with pytest.raises(ToolError, match="No picture charts/a.chart.json"):
         files.write(ws, "x.docx", "![c](charts/a.chart.json)")
 
 
@@ -273,6 +276,23 @@ def test_the_indexer_runs_in_the_background_and_fills_in_vectors_later(ws, tmp_p
     assert indexer.state["keyword_only"] == 0 and index.stale() == 0
 
 
+def test_vectors_a_batch_missed_are_tried_again_without_a_new_file(ws, tmp_path, monkeypatch):
+    from harness.rag import indexer as indexer_module
+    monkeypatch.setattr(indexer_module, "RETRY_STALE", 0.2)
+    model = Flaky()
+    index = SearchIndex(tmp_path / "index.db", model)
+    indexer = indexer_module.Indexer(ws, index)
+    ws.put("policy.md", b"Refunds are paid within five working days.")
+    assert indexer.sync_now(10) and indexer.wait_vectors(10) and index.stale() == 1  # the model off for a moment
+    model.on = True  # back - and no file arrives to start a pass
+    import time
+    for _ in range(50):
+        if index.stale() == 0:
+            break
+        time.sleep(0.1)
+    assert index.stale() == 0
+
+
 def test_a_search_waits_for_a_pass_that_is_running(ws, tmp_path, monkeypatch):
     import time as _time
     from harness.rag import indexer as indexer_module
@@ -336,7 +356,7 @@ def test_search_pages_through_its_results(ws, tmp_path):
 def test_a_page_is_tried_in_a_browser_and_its_picture_shown(ws, monkeypatch):
     from harness.tools import browser
 
-    def tried(html, shot):
+    def tried(html, shot, card=None):
         shot.write_bytes(png())
         return {"errors": ["Uncaught ReferenceError: score is not defined (line 3)"], "clicked": ["Start"]}
     monkeypatch.setattr(browser, "available", lambda: True)
@@ -344,7 +364,7 @@ def test_a_page_is_tried_in_a_browser_and_its_picture_shown(ws, monkeypatch):
     out = files.write(ws, "game.html", "<button>Start</button><script>start()</script>")
     assert out.result["check"].startswith("broken: game.html fails when used") and "after 'Start'" in out.result["check"]
     assert len(out.pictures) == 1 and out.pictures[0].label == "game.html as it opens"
-    monkeypatch.setattr(browser, "try_page", lambda html, shot: {"errors": [], "clicked": ["Start", "CANVAS"], "flat": []})
+    monkeypatch.setattr(browser, "try_page", lambda html, shot, card=None: {"errors": [], "clicked": ["Start", "CANVAS"]})
     fixed = files.write(ws, "game.html", "<button>Start</button><script>let score = 0</script>")
     assert "check" not in fixed.result and "2 controls clicked" in fixed.result["tried"]
 
@@ -360,3 +380,27 @@ def test_a_file_moves_with_its_versions_and_agent_md_stays(ws):
         files.move(ws, "agent.md", "old.md")
     with pytest.raises(ToolError):
         files.move(ws, "reports/final.md", "agent.md")
+
+
+def test_edit_removes_a_passage_with_empty_new_text(ws):
+    from harness.tools import registry
+    ctx = registry.Context(ws)
+    registry.execute(ctx, "write", {"path": "a.py", "content": "x = 1\ny = 2\n"})
+    gone = registry.execute(ctx, "edit", {"path": "a.py", "old_text": "y = 2\n", "new_text": ""})
+    assert gone.status == "ok" and ws.read_bytes("a.py") == b"x = 1\n"
+    assert registry.execute(ctx, "edit", {"path": "a.py", "old_text": "x"}).result["error"] == "edit needs new_text."
+
+
+def test_a_forecast_chart_keeps_its_history_forecast_and_range(ws):
+    from harness.tools import chart_image
+    out = run_python(ws, "import zen\nprint(zen.chart('forecast', x=['Jan', 'Feb'], y=[10, 12], forecast_x=['Mar', 'Apr'], "
+                         "forecast=[13, 14], low=[12, 12.5], high=[14, 15.5], title='Sales forecast'))")
+    path = out.result["output"].strip()
+    assert out.status == "ok" and path == "charts/sales-forecast.chart.json"
+    columns, rows = chart_image.table_of(chart_image.spec_of(ws, path))
+    assert columns == ["period", "value", "forecast", "low (80%)", "high (80%)"]
+    assert rows == [["Jan", 10, None, None, None], ["Feb", 12, None, None, None], ["Mar", None, 13, 12, 14],
+                    ["Apr", None, 14, 12.5, 15.5]]
+    assert chart_image.picture_of(ws, path) is not None
+    short = run_python(ws, "import zen\nzen.chart('forecast', x=[1], y=[1], forecast_x=[2, 3], forecast=[4])")
+    assert short.status == "failed" and "forecast_x has 2 periods but forecast has 1" in short.result["errors"]

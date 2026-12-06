@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Charts as files (v1's chart drawing, kept whole; v2 names a chart file by its path): a chart a tool made (make_chart, forecast, find_patterns' unusual periods) or a script made
-(chart() in the sandbox) is a chart file - charts/<its title>.chart.json, the data and how to draw it. The page
-draws it live (Chart.js: animated, values on hover); where a picture is needed - a Word document or a slide deck
-(files' write: ![caption](charts/sales.chart.json)), a download - it is drawn from that same file by matplotlib,
-and kept only as a cache beside it. Measured before: every chart was also kept as a PNG item (10 of a workspace's
-39 pictures), and answers showed the chart twice.
+"""Charts as files: a chart a script made with zen.chart() (sandbox.py) is a chart file - charts/<its title>.chart.json,
+the data and how to draw it: line, area, bar, scatter, histogram, pie, or forecast (history, the forecast and its 80%
+range). The page draws it live (Chart.js: animated, values on hover); where a picture is needed - a Word document or a
+slide deck (write: ![caption](charts/sales.chart.json)), a download - it is drawn from that same file by matplotlib,
+and kept only as a cache beside it; its numbers download as a CSV (table_of). Measured before: every chart was also
+kept as a PNG item (10 of a workspace's 39 pictures), and answers showed the chart twice.
 
 The same chart made again from the same table (the same title) is the same file, its new version.
 """
@@ -21,7 +21,7 @@ from .workspace import Workspace
 
 log = logging.getLogger(__name__)
 SUFFIX = ".chart.json"
-DRAWING = 2  # raised when the drawing changes: every cached picture is drawn again (2: a box chart's axis titles)
+DRAWING = 3  # raised when the drawing changes: every cached picture is drawn again (3: a forecast, one series)
 
 SERIES = ["#5a51c7", "#e07b26", "#1f9e74", "#d9468f", "#1f8fcf", "#d64545"]
 DATA, SOFT, INK, LINE = "#5a51c7", "#8f8f8f", "#1d1d1f", "#e3e3e8"
@@ -33,7 +33,7 @@ def is_chart(name: str) -> bool:
 
 
 def spec_of(ws: Workspace, path: str) -> dict:
-    """A chart file's chart: what the page draws (v2: a chart file is named by its path)."""
+    """A chart file's chart, as the page draws it: its data, named by its path."""
     return {"type": "chart", **json.loads(ws.read_bytes(path).decode("utf-8")), "id": path}
 
 
@@ -58,50 +58,22 @@ def picture_of(ws: Workspace, path: str) -> Path | None:
 
 def table_of(a: dict) -> tuple[list[str], list[list]]:
     """A chart's numbers as a table - (columns, rows) - for its CSV download: what each kind draws, one row a point
-    (a category, a period, a bin, a box, a heatmap row)."""
+    (a category, a period, a bin)."""
     kind, x = a.get("chart"), a.get("x") or []
-    first = str(a.get("x_label") or ("period" if kind in ("forecast", "unusual") else "x"))
+    first = str(a.get("x_label") or ("period" if kind == "forecast" else "x"))
     value = str(a.get("y_label") or "value") + (f" ({a['unit']})" if a.get("unit") else "")
     series = a.get("series") or []
-    if kind == "box":
-        stats = ("min", "q1", "median", "q3", "max")
-        return [first, *stats], [[n, *(b.get(s) for s in stats)] for n, b in zip(x, a.get("boxes") or [])]
-    if kind == "heatmap":
-        return [str(a.get("y_label") or ""), *map(str, x)], [[r, *row] for r, row in zip(a.get("rows") or [], a.get("values") or [])]
-    if kind == "scatter":
-        groups = a.get("groups")
-        return ([first, value] + ([str(a.get("group") or "group")] if groups else []),
-                [[px, py, *([groups[i]] if groups else [])] for i, (px, py) in enumerate(zip(x, a.get("y") or []))])
-    if kind == "unusual":
-        flagged = set(a.get("flagged") or [])
-        return [first, value, "expected", "unusual"], [[d, v, e, "yes" if d in flagged else ""]
-                                                         for d, v, e in zip(x, a.get("y") or [], a.get("expected") or [])]
-    if kind == "forecast":
-        lines = series or [{"name": str(a.get("y_label") or "value"),
-                            **{k: a.get(k) for k in ("x", "y", "forecast_x", "forecast", "low", "high")}}]
-        periods = sorted({d for s in lines for d in (s.get("x") or []) + (s.get("forecast_x") or [])})
-        columns, cells = [first], []
-        for s in lines:
-            name = str(s.get("name") or "value")
-            columns += [name, f"{name} forecast"] + ([f"{name} low", f"{name} high"] if s.get("low") else [])
-            seen = dict(zip(s.get("x") or [], s.get("y") or []))
-            ahead = {d: i for i, d in enumerate(s.get("forecast_x") or [])}
-            cells.append(lambda d, s=s, seen=seen, ahead=ahead: [
-                seen.get(d), (s.get("forecast") or [None] * len(ahead))[ahead[d]] if d in ahead else None,
-                *([s["low"][ahead[d]] if d in ahead else None, s["high"][ahead[d]] if d in ahead else None]
-                  if s.get("low") else [])])
-        return columns, [[d, *(v for cell in cells for v in cell(d))] for d in periods]
+    if kind == "forecast":  # each period once: its actual value, else its forecast and range
+        ahead = a.get("forecast_x") or []
+        low, high = a.get("low") or [None] * len(ahead), a.get("high") or [None] * len(ahead)
+        ranged = bool(a.get("low"))
+        rows = [[d, v, None] + ([None, None] if ranged else []) for d, v in zip(x, a.get("y") or [])]
+        rows += [[d, None, f] + ([lo, hi] if ranged else []) for d, f, lo, hi in zip(ahead, a.get("forecast") or [], low, high)]
+        return [first, value, "forecast"] + (["low (80%)", "high (80%)"] if ranged else []), rows
     if series:  # line, area, bar, histogram with groups: one column a group
         return [first, *(str(s.get("name")) for s in series)], [[d, *((s.get("y") or [None] * len(x))[i] for s in series)]
                                                               for i, d in enumerate(x)]
     return [first, value], [list(p) for p in zip(x, a.get("y") or [])]
-
-
-def _points(spec: dict) -> int:
-    for k in ("y", "x", "values", "boxes"):
-        if isinstance(spec.get(k), list):
-            return len(spec[k])
-    return sum(len(s.get("y") or []) for s in spec.get("series") or [])
 
 
 def draw(a: dict) -> bytes | None:
@@ -113,13 +85,13 @@ def draw(a: dict) -> bytes | None:
     kind = a.get("chart")
     fig, ax = plt.subplots(figsize=(8, 4.5), dpi=120)
     try:
-        drawn = {"line": _line, "area": _area, "bar": _bar, "scatter": _scatter, "histogram": _histogram, "box": _box,
-                 "heatmap": _heatmap, "pie": _pie, "forecast": _forecast, "unusual": _unusual}.get(kind)
+        drawn = {"line": _line, "area": _area, "bar": _bar, "scatter": _scatter, "histogram": _histogram, "pie": _pie,
+                 "forecast": _forecast}.get(kind)
         if drawn is None:
             return None
         drawn(ax, a)
         ax.set_title(str(a.get("title") or ""), loc="left", fontsize=12, color=INK, pad=12)
-        if kind not in ("pie", "heatmap"):
+        if kind != "pie":
             _style(ax, a)
         fig.tight_layout()
         out = io.BytesIO()
@@ -134,14 +106,12 @@ def _style(ax, a: dict) -> None:
     for side in ("left", "bottom"):
         ax.spines[side].set_color(LINE)
     ax.tick_params(colors=SOFT, labelsize=8)
-    sideways = a.get("chart") == "box"  # drawn lying down, as on the page: the values run along the bottom
-    ax.grid(axis="x" if sideways else "y", color=LINE, linewidth=0.8)
+    ax.grid(axis="y", color=LINE, linewidth=0.8)
     ax.set_axisbelow(True)
-    groups, values = ax.set_ylabel if sideways else ax.set_xlabel, ax.set_xlabel if sideways else ax.set_ylabel
     if a.get("x_label"):
-        groups(str(a["x_label"]), color=SOFT, fontsize=9)
+        ax.set_xlabel(str(a["x_label"]), color=SOFT, fontsize=9)
     if a.get("y_label"):
-        values(str(a["y_label"]) + (f" ({a['unit']})" if a.get("unit") else ""), color=SOFT, fontsize=9)
+        ax.set_ylabel(str(a["y_label"]) + (f" ({a['unit']})" if a.get("unit") else ""), color=SOFT, fontsize=9)
     if len(ax.get_legend_handles_labels()[0]) > 1:
         ax.legend(frameon=False, fontsize=8)
 
@@ -185,18 +155,7 @@ def _bar(ax, a):
 
 
 def _scatter(ax, a):
-    x, y = a.get("x") or [], a.get("y") or []
-    groups, of = a.get("groups"), a.get("group")
-    if groups and of:
-        for g, name in enumerate(groups):
-            pts = [(xv, yv) for xv, yv, k in zip(x, y, of) if k == g]
-            ax.scatter([p[0] for p in pts], [p[1] for p in pts], s=12, alpha=0.7, label=str(name),
-                       color=SOFT if name == "other" else SERIES[g % 6])
-    else:
-        ax.scatter(x, y, s=12, alpha=0.7, color=DATA)
-    if a.get("trend"):
-        (x0, y0), (x1, y1) = a["trend"]
-        ax.plot([x0, x1], [y0, y1], color=SOFT, linestyle="--", linewidth=1.2)
+    ax.scatter(a.get("x") or [], a.get("y") or [], s=12, alpha=0.7, color=DATA)
 
 
 def _area(ax, a):
@@ -221,24 +180,6 @@ def _histogram(ax, a):
     ax.bar(edges, a.get("y") or [], width=width, align="edge", color=DATA, edgecolor="white", linewidth=0.5)
 
 
-def _box(ax, a):
-    boxes = a.get("boxes") or []
-    stats = [{"med": b["median"], "q1": b["q1"], "q3": b["q3"], "whislo": b["min"], "whishi": b["max"],
-              "fliers": b.get("outliers") or [], "label": str(n)[:16]} for n, b in zip(a.get("x") or [], boxes)]
-    ax.bxp(stats, orientation="horizontal", patch_artist=True, boxprops={"facecolor": "#e6e4fb", "edgecolor": DATA},
-           medianprops={"color": INK}, flierprops={"markerfacecolor": SERIES[1], "markeredgecolor": "none", "markersize": 4})
-
-
-def _heatmap(ax, a):
-    values = [_values(row) for row in a.get("values") or []]
-    image = ax.imshow(values, cmap="Purples", aspect="auto")
-    cols, rows = a.get("x") or [], a.get("rows") or []
-    ax.set_xticks(range(len(cols)), [str(c)[:12] for c in cols], rotation=45 if len(cols) > 6 else 0,
-                  ha="right" if len(cols) > 6 else "center", fontsize=8)
-    ax.set_yticks(range(len(rows)), [str(r)[:16] for r in rows], fontsize=8)
-    ax.figure.colorbar(image, ax=ax, shrink=0.8)
-
-
 def _pie(ax, a):
     x, y = a.get("x") or [], a.get("y") or []
     colors = [SOFT if n == "other" else SERIES[i % 6] for i, n in enumerate(x)]
@@ -248,31 +189,16 @@ def _pie(ax, a):
 
 
 def _forecast(ax, a):
-    series = a.get("series") or [{"name": a.get("y_label") or "value", **{k: a.get(k) for k in
-                                                                         ("x", "y", "forecast_x", "forecast", "low", "high")}}]
-    labels = sorted({d for s in series for d in (s.get("x") or []) + (s.get("forecast_x") or [])})
-    at = {d: i for i, d in enumerate(labels)}
-    for i, s in enumerate(series):
-        color = SERIES[i % 6] if a.get("series") else DATA
-        hx, fx = s.get("x") or [], s.get("forecast_x") or []
-        ax.plot([at[d] for d in hx], _values(s.get("y") or []), color=SOFT if not a.get("series") else color,
-                linewidth=1.6, label=str(s["name"]) if a.get("series") else "actual")
-        if fx:
-            joined = ([at[hx[-1]]] if hx else []) + [at[d] for d in fx]
-            ax.plot(joined, ([s["y"][-1]] if hx else []) + _values(s.get("forecast") or []), color=color,
-                    linestyle="--", linewidth=2, label=None if a.get("series") else "forecast")
-            if s.get("low") and s.get("high") and not a.get("series"):
-                ax.fill_between([at[d] for d in fx], _values(s["low"]), _values(s["high"]), color=color, alpha=0.15,
-                                linewidth=0, label="80% range")
-    _labels(ax, labels)
+    hx, hy, fx = a.get("x") or [], _values(a.get("y") or []), a.get("forecast_x") or []
+    ax.plot(range(len(hx)), hy, color=SOFT, linewidth=1.6, label="actual")
+    if fx:
+        ahead = range(len(hx), len(hx) + len(fx))
+        joined = ([len(hx) - 1] if hx else []) + list(ahead)
+        ax.plot(joined, (hy[-1:] if hx else []) + _values(a.get("forecast") or []), color=DATA, linestyle="--",
+                linewidth=2, label="forecast")
+        if a.get("low") and a.get("high"):
+            ax.fill_between(ahead, _values(a["low"]), _values(a["high"]), color=DATA, alpha=0.15, linewidth=0,
+                            label="80% range")
+    _labels(ax, [*hx, *fx])
 
 
-def _unusual(ax, a):
-    x, y = a.get("x") or [], _values(a.get("y") or [])
-    ax.plot(range(len(x)), y, color=DATA, linewidth=1.6, label="actual")
-    ax.plot(range(len(x)), _values(a.get("expected") or []), color=SOFT, linestyle="--", linewidth=1.2, label="expected")
-    flagged = set(a.get("flagged") or [])
-    pts = [(i, v) for i, (d, v) in enumerate(zip(x, y)) if d in flagged]
-    if pts:
-        ax.scatter([p[0] for p in pts], [p[1] for p in pts], color="#d64545", s=30, zorder=3, label="unusual")
-    _labels(ax, x)

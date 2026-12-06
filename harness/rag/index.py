@@ -3,22 +3,22 @@
 SQLite FTS5 + embeddings.
 
 Every passage is stored once with its source ('document', 'code', 'chart', 'report', 'chat', 'image', 'table',
-'web' - a page the web helper read). A search
+'web' - a page web_fetch read). A search
 runs two rankings over the sources asked for - keywords (FTS5's BM25, Porter-stemmed) and meaning
-(cosine similarity of the embedding model's vectors: EmbeddingGemma 2 on llama-server, or bge-small
-on the CPU - app/rag/embed.py) - and fuses them by rank (reciprocal rank fusion), so neither score
+(cosine similarity of the embedding model's vectors: EmbeddingGemma 2 on the notebook's llama-server - embed.py)
+- and fuses them by rank (reciprocal rank fusion), so neither score
 scale has to be trusted. Keyword search is the part that must work: if the embedding model can't
 load, passages are stored without vectors and search says it used keywords only.
 
 A picture is one passage: its name and what made it (a prompt) for keywords, and the picture itself
 for meaning - a vector in the same space as text, so a typed question finds it. A table is one passage
-too: its name, size, columns and a few example values (files.index_items keeps both current).
+too: its name, size, columns and a few example values (ingest.sync keeps both current).
 
 Each vector records its model; vectors of two models can't be compared, so search uses only the
 current model's, and reindex() gives the others new ones (a new model = a full re-index).
 
-files(mode='find') (documents, code, charts, pictures, tables, reports), the per-turn snapshot of pinned files
-(search within given files: refs) and recall (chat) are thin tools over this index.
+search_knowledge (files, chats, pages read) and the per-turn snapshot of pinned files (search within given files:
+refs) are thin tools over this index.
 """
 
 from __future__ import annotations
@@ -282,7 +282,7 @@ class SearchIndex:
     def stale(self) -> int:
         """Text passages without a vector of the current model: made by another model, or added while
         the model was unavailable. Search by meaning doesn't see them until reindex() gives them one.
-        (Pictures are kept current by their own sync, files.index_items: their vectors need the file.)"""
+        (Pictures are kept current by their own sync, ingest.sync: their vectors need the file.)"""
         if self.embedder is None:
             return 0
         with self._db() as db:

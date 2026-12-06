@@ -32,6 +32,8 @@ CACHE_TTL = 5 * 60
 MAX_STALE = 24 * 3600
 MAX_DAYS = 7
 
+SHOW = ("Its card shows in the chat only where your reply places it - put this line where it belongs (usually "
+        "first): ![Weather in {place}](weather)")
 CURRENT = "temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,uv_index,precipitation"
 DAILY = ("weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,"
          "uv_index_max,wind_speed_10m_max")
@@ -73,8 +75,9 @@ def _weather(http: httpx.Client, location: str | None, days: int) -> ToolResult:
     result["summary"] = _summary(result)
     if warnings:
         result["warnings"] = warnings
-    artifact = {"type": "weather", **{k: v for k, v in result.items() if k != "summary"}}
-    return ok(result, artifact, partial=not (weather and air))
+    if weather:  # the card (api/page.py makes it from this result) shows only where the reply places it
+        result["show"] = SHOW.format(place=result["place"].split(",")[0])
+    return ok(result, partial=not (weather and air))
 
 
 # ---------------------------------------------------------------- place

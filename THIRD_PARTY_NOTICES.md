@@ -15,10 +15,12 @@ authors' licenses and is not affected by Zen harness's license.
 The startup sound (`web/sounds/startup.ogg`) is AryThakar's own, from [Zen](https://github.com/AryThakar/zen); the
 sample tables in `data/samples/` are hand-made for this project, every name and number in them made up.
 
-## Loaded by the page from a CDN
+## Included with the page (`web/vendor/`)
 
-Not included in this repository or its releases: the browser fetches them from jsDelivr or cdnjs, pinned
-to the versions below.
+Kept in this repository and its releases, each with its own licence file beside it: taken from its official npm
+package by `scripts/vendor_web.py`, which checks the package against the checksum the npm registry publishes before
+using it (each file's SHA-256 is in `web/vendor/VERSIONS.json`). Mermaid is its one-file build; KaTeX comes with its
+WOFF2 fonts; highlight.js is its browser build (`@highlightjs/cdn-assets`).
 
 | Component | Use in Zen harness | License |
 | --- | --- | --- |

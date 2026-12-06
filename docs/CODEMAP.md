@@ -1,0 +1,184 @@
+# Zen-harness v2: code map (2026-12-06)
+
+A working map of the whole codebase, read file by file: what each part does, the approach behind it, what an
+interviewer would ask about, and what is still wrong or cluttered. It feeds ARCHITECTURE.md in the docs phase.
+
+## 1. The system in one picture
+
+```
+ Browser page (web/, no build step)                 Desktop launcher (desktop/Zen.cs, optional)
+   app.js  assistantView ── SSE ──┐                   starts uvicorn + opens a WebView2 window
+                                  │
+ FastAPI (harness/api)            ▼
+   page.py  /assistant/...  ── the page's contract: replay a chat, translate live events, files as items
+   app.py   wiring: ModelHub (the Zen code), Parts (store + workspaces + indexes), safety middleware
+                                  │
+ Agent (harness/agents)           ▼
+   main.py  an inbox per chat (actor) ─► LangGraph turn: agent ⇄ tools ─► human (interrupt) ─► validate
+            context.py (the window) · notes.py · snapshot.py (pins) · permissions.py · validation.py · prompts.py
+                │                         │
+ Model          ▼                         ▼  Tools (harness/tools, 14 for the model)
+   client.py ─► Kaggle notebook        read write edit move delete download run_python search_knowledge pin
+   (OpenAI SDK, llama-server extras)   web_search web_fetch weather generate_image ask_user
+   Qwen 4 35B-A3B + EmbeddingGemma 2     │ sandbox (audit hook) · workspace (files + versions) · web engine
+   behind one router + Cloudflare tunnel │ browser (Playwright over MCP)
+                                         ▼
+ RAG (harness/rag): extract ─► chunk ─► index (SQLite FTS5 + vectors, RRF) ◄─ indexer thread per workspace
+ Store (harness/store): SQLite - workspaces, chats, messages (OpenAI JSON), traces
+```
+
+## 2. Size
+
+| Part | Lines |
+|---|---|
+| Backend `harness/` | 9,160 - tools 4,540 · agents 1,499 · rag 1,373 · api 989 · model 521 · store 175 · config 63 |
+| Frontend `web/` | 5,920 - JS 4,153 · CSS 1,554 · HTML 213 (+ `web/vendor/`: 7 libraries, 6.1 MB, from npm) |
+| Desktop launcher | 1,168 (C# + build scripts) |
+| Kaggle notebook | 330 (code cells) |
+| Tests / evals | 2,957 (210 tests) / 923 |
+
+Physical lines, comments included (the code is heavily commented: "measured on ..." notes).
+
+## 3. Layer by layer
+
+### Model (`harness/model`, 521)
+- `client.py` - the OpenAI SDK against llama-server, every call streamed, llama.cpp's own fields in `extra_body`
+  (`id_slot`, `return_progress`, `top_k`, `min_p`, the thinking level). **Exact token counts**: the prompt rendered
+  with the model's own chat template (`/apply-template`) and tokenized (`/tokenize`); an estimate only if the server
+  can't say. Typed errors with messages safe to show (gateway pages never shown raw); a tool call cut by the length
+  limit is caught (`cut_call`) and never run.
+- `endpoint.py` - the *Zen code*: `zen1.` + base64("address\npassword") - packaging, not encryption; checked
+  against `/props` (which needs the password) before it is saved to `model.env` (git-ignored).
+- `levels.py` - Low / High / Max → Qwen's `reasoning_effort`; sampling from the model card.
+- `scripted.py` - a scripted model with the same interface: the agent is tested end to end with no model.
+
+### Agent (`harness/agents`, 1,481)
+- `main.py` - **an inbox per chat** (actor model, one thread each). A message sent while a turn runs **steers** it:
+  it joins before the next model step. A turn is a **LangGraph graph** - `agent ⇄ tools → human → validate`:
+  the SQLite checkpointer holds the turn in flight, `interrupt()` / `Command(resume=)` pause it for a question or an
+  approval (a paused turn survives a restart: `restore()`), the custom stream carries thinking, text and progress.
+  The graph state is tiny; the conversation lives in the store (the whole chat in state grew to 108.9 MB in 40 turns).
+  60 model steps a turn (told how many are left from 55; the last gets no tools). Every turn leaves a **trace**
+  (each step's time, tokens, cache; each tool; the checks) - the page's "How this answer ran" and the evals read it.
+  A new chat is named by the same cached prompt plus one line, without thinking.
+- `context.py` - **context engineering**: the window's cap is min(90k, slot − 16,384) - speed falls as the prompt
+  grows (48 tok/s short, 27 at 68k). After a turn: its thinking goes, tool results shrink to 3,000 characters, long
+  arguments to 400 - once, so only the turn just ended is re-read. Past the cap, the oldest whole turns drop to 75%
+  of it, **sticky**, so the prompt's start - and the server's cache - holds for many turns. Binary search over exact
+  counts. `agent.md` is frozen in the system prompt until a cut (a change rides on the next message instead).
+- `notes.py` - what rides on user messages (never the system prompt, for the cache): the time, the workspace's
+  changes (+ ~ -), the cut's note with the user's standing instructions ("always…", "from now on…").
+- `snapshot.py` - **pinned and @ files**: each turn, what in them matches the message (a document's outline with
+  pages and matching passages, a program's functions, a table's columns and matching rows - labelled "a sample, not
+  its numbers"), within 16,000 characters, never stored.
+- `permissions.py` - one layer before every tool: loop detection (the same failed call refused), approvals
+  (delete, download, changing the user's file) carried out **by code** on a yes. `validation.py` - the reply put right
+  in place without a model call (unfound web media out, missing file links as text, a broken page noted); an empty
+  reply retried once. `prompts.py` - the system prompt, including the answer-style guide. `events.py` - the bus.
+
+### Tools (`harness/tools`, 4,540) - audited and cleaned this week
+- `registry.py` - the 14 tools as the model sees them: descriptions as the agent-computer interface, a schema check,
+  every error returned as a result the model can act on. `core.py` - one result shape, "page, never cut".
+- `files.py` + `workspace.py` + `documents.py` - one write path (atomic, 10 versions kept), fuzzy name resolution
+  with suggestions, Word/PowerPoint from Markdown, code syntax-checked, a written page **tried in a headless browser**
+  (errors caught, its picture shown to the model).
+- `sandbox.py` - `run_python` in a separate process: a Python **audit hook** refuses the network, other programs,
+  writing outside the workspace, changing the user's files; versions kept before a script changes a file; time limit
+  kills the process tree; output kept whole in `work/`; `zen.chart()` (line … pie, forecast with its 80% range).
+  Honest limit, in its docstring: isolation for one user's assistant, not a security boundary.
+- `web.py` + `webpage.py` (1,155) - search: ddgs engines in parallel, in tiers and rounds within a deadline, Wikipedia's
+  API alongside, results re-ranked by meaning with RRF. Reading: **SSRF-safe** (public addresses only, every
+  redirect re-checked), per-site pacing, an hour's cache, refusal memory, main-text extraction, GitHub / YouTube /
+  MediaWiki adapters, a real browser when needed. `browser.py` - a generic **MCP client** (Playwright MCP over stdio).
+- `weather.py`, `image_gen.py`, `chart_image.py`, `console.py` (a Python file run with the user at the keyboard).
+
+### RAG (`harness/rag`, 1,417)
+- `extract.py` - PDF, Word, PowerPoint, text, Markdown → blocks with page and heading. `chunking.py` - ~250-word
+  passages, 40-word overlap, never across a page or a heading.
+- `index.py` - **hybrid search** in one SQLite file: FTS5 BM25 (Porter) and cosine over EmbeddingGemma vectors
+  (brute force over a cached matrix), fused by **reciprocal rank fusion** (k = 60), a similarity floor so an unrelated
+  question finds nothing, ties taken from both ends, user words quoted (no FTS syntax), each vector tagged with its
+  model. Next step past ~100k passages: an ANN index (HNSW / sqlite-vec).
+- `ingest.py` + `indexer.py` - one sync for every way a file arrives; **text first** (keyword search at once), vectors
+  after in batches that yield to a new file (measured: vectors-first left a 1,923-page PDF unfindable for 19 minutes);
+  one background thread per workspace; stale vectors retried every 90 s. `memory.py` - every finished turn indexed
+  (chat memory past the window). `embed.py` - the notebook's EmbeddingGemma (text and pictures, one space).
+
+### Store (`harness/store`, 170)
+SQLite (WAL, foreign keys): workspaces, chats (window, level, pending card, pins), messages (the OpenAI message as
+JSON, with its kind and turn), traces. LangGraph's checkpointer is a separate file holding only the turn in flight.
+
+### API (`harness/api`, 1,406)
+- `app.py` - the wiring (`ModelHub`: the endpoint, one client per chat; `Parts`: store, workspaces, indexes, agent),
+  middleware: **own address only** (DNS rebinding) and **same-site only** (CSRF); scripts served as scripts whatever
+  the Windows file-type table says.
+- `page.py` - **the one API** (`/assistant/...`, documented at `/docs`), used by the page, the launcher and the tests:
+  a chat **replayed** as the page draws it, a live turn **translated** from the bus into the page's server-sent
+  events, files as items, the console's stream, the web picture and icon proxies.
+
+### Page (`web/`, 5,920)
+No build step, ES modules. `app.js` - the shell, projects and chats, the reply view (`assistantView`: words, steps,
+artifacts, one writer), replay of a saved chat through the same calls, the event stream. `answer.js` - the answer's
+layout from Markdown placement lines. `steps.js` - the work and "How this answer ran". `files.js` - the drawer and the
+file panel (editor, grid, PDF.js, a **sealed frame** for model-written pages: sandboxed iframe without same-origin, a
+CSP with no network). `viewer.js`, `ask.js`, `pins.js`, `mention.js`, `console.js`, `pdf.js`, `level.js`, `tips.js`.
+
+### Kaggle notebook (332) · Desktop launcher (1,168)
+- The notebook: llama.cpp release builds, Qwen 4 on the two T4s (one slot of 168,448 tokens), EmbeddingGemma on the
+  second GPU, a small router for both behind one Cloudflare quick tunnel, every request password-checked.
+- The launcher: a C# WinForms app with WebView2 that starts the server and opens a window; `build.py` packages a
+  portable folder.
+
+## 4. What an interviewer will dig into (the strong parts)
+
+1. **Context engineering under a real cache**: sticky cuts, lean-after-turn, notes on messages not the system
+   prompt, exact token counts - each with a measurement.
+2. **Durable human-in-the-loop**: LangGraph interrupt/resume with a SQLite checkpointer; approvals carried out by code.
+3. **Steering**: an actor inbox per chat, messages joining a running turn between steps.
+4. **Hybrid RAG**: FTS5 BM25 + embeddings, RRF, similarity floor, text-first indexing, chat memory, pinned-file views.
+5. **Tool design**: descriptions as the interface, errors as results, loop detection, paging, a sandbox by audit hook.
+6. **Security**: SSRF-safe fetching, DNS-rebinding and CSRF middleware, a sealed frame for generated pages, a clean
+   environment for scripts, prompt-injection notes on all external text.
+7. **Self-hosting**: a 35B MoE on two free T4s, measured speed vs prompt length, one slot instead of two (measured).
+8. **Evals**: graded by code, 95% Wilson intervals, synthetic data with the truth built in.
+
+## 5. Findings from this read (not fixed yet)
+
+### Bugs - all fixed 2026-12-06, each with a test (206 pass)
+1. ~~**A turn that fails unexpectedly never ends**~~ - `_stream` now ends the turn on any error: the chat stops
+   "running", the error is said, the trace is saved, the checkpoint deleted (`test_a_fault_in_the_app_still_ends_...`).
+2. ~~**Message ids can cross between chats**~~ - `append` takes the id inside the lock
+   (`test_each_message_gets_its_own_id_while_chats_store_at_once`).
+3. ~~**Desktop launcher not updated for v2**~~ - it sets `ZEN_DATA_DIR` = `data\v2` (the theme file in the same place),
+   v1's model options gone from its comments and from `settings.env`'s template, the splash in the black theme;
+   `Zen.cs` compiles with the build's own compiler. A full package build is for the ship phase.
+4. ~~**Undeclared dependency**~~ - `httpx2` is in the project's dependencies (and the project's description no longer
+   says "two agents").
+
+### Duplication and clutter - done 2026-12-06
+5. ~~**Two APIs for one page**~~ - the 38 `/api/...` routes are gone (`app.py` 610 → 193 lines); `tests/test_api.py`
+   tests `/assistant/...`, the API the app uses, and checks it stays the only one.
+6. ~~**v1 leftovers**~~ - `NoEmbedder`, `unsure_gap` and the local-server restart path gone from `embed.py`; the
+   `traces.lane` column dropped (a migration for existing stores, tested); `openChat`'s `live` branch replaced by
+   what v2 does (replay, keep the last reply open, follow). Kept on purpose: the reply's "sent back" fade - still
+   reached by an empty reply or a tool call cut by the length limit.
+7. ~~**Stale comments**~~ naming v1 parts: `index.py`, `embed.py`, `extract.py`, the notebook, `store/__init__`,
+   `page.py`.
+
+### Security gap - done 2026-12-06
+8. ~~**CDN scripts without integrity hashes**~~ - the seven libraries are in `web/vendor/`, taken from their npm
+   packages by `scripts/vendor_web.py` after checking each package against the registry's SHA-512; each file's SHA-256
+   is in `VERSIONS.json` and checked by `tests/test_vendor.py`, which also fails if the page loads anything from a CDN.
+   Found on the way: Windows served `.mjs` as `text/plain`, so PDF.js fell back to the browser's viewer - the app now
+   registers script types itself.
+
+### Performance (fine at one user; worth knowing)
+9. The chat's messages are read from SQLite and decoded several times per model step; the file panel reads a whole
+   table to show 50 rows. (Fixed: the prompt was counted twice per step - two extra round trips to the notebook; now
+   once, `test_a_step_counts_its_prompt_once`.)
+
+### Not yet verified
+- The tools against the real model since the cleanup; the evals since the guide and the tool changes (the prompt's own
+  rule: change a line only with an eval run); the search re-ranking figure (measured in v1, its script not here).
+- About 1,700 lines of small page widgets (`viewer`, `ask`, `pins`, `mention`, `console`, `pdf`, parts of `files` and
+  `util`) and `app.css` were mapped by structure, not read line by line in this pass. No JavaScript tests exist.

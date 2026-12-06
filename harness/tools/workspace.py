@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""The workspace: one folder of real files, where a file's path is its only name - for the user, both agents, a
+"""The workspace: one folder of real files, where a file's path is its only name - for the user, the agent, a
 script (its working folder) and the search index.
 
     files/                  every file at its path: 'sales.csv', 'charts/revenue.chart.json', 'work/fit.py'
@@ -9,8 +9,7 @@ script (its working folder) and the search index.
 One write path: put() - and adopt(), for a file a script wrote in place - is the only way a file arrives or changes.
 It writes atomically and keeps the version before a change. Everything else reads.
 
-Conventions (04-lean-plan.md, section 3): scratch work in ``work/`` (main) and ``work/task-<id>/`` (the worker);
-results at the top level. Files the user brought - uploads, downloads they approved - change only with their
+Conventions: scratch work in ``work/``, results at the top level. Files the user brought - uploads, downloads they approved - change only with their
 approval; agent.md is the standing memory.
 """
 

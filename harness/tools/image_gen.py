@@ -26,9 +26,7 @@ import httpx
 from PIL import Image, UnidentifiedImageError
 
 from . import net
-import base64
-
-from .core import Picture, ToolError, ToolResult, ok, tool
+from .core import ToolError, ToolResult, model_picture, ok, tool
 from .filetypes import IMAGE_FORMATS as FORMATS
 from .workspace import Workspace
 
@@ -41,6 +39,7 @@ SIZES = {"square": (1024, 1024), "wide": (1344, 768), "tall": (768, 1344)}
 MAX_PROMPT = 4000
 NAME_CHARS = 40  # of the file name made from the prompt
 MAX_BYTES = 25 * 1024 * 1024
+SHOWN_SIDE = 1_536  # the picture's long side as the model sees it
 CHECK = ("The picture is shown to you below: compare it with what the user asked for. If a requested detail (text, "
          "how many things, a colour) is missing or wrong, say so plainly - or generate it once more with a clearer "
          "prompt. Place it in your reply to show it: ![caption](path).")
@@ -85,19 +84,10 @@ def generate_image(ws: Workspace, prompt: str, size: Literal["square", "wide", "
         raise ToolError("The image service sent something that is not a valid image.", invalid=False) from exc
     if fmt not in FORMATS:
         raise ToolError(f"The image service sent an unsupported format ({fmt}).", invalid=False)
-    mime = FORMATS[fmt][1]
     path = ws.put(file_name(prompt, FORMATS[fmt][0]), data, by="assistant", strict=False, unique=True)
     ws.set_meta(path, prompt=prompt, provider=f"pollinations/{model}")
-    shown = data
-    if max(w, h) > 1536:  # what the model is shown: smaller, its tokens fewer; the file keeps every pixel
-        with Image.open(io.BytesIO(data)) as img:
-            img = img.convert("RGB")
-            img.thumbnail((1536, 1536))
-            out = io.BytesIO()
-            img.save(out, "JPEG", quality=88)
-            shown, mime = out.getvalue(), "image/jpeg"
-    return ok({"path": path, "width": w, "height": h, "check": CHECK}, files=[path],
-              pictures=[Picture(mime, base64.b64encode(shown).decode("ascii"), path)])
+    shown, _ = model_picture(data, path, side=SHOWN_SIDE)  # smaller for the model; the file keeps every pixel
+    return ok({"path": path, "width": w, "height": h, "check": CHECK}, files=[path], pictures=[shown])
 
 
 def file_name(prompt: str, ext: str) -> str:

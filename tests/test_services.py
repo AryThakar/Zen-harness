@@ -63,6 +63,7 @@ def test_named_place_with_forecast():
     assert [d["condition"] for d in res["daily"]] == ["partly cloudy", "rain"]
     assert res["air_quality"] == {"us_aqi": 42, "pm2_5": 8.1, "pm10": 14.0, "category": "good"}
     assert "80% chance of rain" in res["summary"]
+    assert res["show"].endswith("![Weather in Paris](weather)")  # its card shows only where the reply places it
 
 
 def test_days_count_days_ahead():

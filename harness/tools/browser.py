@@ -5,9 +5,10 @@ MCP Python SDK.
 
     McpServer   one MCP server run over stdio: started on first use, closed when idle, one call at a time.
                 Generic - another MCP server later is a setting, not code.
-    page(url)   the browser's reading of one page: (final address, title, HTML). read_webpage puts the HTML
-                through the same extraction as a plain read (web.py), so the browser changes how a page is
-                fetched, never what the helper sees - no accessibility snapshot, no screenshot.
+    page(url)   the browser's reading of one page: (final address, title, HTML). web_fetch puts the HTML
+                through the same extraction as a plain read (webpage.py), so the browser changes how a page is
+                fetched, never what the model reads - no accessibility snapshot, no screenshot.
+    try_page    a page Zen wrote, opened and used: its errors, and its picture for the model and the chat's card.
 
 The browser: the installed Edge (settings.browser_channel), headless, an in-memory profile (no cookies or
 logins kept), its own user agent (it says it is headless: no stealth, no proxy - a site that refuses it is
@@ -30,7 +31,6 @@ import shutil
 import tempfile
 import threading
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from harness.config import settings
 
@@ -178,11 +178,6 @@ def _server() -> McpServer:
         return _browser
 
 
-def _origin(url: str) -> str:
-    parts = urlsplit(url)
-    return f"{parts.scheme}://{parts.netloc}"
-
-
 def page(url: str, check) -> tuple[str, str | None, str]:
     """(final address, title, HTML) of one page as the browser shows it. ``check(url)`` refuses an address
     that isn't public (web._check_public): before the browser opens it, and the page it ends on."""
@@ -200,23 +195,21 @@ def page(url: str, check) -> tuple[str, str | None, str]:
 
 # A page Zen wrote, tried before it is called ready (measured 2026-10-17: a cup game parsed but its Start button died on
 # 'sleep is not defined', and Zen said "Click Start Game"). It runs under the chat frame's own policy (web/js/files.js,
-# SEALED: nothing loads from anywhere) and the head the chat gives it (zenHead there: the theme's colours and a page
-# storage, PAGE_HEAD here, the dark theme), with dialogs answered so none can stop the try. Its picture is taken as it
-# opens (the card in the chat shows it); then its controls are clicked and the keys a game is played with pressed, for
-# TRY_SECONDS at most (measured: 2048's 16 tiles, a second each, three rounds - every edit waited the full minute), and
-# its errors kept - thrown, or a promise that failed - and a canvas that still shows one flat colour: it draws nothing
-# (measured: a racing game whose Start button stayed hidden, a white board each time).
+# SEALED: nothing loads from anywhere) and a head like the one the chat gives it (zenHead there: the theme's colours and
+# a page storage; PAGE_HEAD here, the dark theme's), with dialogs answered so none can stop the try. Its picture is
+# taken as it opens (the card in the chat shows it, and the model sees it); then its controls are clicked and the keys
+# a game is played with pressed, for TRY_SECONDS at most, and its errors kept - thrown, or a promise that failed. Only
+# what holds for any page is judged: an error is an error. Whether it looks or plays right is for the model to see in
+# its picture - guesses about games (words like "Game Over" on show, a canvas of one colour, tiles by their class
+# names) were dropped 2026-12-06: each fitted one game, and their false alarms sent Zen fixing code that worked.
 PAGE_POLICY = ("default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; "
                "img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; "
                "frame-src 'none'")
 CATCH = ("<script>window.__errs=[];addEventListener('error',e=>__errs.push(String(e.message)+(e.lineno?' (line '+e.lineno"
          "+')':'')));addEventListener('unhandledrejection',e=>__errs.push(String(e.reason&&e.reason.message||e.reason)));"
-         "window.alert=()=>{};window.confirm=()=>true;window.prompt=()=>'';window.__said=[];"
-         "for(const C of [window.CanvasRenderingContext2D,window.OffscreenCanvasRenderingContext2D])if(C)for(const m of "
-         "['fillText','strokeText']){const f=C.prototype[m];C.prototype[m]=function(t,...a){"
-         "if(__said.length<2000&&this.canvas&&this.canvas.isConnected)__said.push(String(t));"
-         "return f.call(this,t,...a)}}</script>")
-PAGE_HEAD = ("<style>:root{--zen-bg:#2a2a2a;--zen-ink:#ececec;--zen-muted:#b4b4b4;--zen-line:rgba(255,255,255,.09);"
+         "window.alert=()=>{};window.confirm=()=>true;window.prompt=()=>'';</script>")
+# the dark theme's colours (web/app.css, :root and its black block), as zenHead gives a page in the chat
+PAGE_HEAD = ("<style>:root{--zen-bg:#0f0f0f;--zen-ink:#ececec;--zen-muted:#b4b4b4;--zen-line:rgba(255,255,255,.11);"
              "--zen-accent:#ececec;--zen-on-accent:#0d0d0d;--zen-green:#30d158;--zen-blue:#409cff;--zen-red:#ff6961;"
              "--zen-orange:#ffb340;--zen-yellow:#ffd60a;--zen-purple:#da8fff;color-scheme:dark}"
              "*,*::before,*::after{box-sizing:border-box}html,body{margin:0}body{background:var(--zen-bg);"
@@ -236,39 +229,14 @@ CLICK_THROUGH = """async () => {
   const wait = ms => new Promise(r => setTimeout(r, ms)), end = Date.now() + %d;
   const clicked = [], seen = {};
   await wait(500);
-  // over before it began: 'Game Over' on show (in the page, or drawn on its canvas in the page) before any key or click
-  // (measured 2026-10-17: a snake that didn't move yet ran into itself on its first step - Game Over, score 0, at once).
-  // On show is what a person would see: no ancestor hidden or see-through, on screen, on top (measured the same night:
-  // 2048's overlay, opacity 0 on its parent, was taken for shown - and Zen chased a bug that wasn't there for 8 minutes).
-  // The words lead the text: an instruction that mentions them ("Any key after game over to restart") says nothing
-  // (measured 2026-10-21: it was quoted as the game over, and Zen rewrote a working draw loop four times)
-  const OVER = /^\\W*(game over|you (lose|lost|died)|crashed)\\b/i;
-  const visible = e => {
-    if (e.checkVisibility && !e.checkVisibility({opacityProperty: true, visibilityProperty: true})) return false;
-    let opacity = 1;
-    for (let n = e; n && n !== document.documentElement; n = n.parentElement) opacity *= Number(getComputedStyle(n).opacity);
-    const r = e.getBoundingClientRect();
-    if (opacity < 0.5 || r.width < 2 || r.height < 2 || r.bottom <= 0 || r.right <= 0 || r.top >= innerHeight || r.left >= innerWidth) return false;
-    const top = document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2)), Math.min(innerHeight - 1, Math.max(0, r.top + r.height / 2)));
-    return !!top && (e.contains(top) || top.contains(e));
-  };
-  const over = () => {
-    const shown = [...document.querySelectorAll('body *')].filter(e => e.children.length === 0 && OVER.test((e.textContent || '').trim()) && visible(e));
-    return (shown[0] && shown[0].textContent.trim().slice(0, 40)) || window.__said.find(t => OVER.test(t.trim())) || null;
-  };
-  // and again three seconds in, still untouched: a snake that sets off at once is in the wall by then, before a person
-  // has found the keys (measured 2026-10-21: four snakes out of four did, and the check, a second in, saw one)
-  let overAtStart = over();
-  if (!overAtStart) { await wait(2500); overAtStart = over(); }
   const keys = ['Enter', ' ', 'ArrowUp', 'ArrowRight', 'ArrowLeft', 'ArrowDown', 'w', 'a', 'd'];
   for (let round = 0; round < 2 && !window.__errs.length && Date.now() < end; round++) {
-    const targets = [...document.querySelectorAll('button, input[type=button], input[type=submit], [onclick], [role=button], '
-      + '[tabindex], [class*=cup], [class*=card], [class*=cell], [class*=tile], [class*=key], canvas')]
-      .filter(e => e.offsetParent !== null && !e.disabled);
-    // a grid's sixteen tiles are one control many times over: three of each kind are clicked
+    const targets = [...document.querySelectorAll('button, input[type=button], input[type=submit], [onclick], '
+      + '[role=button], canvas')].filter(e => e.offsetParent !== null && !e.disabled);
+    // many controls of one kind (a grid's cells) are one control many times over: three of each are clicked
     for (const el of targets) {
-      const kind = el.tagName + '.' + el.className;
       if (Date.now() > end) break;
+      const kind = el.tagName + '.' + el.className;
       if ((seen[kind] = (seen[kind] || 0) + 1) > 3 && el.tagName !== 'BUTTON') continue;
       el.click();
       clicked.push((el.textContent || el.getAttribute('aria-label') || el.className || el.tagName).trim().slice(0, 30));
@@ -285,29 +253,16 @@ CLICK_THROUGH = """async () => {
     }
   }
   await wait(600);
-  // a canvas still one colour all over: nothing is drawn on it (a WebGL or WebGPU canvas can't be read here: left out)
-  const flat = [];
-  for (const c of document.querySelectorAll('canvas')) {
-    if (c.offsetParent === null || c.width * c.height < 10000) continue;
-    let ctx = null;
-    try { ctx = c.getContext('2d'); } catch {}
-    if (!ctx) continue;
-    const px = ctx.getImageData(0, 0, c.width, c.height).data;
-    let same = true;
-    for (let i = 4; i < px.length; i += 4 * 7) {
-      if (Math.abs(px[i] - px[0]) + Math.abs(px[i + 1] - px[1]) + Math.abs(px[i + 2] - px[2]) + Math.abs(px[i + 3] - px[3]) > 12) { same = false; break; }
-    }
-    if (same) flat.push(c.width + 'x' + c.height + (px[3] ? ' rgb(' + px[0] + ',' + px[1] + ',' + px[2] + ')' : ' empty'));
-  }
-  return JSON.stringify({errors: window.__errs.slice(0, 5), clicked, flat, over_at_start: overAtStart});
+  return JSON.stringify({errors: window.__errs.slice(0, 5), clicked});
 }""" % (TRY_SECONDS * 1000)
 
 
-def try_page(html: str, shot: Path | None = None) -> dict | None:
-    """{errors, clicked, flat, over_at_start}: the page opened headless, its controls clicked and keys pressed; flat:
-    its canvases that still draw nothing; over_at_start: 'Game Over' (its words) on show before anything was pressed.
-    shot: where its picture as it opens is saved. None without a browser, or when the try itself
-    failed (then nothing is claimed either way)."""
+def try_page(html: str, shot: Path | None = None, card: Path | None = None) -> dict | None:
+    """{errors, clicked}: the page opened headless, its controls clicked and keys pressed, the errors it threw.
+    shot: where its picture as it opens is saved, at its whole height (the model sees all of it); card: where its first
+    screen is saved, at the window's own size - the chat's card (measured 2026-12-06: a game centred in its window,
+    taken at its whole height, came out with its title cut off at the top). None without a browser, or when the try
+    itself failed (then nothing is claimed either way)."""
     if not available():
         return None
     import base64
@@ -317,11 +272,13 @@ def try_page(html: str, shot: Path | None = None) -> dict | None:
     try:
         browser.call("browser_resize", VIEW)
         browser.call("browser_navigate", {"url": url})
+        if card is not None:
+            _picture(browser, card)
         tall = _height(browser)
         if tall > VIEW["height"]:
             browser.call("browser_resize", {"width": VIEW["width"], "height": tall})
         if shot is not None:
-            _picture(browser, shot)
+            _picture(browser, shot, 0.3 if card is not None else 0.8)  # its first frames are drawn already
         return json.loads(_result(browser.call("browser_evaluate", {"function": CLICK_THROUGH},
                                                timeout=TRY_SECONDS + 15)))
     except (McpError, ValueError, TypeError):
@@ -343,11 +300,11 @@ def _height(browser: McpServer) -> int:
         return VIEW["height"]
 
 
-def _picture(browser: McpServer, shot: Path) -> None:
+def _picture(browser: McpServer, shot: Path, wait: float = 0.8) -> None:
     """The page as it opens, a moment after (its first frames drawn), saved to shot; nothing when it can't be taken."""
     taken = _output / "page.png"
     try:
-        browser.call("browser_wait_for", {"time": 0.8})
+        browser.call("browser_wait_for", {"time": wait})
         browser.call("browser_take_screenshot", {"type": "png", "filename": str(taken)})
         if taken.is_file():
             shot.parent.mkdir(parents=True, exist_ok=True)

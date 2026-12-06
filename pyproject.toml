@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "zen-harness"
 version = "2.0.0"
-description = "Zen-harness v2: two agents on one self-hosted model (Qwen 4 on Kaggle), joined by a task protocol - main talks with you, a background worker does the long work."
+description = "Zen-harness v2: one agent on one self-hosted model (Qwen 4 on Kaggle), with retrieval, a Python sandbox and the web."
 readme = "README.md"
 license = { file = "LICENSE" }  # PolyForm Noncommercial 1.0.0
 authors = [{ name = "AryThakar" }]
@@ -15,6 +15,7 @@ dependencies = [
     "duckdb>=1.1",
     "fastapi>=0.115",
     "httpx>=0.27",
+    "httpx2>=2.12",  # imported directly by the model client (the HTTP library the OpenAI SDK itself uses)
     "langgraph>=1.2",
     "langgraph-checkpoint-sqlite>=3.1",
     "lxml>=5.0",
@@ -46,7 +47,7 @@ sandbox = ["beautifulsoup4>=4.12", "imbalanced-learn>=0.12", "jinja2>=3.1", "lig
            "nltk>=3.8", "opencv-python-headless>=4.8", "polars>=1.0", "scikit-image>=0.22",
            "seaborn>=0.13", "statsmodels>=0.14", "sympy>=1.12", "tabulate>=0.9", "xgboost>=2.0", "xlrd>=2.0",
            "xlsxwriter>=3.1"]
-dev = ["zen-harness[sandbox]", "httpx2>=2.0", "pytest>=8"]
+dev = ["zen-harness[sandbox]", "pytest>=8"]
 
 [tool.setuptools.packages.find]
 include = ["harness*"]

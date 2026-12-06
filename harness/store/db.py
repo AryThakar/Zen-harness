@@ -37,8 +37,8 @@ CREATE INDEX IF NOT EXISTS chats_workspace ON chats (workspace, updated);
 CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY, chat TEXT NOT NULL REFERENCES chats(id)
     ON DELETE CASCADE, turn TEXT, kind TEXT NOT NULL, body TEXT NOT NULL, created TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS messages_chat ON messages (chat, id);
-CREATE TABLE IF NOT EXISTS traces (id INTEGER PRIMARY KEY, chat TEXT NOT NULL, ref TEXT NOT NULL, lane TEXT NOT NULL,
-    body TEXT NOT NULL, created TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS traces (id INTEGER PRIMARY KEY, chat TEXT NOT NULL, ref TEXT NOT NULL, body TEXT NOT NULL,
+    created TEXT NOT NULL);
 """
 SENT = ("user", "steer", "check", "picture", "assistant", "tool")  # kinds the model reads
 NEW_CHAT = "New chat"
@@ -61,6 +61,8 @@ class Store:
         self._db.executescript(SCHEMA)
         if "pins" not in {r[1] for r in self._db.execute("PRAGMA table_info(chats)")}:  # a store made before pins
             self._db.execute("ALTER TABLE chats ADD COLUMN pins TEXT NOT NULL DEFAULT '[]'")
+        if "lane" in {r[1] for r in self._db.execute("PRAGMA table_info(traces)")}:  # the two-agent design's: always main
+            self._db.execute("ALTER TABLE traces DROP COLUMN lane")
         self._db.commit()
 
     def close(self) -> None:
@@ -71,7 +73,6 @@ class Store:
             cur = self._db.execute(sql, args)
             rows = cur.fetchall()
             self._db.commit()
-            self.lastrowid = cur.lastrowid
             return rows
 
     # ------------------------------------------------------------------ workspaces
@@ -138,9 +139,13 @@ class Store:
 
     # ------------------------------------------------------------------ messages
     def append(self, chat_id: str, kind: str, body: dict, turn: str | None = None) -> int:
-        self._run("INSERT INTO messages (chat, turn, kind, body, created) VALUES (?, ?, ?, ?, ?)",
-                  (chat_id, turn, kind, json.dumps(body, ensure_ascii=False), now()))
-        return self.lastrowid
+        """Store a message; its id. The id is taken inside the lock: read after it, two chats storing at once could
+        each get the other's (it was a shared attribute)."""
+        with self._lock:
+            cur = self._db.execute("INSERT INTO messages (chat, turn, kind, body, created) VALUES (?, ?, ?, ?, ?)",
+                                   (chat_id, turn, kind, json.dumps(body, ensure_ascii=False), now()))
+            self._db.commit()
+            return cur.lastrowid
 
     def messages(self, chat_id: str, sent_only: bool = False) -> list[dict]:
         """Every message, oldest first: {id, turn, kind, created, **the OpenAI message}. ``sent_only``: what the
@@ -155,7 +160,7 @@ class Store:
 
     # ------------------------------------------------------------------ traces
     def add_trace(self, chat_id: str, ref: str, body: dict) -> None:
-        self._run("INSERT INTO traces (chat, ref, lane, body, created) VALUES (?, ?, 'main', ?, ?)",
+        self._run("INSERT INTO traces (chat, ref, body, created) VALUES (?, ?, ?, ?)",
                   (chat_id, ref, json.dumps(body, ensure_ascii=False, default=str), now()))
 
     def traces(self, chat_id: str | None = None) -> list[dict]:

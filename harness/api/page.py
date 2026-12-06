@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""The page's API: v1's /assistant contract, on v2's agent, store and tools.
+"""The app's API (/assistant/...): what the page, the desktop launcher and the tests use - the one API.
 
-The page (web/js/*.js) is v1's - a working app's page, ported whole (zen-v2/07) - so this module speaks the contract it
-was written against, instead of the page being rewritten thinner for v2's raw routes (/api/..., kept for tests,
-evals and scripts). Three translations do the work:
+The page (web/js/*.js) began as v1's - a working app's page, ported whole (zen-v2/07) - so this module speaks the
+contract it was written against (v1's shapes: its rows, its server events, its items), on v2's agent, store and tools.
+Three translations do the work:
 
     display     a chat as the page replays it: the user's words (not the time stamp and notes the model reads), the
                 replies with their tool calls, each tool's result as a short summary, what a result showed (the step's
@@ -42,7 +42,7 @@ from harness.tools.core import ToolError, jsonable
 from harness.tools.filetypes import IMAGE, suffix
 from harness.tools.workspace import AGENT_FILE, WORK, kind_of
 
-router = APIRouter(prefix="/assistant", include_in_schema=False)
+router = APIRouter(prefix="/assistant", tags=["assistant"])
 SAFE = {"Content-Security-Policy": "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'",
         "X-Content-Type-Options": "nosniff"}
 SUMMARY_CHARS = 300  # a tool result as the page's step shows it
@@ -149,8 +149,14 @@ def _chat_row(request: Request, chat_id: str) -> dict:
 
 @router.get("/workspaces")
 def workspaces(request: Request) -> list[dict]:
+    """Each project with its chat count, the last used first. Used = its newest chat's last change: the project's own
+    row changes only when it's made or renamed (a project chatted in today read "used 2 days ago")."""
     store = P(request).store
-    return [{**w, "updated_at": w["updated"], "chats": len(store.chats(w["id"]))} for w in store.workspaces()]
+    out = []
+    for w in store.workspaces():
+        chats = store.chats(w["id"])  # newest first
+        out.append({**w, "updated_at": max([w["updated"], *(c["updated"] for c in chats[:1])]), "chats": len(chats)})
+    return sorted(out, key=lambda w: w["updated_at"], reverse=True)
 
 
 @router.post("/workspaces", status_code=201)
@@ -372,8 +378,9 @@ def artifacts(call: dict, result: dict) -> list[dict]:
     if name in ("write", "edit", "move") and result.get("path"):
         return [{"type": "file", "action": "updated" if name == "edit" else "saved", "name": result["path"],
                  "step": step}]
-    if name == "weather" and (result.get("current") or result.get("daily")):
-        return [{"type": "weather", **{k: v for k, v in result.items() if k not in ("status", "summary")}}]
+    if name == "weather" and (result.get("current") or result.get("daily")):  # shown where the answer places it
+        return [{"type": "weather", **{k: v for k, v in result.items() if k not in ("status", "summary", "show")},
+                 "step": step}]
     return []
 
 
@@ -637,7 +644,7 @@ def item_preview(ws_id: str, path: str, request: Request) -> Response:
 
 @router.get("/workspaces/{ws_id}/items/{path:path}/png")
 def item_png(ws_id: str, path: str, request: Request) -> Response:
-    """A chart file drawn as a picture, to download (the page draws the chart itself; chart_image.py is v1's)."""
+    """A chart file drawn as a picture, to download (the page draws the chart itself; chart_image.py the picture)."""
     from harness.tools import chart_image
     ws, _ = _ws(request, ws_id)
     real = _real(ws, path)
@@ -652,7 +659,7 @@ def item_png(ws_id: str, path: str, request: Request) -> Response:
 
 @router.get("/workspaces/{ws_id}/items/{path:path}/csv")
 def item_csv(ws_id: str, path: str, request: Request) -> Response:
-    """A chart file's numbers as a table, to download: what each kind draws, one row a point (v1's table_of)."""
+    """A chart file's numbers as a table, to download: what each kind draws, one row a point (chart_image.table_of)."""
     import csv
     import io
     from urllib.parse import quote

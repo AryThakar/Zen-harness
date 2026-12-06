@@ -39,7 +39,6 @@ function shape(item) {
   return null;
 }
 export const canView = item => !!shape(item);
-export const isHtml = name => /\.html?$/i.test(name || "");
 const LIMIT = 4 << 20;  // larger text files are downloaded, not shown
 // An HTML file runs - its scripts, styles and inline pictures - in a frame sealed two ways: the sandbox gives it
 // an origin of its own (no access to this app, its storage or its API), and this policy, read before anything
@@ -50,8 +49,8 @@ const SEALED = `<!doctype html><meta http-equiv="Content-Security-Policy" conten
 
 // The page around the HTML a model writes: the head, a base style and Zen's own colours as CSS variables - so the
 // model writes only what is on the page (its HTML, <style> and <script>) and it looks like Zen in either theme. A
-// whole document keeps its own head, the base first so its own styles win. (The contract, for the model: the files
-// tool's HTML_PAGE in registry.py.)
+// whole document keeps its own head, the base first so its own styles win. (The contract, for the model: the write
+// tool's description in harness/tools/registry.py.)
 const TOKENS = { bg: "--surface", ink: "--ink", muted: "--muted", line: "--line", accent: "--accent", "on-accent": "--on-accent",
   green: "--k-green", blue: "--k-blue", red: "--k-red", orange: "--k-orange", yellow: "--k-yellow", purple: "--k-purple" };
 // store: the page's own storage, from before (the sealed frame has none - localStorage threw, and a 2048 game was
@@ -145,7 +144,14 @@ export async function openItem(item, from, { page = null } = {}) {  // page: whe
     return openViewer(img, "image");
   }
   if (!kind) { location.href = itemUrl(item.id); return; }
+  // opened from the files list: its close is a way back to that list, not out to the chat (2026-12-06)
+  const fromDrawer = drawerOpen();
   closeDrawer();
+  fv.fromDrawer = fromDrawer;
+  const close = $("#fvClose");
+  close.innerHTML = fromDrawer ? BACK : CROSS;
+  close.title = fromDrawer ? "Back to the files (Esc)" : "Close (Esc)";
+  close.setAttribute("aria-label", fromDrawer ? "Back to the files" : "Close the file");
   fv.item = item; fv.mode = "preview"; fv.text = fv.table = null; fv.editing = false; fv.output = null; fv.versions = [];
   fv.page = page;
   if (fv.blob) { URL.revokeObjectURL(fv.blob); fv.blob = null; }
@@ -183,7 +189,7 @@ export async function openItem(item, from, { page = null } = {}) {  // page: whe
   }
   if (fv.item !== item) return;  // another file was opened meanwhile
   const bytes = fv.text != null ? new Blob([fv.text]).size : item.bytes;
-  $("#fvMeta").textContent = [whose(item), kind === "table" ? `${count(fv.table.total_rows)} rows × ${fv.table.columns.length} columns` : fileSize(bytes), editable(item) ? "editable" : "view only"].filter(Boolean).join(" · ");
+  $("#fvMeta").textContent = [whose(item), bytes ? fileSize(bytes) : null].filter(Boolean).join(" · ");  // the rest: the status line
   const link = $("#fvDownload");
   const base = (item.name || "").split("/").pop() || item.id;
   link.href = kind === "chart" ? pngUrl(item.id) : itemUrl(item.id);  // the file itself (a table: its CSV or Excel file,
@@ -259,7 +265,7 @@ function show() {
 }
 
 // Who brought the file, as its meta line says it (keys stay inside the app)
-const whose = item => item.by === "user" ? "yours" : "made by Zen";
+const whose = item => item.by === "user" ? "Yours" : "Made by Zen";
 
 // Earlier versions, newest first: each kept before a change (the last 10); restoring one keeps the current one too
 function versionsView(item) {
@@ -307,7 +313,7 @@ async function saveEdit() {
   catch (e) { toast(`Couldn't save: ${e.message}`, true); return false; }
   if (fv.item !== item) return true;
   fv.text = text;
-  $("#fvMeta").textContent = [whose(item), fileSize(new Blob([text]).size), "editable"].join(" · ");
+  $("#fvMeta").textContent = [whose(item), fileSize(new Blob([text]).size)].join(" · ");
   show();
   toast(`Saved ${item.name}`);
   hooks.loadItems();
@@ -350,8 +356,15 @@ function gridView(columns, rows) {
 }
 const toCsv = t => [t.columns, ...t.rows].map(r => r.map(v => v == null ? "" : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v).join(",")).join("\n") + "\n";
 
-export function closeFile() { fv.editing = false; document.body.classList.remove("viewing", "fv-full"); }
-export async function closeAsked() { if (await keepOrDrop()) closeFile(); }  // unsaved edits are asked about first
+export function closeFile() { fv.editing = false; fv.fromDrawer = false; document.body.classList.remove("viewing", "fv-full"); }
+export async function closeAsked() {  // unsaved edits are asked about first; a file opened from the list goes back to it
+  if (!await keepOrDrop()) return;
+  const back = fv.fromDrawer;
+  closeFile();
+  if (back) openDrawer();
+}
+const CROSS = '<svg class="i" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>';
+const BACK = '<svg class="i" viewBox="0 0 24 24"><path d="M14.5 6 8.5 12l6 6"/></svg>';
 
 function wireFilePanel() {
   $("#fvClose").addEventListener("click", closeAsked);
@@ -409,7 +422,7 @@ export const drawerOpen = () => document.body.classList.contains("drawer-open");
 export function openDrawer() { closeSide(); fillDrawer(); document.body.classList.add("drawer-open"); $("#drawerClose").focus(); }
 export function closeDrawer() { document.body.classList.remove("drawer-open"); }
 const closeSide = () => document.body.classList.remove("side-open");
-// work/: what a helper made only to get an answer (its scripts, in-between tables) - kept, but out of the way
+// work/: what Zen made only to get an answer (its scripts, in-between tables) - kept, but out of the way
 // A file a program made, as the file panel knows it: the server says its kind (a chart is a file drawn live); a run
 // stored before it did is read from its key
 export const madeKind = f => f.kind === "chart" ? "file"
@@ -439,8 +452,14 @@ async function findFiles() {
     h("span", {}, String(r.found))), ...rows, ...(r.more ? [h("div", { class: "drawer-empty" }, r.more)] : []));
 }
 
+// "charts/median-fare-paid-by-class.chart.json" -> "Median fare paid by class" (a chart's file is named from its title)
+const chartName = path => {
+  const words = (path || "").split("/").pop().replace(/\.chart\.json$|\.json$/i, "").replace(/[-_]+/g, " ").trim();
+  return words ? words[0].toUpperCase() + words.slice(1) : path;
+};
+
 export function fillDrawer() {
-  $("#drawerSub").textContent = state.ws ? `In ${state.ws.name} · ${plural(state.items.length, "item")}` : "";
+  $("#drawerSub").textContent = state.ws ? `In ${state.ws.name} · ${plural(state.items.filter(i => !i.memory).length, "file")}` : "";  // as the badge and the project card count
   if ($("#drawerFind").value.trim().length >= 2) return findFiles();  // a search stays until it is cleared
   const body = $("#drawerBody");
   if (!state.items.length) {
@@ -459,10 +478,10 @@ export function fillDrawer() {
   const sections = [
     ["Memory", state.items.filter(i => i.memory), i => row(noteTile(), i.name, "What Zen keeps in mind in every chat · you and Zen edit it",
       act("Open", () => openItem(i)))],
-    ["Tables", itemsOf("table"), i => row(fileTile(/\.(csv|tsv|xlsx?|xlsm)$/i.test(i.name || "") ? i.name : "table.csv"), i.name, `${count(i.rows)} rows × ${i.columns} columns${from(i)}${kept(i)}`,
+    ["Tables", itemsOf("table"), i => row(fileTile(/\.(csv|tsv|xlsx?|xlsm)$/i.test(i.name || "") ? i.name : "table.csv"), i.name, `${i.rows != null && i.columns != null ? `${count(i.rows)} rows × ${i.columns} columns` : `Table · ${fileSize(i.bytes || 0)}`}${from(i)}${kept(i)}`,
       pin(i), act("View", () => openItem(i)))],
-    ["Charts", itemsOf("file").filter(i => shape(i) === "chart"), i => row(fileTile(i.name), i.title || i.name,
-      `${i.name} · drawn live${from(i)}${kept(i)}`, act("View", () => openItem(i)))],
+    ["Charts", itemsOf("file").filter(i => shape(i) === "chart"), i => row(fileTile(i.name), i.title || chartName(i.name),
+      `Chart · drawn live${from(i)}${kept(i)}`, act("View", () => openItem(i)))],
     ["Documents & files", itemsOf("file").filter(i => shape(i) !== "chart" && !i.memory), i => row(isPicture(i.name) ? h("img", { class: "zoomable", src: itemUrl(i.id), alt: i.name, loading: "lazy" }) : fileTile(i.name || ""), i.name,
       `${i.passages != null ? `${i.pages ? plural(i.pages, "page") : plural(i.words || 0, "word")} · searchable` : fileSize(i.bytes)}${kept(i)}${i.report ? ` · ${i.report}` : ""}`,
       pin(i), canView(i) ? act("View", () => openItem(i)) : h("a", { class: "act", href: itemUrl(i.id), download: i.name || "" }, "Download"))],
@@ -479,7 +498,7 @@ export function fillDrawer() {
   body.replaceChildren(...sections.filter(([, list]) => list.length).flatMap(([title, list, make]) => [
     h("div", { class: "sec" }, h("span", {}, title), h("span", {}, String(list.length))), ...list.map(make)]),
     ...(working.length ? [h("details", { class: "work-sec" },  // closed until opened: the answers are above
-      h("summary", { class: "sec", title: "What Zen's helpers made along the way: their scripts and in-between tables" },
+      h("summary", { class: "sec", title: "What Zen made along the way to its answers: scripts and in-between tables" },
         h("span", {}, "Zen's working files"), h("span", { class: "work-count" }, String(working.length),
           h("button", { class: "work-clear", type: "button", title: "Delete Zen's working files", onclick: clearWorking },
             "Clear"))), ...working.map(generic))] : []));
@@ -489,7 +508,7 @@ export function fillDrawer() {
 async function clearWorking(e) {
   e.preventDefault(); e.stopPropagation();  // a button in the summary: not a toggle of the section
   const n = state.items.filter(i => isWorking(i.name)).length;
-  if (!await confirmDialog(`Delete Zen's ${plural(n, "working file")}?`, "The scripts and in-between tables its helpers "
+  if (!await confirmDialog(`Delete Zen's ${plural(n, "working file")}?`, "The scripts and in-between tables Zen "
       + "made along the way (work/). Your own files and the results stay; a picture an earlier answer showed from them "
       + "won't show any more. This can't be undone.", "Delete")) return;
   let r;

@@ -43,6 +43,17 @@ def events(client, method, path, body=None) -> list[tuple[str, dict]]:
     return out
 
 
+def test_a_project_was_last_used_when_its_newest_chat_changed(setup):
+    client, parts, model, ws, chat = setup
+    other = client.post("/assistant/workspaces", json={"name": "Other"}).json()
+    parts.store._run("UPDATE workspaces SET updated = '2026-01-01T00:00:00'")  # both made long ago
+    parts.store._run("UPDATE chats SET updated = '2026-03-01T00:00:00' WHERE id = ?", (chat["id"],))
+    listed = client.get("/assistant/workspaces").json()
+    assert [w["name"] for w in listed] == ["Cafe", "Other"]  # chatted in, so first
+    assert [w["updated_at"] for w in listed] == ["2026-03-01T00:00:00", "2026-01-01T00:00:00"]
+    assert listed[1]["id"] == other["id"] and listed[1]["chats"] == 0
+
+
 def test_a_turn_streams_as_v1_events_with_its_steps_and_their_evidence(setup):
     client, parts, model, ws, chat = setup
     model.steps = [call("run_python", code="print(6 * 7)"), "It is 42."]

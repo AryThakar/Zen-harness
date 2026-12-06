@@ -1,77 +1,76 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Output validation: checks a reply passes before it is final - each by code, each with one retry and a note that
-says what to fix. (Guardrails as named techniques: zen-v2/03-blueprint.md, section 10.)
+"""Output validation, reshaped 2026-12-06: the app puts right what it can check exactly, in the reply itself, with no
+second model call - and it never judges the words.
 
-    placed files      every ![..](path) and [..](path) in the reply names a file that exists (one writer)
-    diagrams          a ```mermaid block starts with a diagram type Mermaid knows
-    grounding         numbers in the reply come from a tool result or the user (allowing for rounding, percentages
-                      and k/M/bn) - checked when the turn used tools, from MIN_UNGROUNDED numbers up
-    currency          no currency sign the data never had (measured: "$" added to a cafe's sales in v1, and once in
-                      v2's placement test)
-    web media         a picture or video shown by its web address (display only, not saved) is one a search or a
-                      page read returned - a made-up address looks right and shows nothing
-    still broken      a file this turn wrote whose latest check says broken (a page that failed in the browser, code
-                      that doesn't parse) isn't placed as if it worked (v1: "Here's your game!" for a game whose script
-                      failed on line 478)
-    empty             a reply with nothing in it
+Live, on every reply (agents/main.py _validate - no rewrite, no "sent back"):
+    web media         a picture or video shown by its web address that no search or page read returned is taken out
+                      (a made-up address shows nothing, or the wrong picture - 2026-12-06: an invented Getty Images link)
+    placed files      a link to a file that isn't in the workspace becomes its plain name; a picture of one is taken
+                      out (the app's own places aside: ![..](weather))
+    still broken      a file this turn wrote whose last test failed (a page that threw in the browser, code that
+                      doesn't parse) gets a note under the reply that says so (v1: "Here's your game!" for a game whose
+                      script failed on line 478)
+    empty             an empty reply is the one case written again - once
+Why no rewrite: in the user's real chats (48 replies) the old checks sent 5 back for a whole rewrite of 20-60 s, and 4
+of the 5 were false alarms - rules on free-written words (numbers, currency signs) grow an exception for every case.
 
-The worker's finish gets the same grounding and file checks (worker.py).
+For the evals only, measured offline and never live (evals/decisions.py): grounding - numbers a reply states that no
+tool result or the user's words hold, and currency signs the data never had.
 """
 
 from __future__ import annotations
 
 import re
 
-PLACED = re.compile(r"(!?)\[[^\]]*\]\(\s*<?([^)\s>]+)>?\s*\)")
-MERMAID = re.compile(r"```mermaid\s*\n(.*?)```", re.S)
-MERMAID_TYPES = ("flowchart", "graph", "sequenceDiagram", "classDiagram", "stateDiagram", "stateDiagram-v2",
-                 "erDiagram", "gantt", "pie", "mindmap", "timeline", "journey", "gitGraph", "quadrantChart",
-                 "xychart-beta", "sankey-beta", "block-beta", "requirementDiagram", "C4Context")
+# ![caption](path) or [name](path) - with where it goes as its title (![caption](https://... "side")), and an address
+# with brackets in it ("..._Tesla_(1856-1943)_....jpg") read whole
+_DEST = r'\(\s*<?((?:[^()\s<>]|\([^()\s]*\))+)>?(?:\s+"[^"]*")?\s*\)'
+PLACED = re.compile(r"(!?)\[[^\]]*\]" + _DEST)
+LINK = re.compile(r"(!?)\[([^\]]*)\]" + _DEST)
+APP_PLACES = {"weather"}  # placed by name and drawn by the app from a tool's result (web/js/answer.js): not a file
 NUMBER = re.compile(r"(?<![\w.])([-+]?\d[\d,]*(?:\.\d+)?)(\s?%|\s?(?i:k|m|bn|b|thousand|million|billion)\b)?")
 SCALE = {"k": 1e3, "thousand": 1e3, "m": 1e6, "million": 1e6, "b": 1e9, "bn": 1e9, "billion": 1e9}
 CONVENTIONS = (0.001, 0.01, 0.05, 0.1, 0.5, 0.9, 0.95, 0.99, 80.0, 90.0, 95.0, 99.0)  # numbers of method, not data
 JSON_BREAKS = re.compile(r"\\[nrt]")
 MONEY = re.compile(r"[$€£¥₹]")
-# The same currency in words: a page that says "Rs. 99" backs a reply's "₹99" (measured 2026-12-05: a Domino's menu
-# answer was sent back for ₹, and its rewrite hid the answer's pictures from the user)
+# The same currency in words: a page that says "Rs. 99" backs a reply's "₹99" (measured 2026-12-05)
 MONEY_WORDS = {"₹": r"\bRs\.?|\bINR\b|rupee", "$": r"\bUSD\b|US\$|dollar", "€": r"\bEUR\b|euro",
                "£": r"\bGBP\b|pound|sterling", "¥": r"\bJPY\b|\bCNY\b|\bRMB\b|\byen\b|yuan"}
 # Maths as the page draws it (web/js/util.js: pandoc's rule): $$...$$, \[...\], \(...\), and $...$ with no space after
-# the opening $, none before the closing one and no digit after it - so "$5 and $10" stays money (measured 2026-12-05:
-# a correct answer in maths was sent back for "$" and rewritten in plain text)
+# the opening $, none before the closing one and no digit after it - so "$5 and $10" stays money
 MATH = re.compile(r"\$\$.+?\$\$|\\\[.+?\\\]|\\\(.+?\\\)|(?<![\\$])\$(?=\S)[^$\n]+?(?<=\S)\$(?!\d)", re.S)
-CODE = re.compile(r"```.*?```|`[^`\n]+`", re.S)
+CODE = re.compile(r"```(?!stats\b).*?```|`[^`\n]+`", re.S)  # a ```stats block holds the answer's numbers: measured
 PICTURE_FILE = re.compile(r"\.(?:png|jpe?g|gif|webp|avif|bmp|svg)$", re.I)
 URL = re.compile(r"https?://[^\s\"'<>()\\]+")
 MIN_UNGROUNDED = 3
+EMPTY = "Your reply was empty: answer the user."
 
 
-def check_reply(text: str, *, exists, evidence: list[str], used_tools: bool,
-                broken: dict[str, str] | None = None) -> list[str]:
-    """What is wrong with a reply, in words for the model; [] when nothing is."""
-    if not text.strip():
-        return ["Your reply was empty: answer the user."]
-    problems = []
-    unknown = unfound_media(text, evidence)
-    if unknown:
-        problems.append(f"Your reply shows {unknown[0]}, an address no search or page you read returned: show only "
-                        "pictures and videos your tools found (a made-up address looks right and shows nothing).")
+def repair(text: str, *, exists, evidence: list[str], broken: dict[str, str] | None = None) -> tuple[str, list[str]]:
+    """(the reply with what the app can put right itself, what it did - for the trace). Nothing is asked of the model."""
+    did = []
+    unknown = set(unfound_media(text, evidence))
+
+    def fix(m: re.Match) -> str:
+        bang, label, path = m.group(1), m.group(2), m.group(3)
+        if bang and path in unknown:
+            did.append(f"took out a picture no search or page returned: {path}")
+            return ""
+        if not re.match(r"^(https?:|mailto:|#|data:)", path) and path not in APP_PLACES and not exists(path):
+            did.append(f"{path} isn't in the workspace: its {'picture' if bang else 'link'} was taken out")
+            return "" if bang else label
+        return m.group(0)
+
+    fixed = LINK.sub(fix, text)
+    placed = placed_paths(fixed)
     for path, why in (broken or {}).items():
-        if path in placed_paths(text):
-            problems.append(f"You place {path}, but its last check says: {why} Fix it first, or say plainly that it "
-                            "doesn't work yet.")
-    missing = [p for p in placed_paths(text) if not exists(p)]
-    if missing:
-        problems.append(f"Your reply places {', '.join(missing)}, which isn't in the workspace: place only files that "
-                        "exist (check the paths your tools returned), or say it wasn't made.")
-    bad = bad_diagrams(text)
-    if bad:
-        problems.append(f"A ```mermaid block starts with '{bad[0]}', which isn't a Mermaid diagram type: start it with "
-                        "one (flowchart TD, sequenceDiagram, classDiagram, stateDiagram-v2, erDiagram, gantt, pie, "
-                        "mindmap, timeline).")
-    if used_tools:
-        problems += grounding(text, evidence)
-    return problems
+        if path in placed:
+            said = why.split(". ")[0].rstrip(".")
+            fixed = fixed.rstrip() + f"\n\n> **Note:** {said} - it may not work yet."
+            did.append(f"noted that {path} failed its test")
+    if fixed != text:
+        fixed = re.sub(r"\n{3,}", "\n\n", fixed).strip()
+    return fixed, did
 
 
 def shown_from_web(text: str) -> list[str]:
@@ -82,8 +81,7 @@ def shown_from_web(text: str) -> list[str]:
 def unfound_media(text: str, evidence: list[str]) -> list[str]:
     """Web pictures and videos the reply shows that no tool returned. A picture file's address counts as found with
     other query parameters - a CDN's size and quality settings (measured 2026-12-05: an image at ?w=825 instead of the
-    page's ?w=480 was sent back, and the rewrite hid the whole answer); any other address must match whole (a video's
-    id is in its query)."""
+    page's ?w=480); any other address must match whole (a video's id is in its query)."""
     seen = " ".join(evidence)
     files = {_without_query(u) for u in URL.findall(seen) if PICTURE_FILE.search(_without_query(u))}
     return [u for u in shown_from_web(text)
@@ -92,6 +90,20 @@ def unfound_media(text: str, evidence: list[str]) -> list[str]:
 
 def _without_query(url: str) -> str:
     return url.split("#", 1)[0].split("?", 1)[0]
+
+
+YEAR = re.compile(r"(?<![\d.,])1[0-8]\d{2}(s?)(?![\d%]|[.,]\d)")  # "in 1895." is a year; 1895.5 and 1,895 aren't
+YEAR_CUE = re.compile(r"(?:\b(?:in|since|from|until|till|around|circa|c\.|ca\.|born|died|founded|built|between|early|late|"
+                      r"mid|year)|[(–—-]|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?(?:\s+\d{1,2},?)?)\s*$",
+                      re.I)
+
+
+def without_years(text: str) -> str:
+    """The reply with years before 1900 taken out where it says them as years - "in 1884", "(1856–1943)", "10 July
+    1856", "the 1880s": dates, not data (measured 2026-12-06: "Who was Nikola Tesla?" flagged for 1884 and 1895; years
+    from 1900 always passed). A bare 1500 stays a number to check."""
+    return YEAR.sub(lambda m: " " if m.group(1) or YEAR_CUE.search(text[max(0, m.start() - 24):m.start()]) else m.group(0),
+                    text)
 
 
 def without_math(text: str) -> str:
@@ -118,34 +130,23 @@ def still_broken(turn: list[dict]) -> dict[str, str]:
 
 def placed_paths(text: str) -> list[str]:
     """Workspace paths the reply places or links (web addresses aside)."""
-    return list(dict.fromkeys(p for _, p in PLACED.findall(text) if not re.match(r"^(https?:|mailto:|#|data:)", p)))
-
-
-def bad_diagrams(text: str) -> list[str]:
-    out = []
-    for block in MERMAID.findall(text):
-        first = next((ln.strip() for ln in block.splitlines() if ln.strip() and not ln.strip().startswith("%%")), "")
-        word = first.split()[0] if first else "(nothing)"
-        if word not in MERMAID_TYPES:
-            out.append(word)
-    return out
+    return list(dict.fromkeys(p for _, p in PLACED.findall(text)
+                              if not re.match(r"^(https?:|mailto:|#|data:)", p) and p not in APP_PLACES))
 
 
 def grounding(text: str, evidence: list[str]) -> list[str]:
-    """Numbers and currency signs in the reply's prose - maths and code aside: a derivation's 12 in 12·ln 2, or a
-    command's port, is working, not data."""
+    """For the evals: numbers and currency signs in the reply's prose that the evidence doesn't hold - maths and code
+    aside (a derivation's 12 in 12·ln 2, or a command's port, is working, not data), and old years said as years."""
     problems = []
-    missing = ungrounded_numbers(without_math(text), evidence)
+    missing = ungrounded_numbers(without_years(without_math(text)), evidence)
     if len(missing) >= MIN_UNGROUNDED:
-        problems.append(f"These numbers aren't in any tool result or the user's words: {', '.join(missing[:8])}. Use "
-                        "numbers exactly as your tools returned them, or compute them with a tool; say plainly what "
-                        "is an estimate.")
+        problems.append(f"These numbers aren't in any tool result or the user's words: {', '.join(missing[:8])}.")
     seen = " ".join(evidence)
     signs = [s for s in dict.fromkeys(MONEY.findall(without_math(text)))
              if s not in seen and not re.search(MONEY_WORDS[s], seen, re.I)]
     if signs:
-        problems.append(f"Your reply puts {signs[0]} on numbers, but nothing the tools returned or the user wrote uses "
-                        f"{signs[0]}: write the numbers as the data has them.")
+        problems.append(f"The reply puts {signs[0]} on numbers, but nothing the tools returned or the user wrote uses "
+                        f"{signs[0]}.")
     return problems
 
 
