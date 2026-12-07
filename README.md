@@ -29,8 +29,10 @@ claim about how well it works is measured.
 ## What it does
 
 - **Works in steps** - a long job (an analysis with a test and a forecast, a program built and tested, research
-  across sources) takes as many steps as it needs, up to 60 a turn. **You can write while it works**: your message
-  joins the job before its next step.
+  across sources) takes as many steps as it needs, up to 60 a turn, and its status says what it is doing now - what
+  it is about to do in a few words, the file it reads, the file it writes and how far. **You can write while it
+  works**: your message waits above the box (one at a time, and you can take it back) and joins the job before its
+  next step.
 - **Your files, found by meaning** - documents, code, tables, pictures, earlier chats and pages read, searched by
   keywords and by meaning together, each passage with its page and section. Pin a file, or point at one with `@`, and
   what in it matches each message comes with it.
@@ -43,7 +45,8 @@ claim about how well it works is measured.
   you approve.
 - **Builds things that run** - with Playwright MCP installed, every page or game it writes is tried in a headless
   browser (opened, clicked, keys pressed) and it sees its screenshot before calling it ready; you can run a Python
-  program yourself and type into it.
+  program yourself and type into it, in a console docked under the file - it keeps running while you look elsewhere,
+  and a program that fails offers "Ask Zen to fix".
 - **Understands pictures** - send a photo (a receipt, a chart, a screenshot) and ask about it.
 - **Reports you can hand on** - Word documents and slides built from its findings, charts included.
 - **Remembers you** - your standing wishes and what it learns go in a memory file (`agent.md`) that every chat of the
@@ -52,7 +55,8 @@ claim about how well it works is measured.
 - **Asks before acting** - deleting, downloading and changing your own files wait for your click; when data reads
   two ways, it asks which, with what each reading gives.
 - **Every change can be undone** - each change to a file (the agent's, yours, a script's) keeps the copy before it;
-  restore any of the last 10 from the file viewer.
+  see what each one changed, red and green as in git, and restore any of the last 10 from the file viewer. A file
+  open beside the chat follows Zen's changes as they happen (asking first over edits you haven't saved).
 - **Shows how every answer ran** - its steps, each one's time and time to first token, the tokens, how much of the
   prompt came from the cache, and the prompt version it ran on.
 - **You choose how hard it thinks** - Low, High or Max, per message.

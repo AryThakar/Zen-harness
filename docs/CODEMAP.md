@@ -31,17 +31,17 @@ interviewer would ask about, and what the review found - each finding with what 
 
 | Part | Lines |
 |---|---|
-| Backend `harness/` | 9,201 - tools 4,610 · agents 1,432 · rag 1,373 · api 991 · model 557 · store 175 · config 63 |
-| Frontend `web/` | 6,039 - JS 4,219 · CSS 1,607 · HTML 213 (+ `web/vendor/`: 7 libraries, 6.1 MB, from npm) |
+| Backend `harness/` | 9,359 - tools 4,628 · agents 1,499 · rag 1,373 · api 1,040 · model 561 · store 195 · config 63 |
+| Frontend `web/` | 6,808 - JS 4,889 · CSS 1,703 · HTML 216 (+ `web/vendor/`: 7 libraries, 6.1 MB, from npm) |
 | Desktop launcher | 1,173 (C# + build scripts) |
 | Kaggle notebook | 330 (code cells) |
-| Tests / evals | 3,069 (217 tests) / 1,032 |
+| Tests / evals | 3,244 (228 tests) / 1,047 |
 
-Physical lines, comments included (the code is heavily commented: "measured on ..." notes).
+Physical lines, comments included (the code is heavily commented: "measured on ..." notes); counted 2026-12-07.
 
 ## 3. Layer by layer
 
-### Model (`harness/model`, 521)
+### Model (`harness/model`, 561)
 - `client.py` - the OpenAI SDK against llama-server, every call streamed, llama.cpp's own fields in `extra_body`
   (`id_slot`, `return_progress`, `top_k`, `min_p`, the thinking level). **Exact token counts**: the prompt rendered
   with the model's own chat template (`/apply-template`) and tokenized (`/tokenize`); an estimate only if the server
@@ -52,7 +52,7 @@ Physical lines, comments included (the code is heavily commented: "measured on .
 - `levels.py` - Low / High / Max → Qwen's `reasoning_effort`; sampling from the model card.
 - `scripted.py` - a scripted model with the same interface: the agent is tested end to end with no model.
 
-### Agent (`harness/agents`, 1,481)
+### Agent (`harness/agents`, 1,499)
 - `main.py` - **an inbox per chat** (actor model, one thread each). A message sent while a turn runs **steers** it:
   it joins before the next model step. A turn is a **LangGraph graph** - `agent ⇄ tools → human → validate`:
   the SQLite checkpointer holds the turn in flight, `interrupt()` / `Command(resume=)` pause it for a question or an
@@ -76,7 +76,7 @@ Physical lines, comments included (the code is heavily commented: "measured on .
   in place without a model call (unfound web media out, missing file links as text, a broken page noted); an empty
   reply retried once. `prompts.py` - the system prompt, including the answer-style guide. `events.py` - the bus.
 
-### Tools (`harness/tools`, 4,540) - audited and cleaned this week
+### Tools (`harness/tools`, 4,628) - audited and cleaned this week
 - `registry.py` - the 14 tools as the model sees them: descriptions as the agent-computer interface, a schema check,
   every error returned as a result the model can act on. `core.py` - one result shape, "page, never cut".
 - `files.py` + `workspace.py` + `documents.py` - one write path (atomic, 10 versions kept), fuzzy name resolution
@@ -92,7 +92,7 @@ Physical lines, comments included (the code is heavily commented: "measured on .
   MediaWiki adapters, a real browser when needed. `browser.py` - a generic **MCP client** (Playwright MCP over stdio).
 - `weather.py`, `image_gen.py`, `chart_image.py`, `console.py` (a Python file run with the user at the keyboard).
 
-### RAG (`harness/rag`, 1,417)
+### RAG (`harness/rag`, 1,373)
 - `extract.py` - PDF, Word, PowerPoint, text, Markdown → blocks with page and heading. `chunking.py` - ~250-word
   passages, 40-word overlap, never across a page or a heading.
 - `index.py` - **hybrid search** in one SQLite file: FTS5 BM25 (Porter) and cosine over EmbeddingGemma vectors
@@ -104,11 +104,11 @@ Physical lines, comments included (the code is heavily commented: "measured on .
   one background thread per workspace; stale vectors retried every 90 s. `memory.py` - every finished turn indexed
   (chat memory past the window). `embed.py` - the notebook's EmbeddingGemma (text and pictures, one space).
 
-### Store (`harness/store`, 170)
+### Store (`harness/store`, 195)
 SQLite (WAL, foreign keys): workspaces, chats (window, level, pending card, pins), messages (the OpenAI message as
 JSON, with its kind and turn), traces. LangGraph's checkpointer is a separate file holding only the turn in flight.
 
-### API (`harness/api`, 1,406)
+### API (`harness/api`, 1,040)
 - `app.py` - the wiring (`ModelHub`: the endpoint, one client per chat; `Parts`: store, workspaces, indexes, agent),
   middleware: **own address only** (DNS rebinding) and **same-site only** (CSRF); scripts served as scripts whatever
   the Windows file-type table says.
@@ -116,12 +116,16 @@ JSON, with its kind and turn), traces. LangGraph's checkpointer is a separate fi
   a chat **replayed** as the page draws it, a live turn **translated** from the bus into the page's server-sent
   events, files as items, the console's stream, the web picture and icon proxies.
 
-### Page (`web/`, 5,920)
+### Page (`web/`, 6,808)
 No build step, ES modules. `app.js` - the shell, projects and chats, the reply view (`assistantView`: words, steps,
-artifacts, one writer), replay of a saved chat through the same calls, the event stream. `answer.js` - the answer's
-layout from Markdown placement lines. `steps.js` - the work and "How this answer ran". `files.js` - the drawer and the
-file panel (editor, grid, PDF.js, a **sealed frame** for model-written pages: sandboxed iframe without same-origin, a
-CSP with no network). `viewer.js`, `ask.js`, `pins.js`, `mention.js`, `console.js`, `pdf.js`, `level.js`, `tips.js`.
+artifacts, one writer; a reply split into parts where a message joined it), replay of a saved chat through the same
+calls, the event stream, the message waiting to join. `answer.js` - the answer's layout from Markdown placement lines.
+`steps.js` - the work, its live status (the step by name, what the model is about to do from its thinking) and "How
+this answer ran". `files.js` - the drawer and the file panel (editor, grid, PDF.js, a **sealed frame** for
+model-written pages: sandboxed iframe without same-origin, a CSP with no network; the open file following changes;
+Versions; the console's dock and the pills of programs out of sight). `diff.js` - a line diff (Myers) and its view.
+`console.js` - a program with the user at the keyboard, and the list of consoles open. `viewer.js`, `ask.js`,
+`pins.js`, `mention.js`, `pdf.js`, `level.js`, `tips.js`.
 
 ### Kaggle notebook (332) · Desktop launcher (1,168)
 - The notebook: llama.cpp release builds, Qwen 4 on the two T4s (one slot of 168,448 tokens), EmbeddingGemma on the

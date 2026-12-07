@@ -42,7 +42,9 @@ the user's message -> the chat's inbox -> a LangGraph graph:
 
 - **The inbox** (an actor per chat): messages are handled one at a time. A message that arrives while a turn works
   is not held until it ends: it **joins the turn before its next step** (kind `steer`), so a long job can be corrected
-  as it runs.
+  as it runs. One waits at a time - the page shows it above the box and can take it back; Stop gives its words back
+  rather than starting a turn with them; a question keeps it waiting till answered; a turn that ends first starts the
+  next one with it.
 - **LangGraph does three jobs**: the SQLite checkpointer holds the turn in flight, so a turn paused for the user
   survives a restart; `interrupt()` / `Command(resume=...)` pause it for a question or an approval, in a node of its
   own (on resume a node runs again from its start - measured - so nothing before the interrupt has an effect); the

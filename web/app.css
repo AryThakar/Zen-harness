@@ -243,9 +243,15 @@ code, pre, kbd { font-family: "Google Sans Code", "Cascadia Code", Consolas, mon
 .reply li::marker { color: var(--soft); }
 .reply :not(pre) > code { font-size: .87em; background: var(--hover); padding: 2px 6px; border-radius: 6px; }
 .math { display: block; margin: 4px 0 16px; text-align: center; font-size: 1.1em; }
+/* every chip in one tone - a faint tint of the moon (the step's words, a source named in the answer, the sources row,
+   a step's tags), so they read as one family (2026-12-07: only the step's chips had it) */
+:root { --chip: color-mix(in srgb, var(--moon-a) 11%, transparent); --chip-on: color-mix(in srgb, var(--moon-a) 20%, transparent);
+  --chip-ink: color-mix(in srgb, var(--moon-a) 30%, var(--muted)); --chip-edge: color-mix(in srgb, var(--moon-a) 16%, transparent); }
+:root[data-theme="light"] { --chip: color-mix(in srgb, var(--moon-b) 8%, transparent); --chip-on: color-mix(in srgb, var(--moon-b) 15%, transparent);
+  --chip-ink: color-mix(in srgb, var(--moon-b) 45%, var(--muted)); --chip-edge: color-mix(in srgb, var(--moon-b) 14%, transparent); }
 .cite { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; margin-left: 4px; border-radius: 999px;
-  background: var(--hover); color: var(--muted); font-size: 11.5px; font-weight: 500; text-decoration: none; vertical-align: 1px; }
-.cite:hover { background: var(--active); color: var(--ink); }
+  background: var(--chip); color: var(--chip-ink); font-size: 11.5px; font-weight: 500; text-decoration: none; vertical-align: 1px; }
+.cite:hover { background: var(--chip-on); color: var(--ink); }
 .code-block { margin: 4px 0 16px; border-radius: 14px; background: var(--code); box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
 .code-head { display: flex; align-items: center; justify-content: space-between; padding: 5px 6px 5px 14px; font-size: 12px;
   color: var(--soft); border-bottom: 1px solid var(--line); }
@@ -343,16 +349,13 @@ pre.code { margin: 0; padding: 12px 14px; overflow: auto; font-size: 13px; line-
 .step-note.err { color: var(--red); }
 .quote { margin-top: 5px; padding: 1px 0 1px 10px; border-left: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); color: var(--muted); }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-.tag { font-size: 12px; padding: 2px 9px; border-radius: 999px; background: var(--hover); color: var(--muted); }
+.tag { font-size: 12px; padding: 2px 9px; border-radius: 999px; background: var(--chip); color: var(--chip-ink); }
 /* a step's own words (its query, its page): one capsule that flows as text - a long one goes on to the next line, the
    break square and the ends round, in a faint tint of the moon (2026-12-07: a big bubble, cut off at 60 characters) */
 .step .tags { display: block; line-height: 1.95; }
 .step .tags > span.tag { display: inline; margin-right: 6px; padding: 3px 10px; font-size: 12.5px;
-  -webkit-box-decoration-break: slice; box-decoration-break: slice; overflow-wrap: anywhere;
-  background: color-mix(in srgb, var(--moon-a) 11%, transparent); color: color-mix(in srgb, var(--moon-a) 30%, var(--muted)); }
+  -webkit-box-decoration-break: slice; box-decoration-break: slice; overflow-wrap: anywhere; }
 .step .tags > span.tag.short { white-space: nowrap; }
-:root[data-theme="light"] .step .tags > span.tag { background: color-mix(in srgb, var(--moon-b) 8%, transparent);
-  color: color-mix(in srgb, var(--moon-b) 45%, var(--muted)); }
 .step pre.code { margin-top: 6px; padding: 8px 12px; border-radius: 10px; background: var(--code); box-shadow: 0 0 0 1px var(--line); font-size: 12.5px; }
 .subs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 8px; }
 .sub { padding: 8px 12px; border-radius: 12px; background: var(--hover); font-size: 13.5px; }
@@ -1437,7 +1440,7 @@ img.fav { object-fit: contain; }
 :root[data-window="zen"] .viewer-top { padding-right: 154px; }
 
 /* ---------------------------------------------------------------- answers, laid out (the design agreed 2026-12-05):
-   the model places each piece with one line and answer.js lays it out - headings in lime, pictures beside
+   the model places each piece with one line and answer.js lays it out - headings in the moon's white, pictures beside
    the words, wide or as a gallery, videos as rows, the weather, charts and pages without a box, stat tiles, tips; the
    sources under the answer as one slim row of chips */
 /* headings in the moon's white - a lavender tint of Zen's mark, a step deeper than its palest (chosen 2026-12-07 over
@@ -1456,7 +1459,7 @@ img.fav { object-fit: contain; }
 .answer .sub-line { color: var(--soft); margin: -2px 0 14px; font-size: 14.5px; }
 .answer::after { content: ""; display: block; clear: both; }
 :root:not([data-theme="light"]) .code-block { box-shadow: 0 0 0 1px rgba(255, 255, 255, .09); }
-:root:not([data-theme="light"]) .cite { background: rgba(255, 255, 255, .08); }
+
 
 /* pictures: beside the words (side), across (wide), on their own (mid), several as a gallery */
 .answer figure { margin: 0; }
@@ -1607,12 +1610,11 @@ img.fav { object-fit: contain; }
 .srcs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 2px 0 10px; }
 .srcs-l { font-size: 12px; color: var(--soft); margin-right: 2px; }
 .src { display: inline-flex; align-items: center; gap: 6px; height: 26px; max-width: 320px; padding: 0 10px 0 7px; border-radius: 999px;
-  background: var(--hover); box-shadow: inset 0 0 0 1px var(--line); font-size: 12.5px; color: var(--muted); text-decoration: none;
+  background: var(--chip); box-shadow: inset 0 0 0 1px var(--chip-edge); font-size: 12.5px; color: var(--chip-ink); text-decoration: none;
   white-space: nowrap; }
 .src > * { flex: none; }
 .src .nm { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }  /* a long name gives way; its pages stay */
-:root:not([data-theme="light"]) .src { background: rgba(255, 255, 255, .05); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1); }
-.src:hover, .src.on { color: var(--ink); background: var(--active); }
+.src:hover, .src.on { color: var(--ink); background: var(--chip-on); }
 .src .fav, .src .fav.letter { width: 14px; height: 14px; min-width: 14px; border-radius: 4px; font-size: 9px; line-height: 14px; }
 :root:not([data-theme="light"]) .src img.fav { padding: 1px; border-radius: 4px; }
 .src .pg { color: var(--soft); }

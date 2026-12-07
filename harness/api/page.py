@@ -447,7 +447,7 @@ class Turn:
             writing = {"chars": e.get("chars", 0), "name": e.get("name", ""), "lines": e.get("lines", 0),
                        **({"file": path.group(1)} if path else {}), **({"field": field[-1]} if field else {})}
             return [("writing", {"text": json.dumps(writing)})], False
-        if kind == "thinking":  # the head's faded line: what the model thinks now
+        if kind == "thinking":  # the page reads it for the head's few words of what the model is about to do
             return [("thought", {"text": e.get("text", "")})], False
         if kind == "progress":  # a long prompt being read (new tool results, a big file): how far
             new = (e.get("total") or 0) - (e.get("cached") or 0)

@@ -2,7 +2,7 @@
 // What a reply shows besides its words: its diagrams drawn, its code blocks finished, its sources under it, tables in
 // "How this answer ran". What an answer places is laid out in answer.js; charts are drawn in charts.js.
 
-import { iconUrl, state } from "./api.js";
+import { iconUrl } from "./api.js";
 import { itemNamed, openItem } from "./files.js";
 import { cell, codeBlocks, css, h, host, svg } from "./util.js";
 
