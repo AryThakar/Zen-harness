@@ -1442,7 +1442,13 @@ img.fav { object-fit: contain; }
 :root { --head: #e7e3f8; }
 :root[data-theme="light"] { --head: #3b3470; }
 .answer h1, .answer h2, .answer h3 { color: var(--head); }
-.answer h1.title { font-size: 24px; line-height: 1.25; margin: 0 0 6px; letter-spacing: -.01em; }
+.answer h1.title { font-size: 26px; line-height: 1.25; margin: 0 0 6px; letter-spacing: -.02em; }
+/* the headings in the font's display cut: its optical size for big text, a lighter weight, a little tighter (chosen
+   2026-12-07 from four cuts of Google Sans Flex - no second font) */
+.answer :is(h1, h2, h3) { font-weight: 560; }
+.answer h1.title { --dials: "ROND" 100, "GRAD" 60, "opsz" 48; }
+.answer :is(h1:not(.title), h2) { --dials: "ROND" 100, "GRAD" 60, "opsz" 30; letter-spacing: -.01em; }
+.answer h3 { --dials: "ROND" 100, "GRAD" 60, "opsz" 22; }
 .answer .sub-line { color: var(--soft); margin: -2px 0 14px; font-size: 14.5px; }
 .answer::after { content: ""; display: block; clear: both; }
 :root:not([data-theme="light"]) .code-block { box-shadow: 0 0 0 1px rgba(255, 255, 255, .09); }
