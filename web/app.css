@@ -773,15 +773,20 @@ body.fv-full .fv-wide .a { transform: rotate(180deg); }
 .editor { position: relative; display: flex; min-height: 100%; min-width: 100%; width: max-content; background: var(--editor); font: 13px/1.7 "Google Sans Code", Consolas, monospace;
   --dials: normal; }
 /* the console, docked at the panel's foot: it slides up on Run, its top edge drags to size it, the code scrolls above */
-.fv-dock { position: relative; flex: none; height: var(--con-h, 42%); min-height: 120px; display: flex; flex-direction: column;
-  border-top: 1px solid var(--line); background: var(--code); }
+.fv-dock { position: relative; z-index: 1; flex: none; height: var(--con-h, 42%); min-height: 120px; display: flex;
+  flex-direction: column; margin: 0 6px; padding-top: 12px; border-radius: 16px 16px 0 0; background: var(--code);
+  box-shadow: 0 -12px 30px -14px rgba(0, 0, 0, .6), 0 0 0 1px var(--line); }  /* a sheet raised over the code */
+:root[data-theme="light"] .fv-dock { box-shadow: 0 -10px 26px -14px rgba(0, 0, 0, .22), 0 0 0 1px var(--line); }
 .fv-dock[hidden] { display: none; }
 .fv-dock.up { animation: dock-up .24s cubic-bezier(.2, .8, .2, 1); }
 @keyframes dock-up { from { transform: translateY(36px); opacity: 0; } }
-.fv-dock-grip { position: absolute; z-index: 2; left: 0; right: 0; top: -4px; height: 9px; cursor: ns-resize; touch-action: none; }
-.fv-dock-grip:hover, .fv-dock-grip:focus-visible, body.resizing-con .fv-dock-grip { background: linear-gradient(transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px); outline: 0; }
+/* its handle: a short bar on the top edge - drag it to size the console */
+.fv-dock-grip { position: absolute; z-index: 2; left: 0; right: 0; top: 0; height: 14px; display: grid; place-items: center;
+  cursor: ns-resize; touch-action: none; border-radius: 16px 16px 0 0; outline: 0; }
+.fv-dock-grip::before { content: ""; width: 38px; height: 4px; border-radius: 2px; background: var(--line); transition: background .15s, width .15s; }
+.fv-dock-grip:hover::before, .fv-dock-grip:focus-visible::before, body.resizing-con .fv-dock-grip::before { width: 52px; background: var(--soft); }
 body.resizing-con { cursor: ns-resize; user-select: none; }
-.fv-dock > .console { flex: 1; min-height: 0; margin: 0; display: flex; flex-direction: column; border-radius: 0; box-shadow: none; }
+.fv-dock > .console { flex: 1; min-height: 0; margin: 0; display: flex; flex-direction: column; border-radius: 0; box-shadow: none; background: none; }
 .fv-dock > .console.failed { box-shadow: inset 2px 0 0 var(--red); }
 .fv-dock .con-out { flex: 1; min-height: 0; max-height: none; }
 .gutter { flex: none; padding: 12px 14px 24px 18px; text-align: right; color: var(--gutter); user-select: none; white-space: pre;
@@ -882,19 +887,27 @@ body.empty .dock::before { display: none; }
 .run-pill.group { padding-right: 10px; }
 .run-pill.group .run-pill-open { pointer-events: none; }
 .runs[hidden] { display: none; }
-.run-pill { flex: none; display: inline-flex; align-items: center; height: 32px; border-radius: 16px; background: var(--composer);
-  box-shadow: 0 0 0 1px var(--line); font-size: 13px; color: var(--muted); }
+.run-pill { flex: none; display: inline-flex; align-items: center; height: 34px; border-radius: 17px; font-size: 13px; color: var(--muted);
+  background: color-mix(in srgb, var(--composer) 88%, transparent); -webkit-backdrop-filter: blur(12px) saturate(140%);
+  backdrop-filter: blur(12px) saturate(140%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05), 0 8px 20px -10px rgba(0, 0, 0, .65), 0 0 0 1px var(--line); }
+:root[data-theme="light"] .run-pill { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7), 0 6px 16px -10px rgba(0, 0, 0, .25), 0 0 0 1px var(--line); }
 .run-pill.new { animation: rise .2s ease-out; }  /* once, as it comes: never again as its clock runs */
-.run-pill-open { display: inline-flex; align-items: center; gap: 7px; height: 100%; padding: 0 4px 0 12px; color: inherit; }
+.run-pill-open { display: inline-flex; align-items: center; gap: 8px; height: 100%; padding: 0 6px 0 13px; color: inherit; }
 .run-pill-open b { color: var(--ink); font-weight: 500; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.run-said { display: inline-block; min-width: 4.4ch; font-variant-numeric: tabular-nums; white-space: nowrap; }  /* the clock's width holds */
-.run-pill-open:hover b { text-decoration: underline; text-underline-offset: 3px; }
-.run-pill-x { width: 28px; height: 28px; margin-right: 2px; border-radius: 50%; display: grid; place-items: center; color: var(--soft); }
+.run-pill-open:hover b { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--soft); }
+.run-said { display: inline-flex; align-items: center; gap: 8px; min-width: 4.4ch; white-space: nowrap; color: var(--soft);
+  font: 12px/1 "Google Sans Code", Consolas, monospace; --dials: normal; font-variant-numeric: tabular-nums; }  /* the clock's width holds */
+.run-said::before { content: ""; width: 1px; height: 12px; background: var(--line); }
+.run-pill-x { width: 26px; height: 26px; margin-right: 4px; border-radius: 50%; display: grid; place-items: center; color: var(--soft); }
 .run-pill-x:hover { background: var(--hover); color: var(--ink); }
-.run-pill-x svg.i { width: 14px; height: 14px; }
-.run-pill.running .con-dot { background: var(--ok); animation: pulse 1.4s ease-in-out infinite; }
-.run-pill.failed .con-dot { background: var(--red); }
-.run-pill.failed { box-shadow: 0 0 0 1px color-mix(in srgb, var(--red) 55%, var(--line)); }
+.run-pill-x svg.i { width: 13px; height: 13px; }
+/* its state, as a dot with a soft ring - still: the clock says it runs */
+.run-pill .con-dot { width: 7px; height: 7px; animation: none; }
+.run-pill.running .con-dot { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 24%, transparent); }
+.run-pill.failed .con-dot { background: var(--red); box-shadow: 0 0 0 3px color-mix(in srgb, var(--red) 24%, transparent); }
+.run-pill.finished .con-dot, .run-pill.stopped .con-dot { background: var(--soft); }
+.run-pill.failed { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05), 0 8px 20px -10px rgba(0, 0, 0, .65), 0 0 0 1px color-mix(in srgb, var(--red) 50%, var(--line)); }
 .queued-tag { flex: none; font-size: 12.5px; color: var(--soft); }
 .queued-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
 .queued .icon-btn { flex: none; width: 30px; height: 30px; border-radius: 50%; }
@@ -1054,10 +1067,15 @@ body.landed .side, body.landed .main { animation: none; }
   background: color-mix(in srgb, var(--red) 10%, transparent); }
 .settings-error[hidden] { display: none; }
 .notice .link-btn { display: block; margin-top: 10px; }
-.model-state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); animation: pulse 1.4s ease-in-out infinite; }
-.model-state.down::before, .model-state.offline::before { background: var(--red); animation: none; }
+/* the dot: its colour with a soft ring of it - green ready, amber loading (its ring breathes), red unreachable */
+.model-state::before { content: ""; width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--warn);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 22%, transparent); animation: halo 1.8s ease-in-out infinite; }
+@keyframes halo { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--warn) 6%, transparent); } }
+.model-state.down::before, .model-state.offline::before { background: var(--red); animation: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--red) 22%, transparent); }
+.model-state.down, .model-state.offline { color: color-mix(in srgb, var(--red) 70%, var(--ink)); background: color-mix(in srgb, var(--red) 10%, transparent); }
 .model-state.ready { padding: 7px; gap: 0; background: none; }  /* ready: the dot alone, the model's name in its tooltip */
-.model-state.ready::before { background: var(--ok); animation: none; }
+.model-state.ready::before { background: var(--ok); animation: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 20%, transparent); }
 /* the model notice on the start screen: a card inset like the message box, its state a dot as in Model settings */
 .notice { box-sizing: border-box; width: calc(100% - 24px); max-width: 560px; margin: 0 auto 18px; padding: 13px 16px;
   border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--muted); font-size: 14px; line-height: 1.45; }
@@ -1537,11 +1555,12 @@ img.fav { object-fit: contain; }
 .page-hero .shot img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; border-radius: 0; }
 .page-hero .shot.none { display: grid; place-items: center; }
 .page-hero .shot.none svg.i { width: 30px; height: 30px; color: var(--soft); stroke-width: 1.6; }
-.page-hero .bar { display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 14px; }
+.page-hero .bar { display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 14px; }
 .page-hero .bar .ficon { width: 24px; height: 30px; }
 .page-hero .what, .file-row .what { flex: 1; min-width: 0; }
-.page-hero .what b, .file-row .what b { display: block; font-size: 14.5px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.page-hero .what small, .file-row .what small { display: block; margin-top: 1px; color: var(--soft); font-size: 12.5px; }
+/* the name and its line, set close (the answer's 1.75 spacing left them loose beside the icon - 2026-12-07) */
+.page-hero .what b, .file-row .what b { display: block; font-size: 14.5px; font-weight: 550; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.page-hero .what small, .file-row .what small { display: block; margin-top: 3px; color: var(--soft); font-size: 12.5px; line-height: 1.35; }
 .answer .file-row { clear: both; border-radius: 14px; box-shadow: var(--shadow); background: var(--surface); margin: 6px 0 14px; padding: 10px 12px; }
 .file-row .file-top { display: flex; align-items: center; gap: 12px; }
 .file-row .ficon { width: 28px; height: 34px; }

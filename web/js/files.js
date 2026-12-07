@@ -186,6 +186,7 @@ export async function openItem(item, from, { page = null, keep = false } = {}) {
     $("#fvTabs").hidden = true;
   }
   document.body.classList.add("viewing");
+  if (!keep) consoleFor(item);  // the dock shows this file's console, if it has one - never another file's
   runsChanged();  // the dock's console is in sight again
   try {
     if (kind === "table") {
@@ -520,14 +521,23 @@ async function saveEdit() {
 async function runFile() {
   const item = fv.item;
   if (fv.editing && !await saveEdit()) return;
-  // the dock's console before: the same file's run is run again; another file's program, still running, goes on out
-  // of sight (the pill above the message box shows it)
-  const before = fv.output;
-  if (before) before.run?.state === "running" && before.run.item.id !== item.id ? before.remove() : before.close();
+  fv.output?.close();  // the dock holds this file's console only: its run before ends (the server ends it too)
   const el = consoleEl(item, { openFile: f => openItem({ id: f.id, name: f.path, kind: madeKind(f) }),
     onEnd: files => { if (files.length) hooks.loadItems(); },
     onFix: text => hooks.submit(text) });
   dockConsole(el);
+}
+// The dock holds the open file's console only (2026-12-07: a program's console stayed under another file opened after
+// it): another file's goes out of sight - its program runs on, a pill says so - and this file's comes back if it has one
+// (the newest; one shown in a chat's card stays there)
+function consoleFor(item) {
+  const dock = $("#fvDock");
+  if (fv.output && fv.output.run?.item.id !== item.id) { fv.output.remove(); fv.output = null; }
+  if (fv.output) return;
+  const mine = [...consoles].filter(el => el.run.ws === state.ws?.id && el.run.item.id === item.id
+    && (!el.isConnected || dock.contains(el))).at(-1);
+  if (mine) { fv.output = mine; dock.append(mine); }
+  dock.hidden = !fv.output;
 }
 // A console into the panel's dock (it slides up when the dock was closed)
 function dockConsole(el) {
