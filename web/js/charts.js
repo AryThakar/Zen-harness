@@ -14,6 +14,16 @@ export function rgba(color, alpha) {
 }
 const SERIES = () => [1, 2, 3, 4, 5, 6].map(i => css(`--s${i}`));
 const DATA = () => css("--data");
+const AHEAD = () => css("--ok");  // what a forecast says is ahead: its line and its range, in green
+// an area under a line: its colour at the top, fading to nothing at the bottom
+const fade = (color, top) => ({ chart }) => {
+  const { ctx, chartArea } = chart;
+  if (!chartArea) return "transparent";
+  const g = ctx.createLinearGradient(0, chartArea.top, 0, chartArea.bottom);
+  g.addColorStop(0, rgba(color, top)); g.addColorStop(1, rgba(color, 0));
+  return g;
+};
+const dots = (n, color) => ({ pointRadius: n > 40 ? 0 : 2.5, pointHoverRadius: 5, pointBackgroundColor: color, pointBorderWidth: 0 });
 
 export function card(title, sub, legend) {
   const el = h("div", { class: "card enter" },
@@ -124,9 +134,7 @@ function drawChart(a) {
                options: chartOptions(a.chart === "histogram" ? formatter() : fmt, { xTitle: a.x_label, yTitle: a.y_label }) };
     }
     return { type: "line", label: a.title, data: { labels: xLabels(x), datasets: [{ label: a.y_label || a.title, data: y, borderColor: c, borderWidth: 2.2,
-             tension: .3, spanGaps: false, pointRadius: y.length > 40 ? 0 : 2.5, pointHoverRadius: 5, pointBackgroundColor: c, fill: true,
-             backgroundColor: ({ chart }) => { const { ctx, chartArea } = chart; if (!chartArea) return "transparent";
-               const g = ctx.createLinearGradient(0, chartArea.top, 0, chartArea.bottom); g.addColorStop(0, rgba(c, .26)); g.addColorStop(1, rgba(c, 0)); return g; } }] },
+             tension: .3, spanGaps: false, ...dots(y.length, c), fill: true, backgroundColor: fade(c, .26) }] },
              options: chartOptions(fmt, { yTitle: a.y_label }) };
   });
   return el;
@@ -139,10 +147,10 @@ function seriesCard(a) {
   const host = plotHost();
   body.append(host);
   plot(host, () => {
-    const colors = SERIES();
+    const colors = SERIES(), shaded = !area && series.length <= 3;  // a few lines: each with a faint area of its own colour
     const datasets = series.map((s, i) => line
-      ? { label: s.name, data: s.y, borderColor: colors[i % 6], backgroundColor: area ? rgba(colors[i % 6], .35) : colors[i % 6],
-          borderWidth: 2, tension: .3, pointRadius: s.y.length > 40 ? 0 : 2.5, fill: area ? (i ? "-1" : "origin") : false }
+      ? { label: s.name, data: s.y, borderColor: colors[i % 6], backgroundColor: area ? rgba(colors[i % 6], .35) : shaded ? fade(colors[i % 6], .14) : colors[i % 6],
+          borderWidth: 2, tension: .3, ...dots(s.y.length, colors[i % 6]), fill: area ? (i ? "-1" : "origin") : shaded ? "start" : false }
       : spread  // one spread per group, the same bins, drawn over each other
         ? { label: s.name, data: s.y, backgroundColor: rgba(colors[i % 6], .5), grouped: false, categoryPercentage: 1, barPercentage: .96 }
         : { label: s.name, data: s.y, backgroundColor: rgba(colors[i % 6], .85), borderRadius: 3 });
@@ -184,19 +192,22 @@ function barsCard(title, items, fmt, sub) {
 function forecastCard(a) {
   const fmt = formatter(a.unit), hx = a.x || [], hy = a.y || [], fx = a.forecast_x || [], fy = a.forecast || [];
   const n = hx.length, pad = k => Array(Math.max(0, k)).fill(null);
+  // what happened in the data colour, with its dots and an area under it; what is ahead and its range in green
   const legend = h("div", { class: "legend", html:
-    `<span><i style="background:var(--soft)"></i>Actual</span><span><i class="dash" style="color:var(--data)"></i>Forecast</span>` +
-    `<span><i style="background:color-mix(in srgb,var(--data) 22%,transparent)"></i>80% range</span>` });
+    `<span><i style="background:var(--data)"></i>Actual</span><span><i class="dash" style="color:var(--ok)"></i>Forecast</span>` +
+    `<span><i style="background:color-mix(in srgb,var(--ok) 30%,transparent)"></i>80% range</span>` });
   const { el, body } = card(a.title || "Forecast", `${plural(fx.length, a.x_label || "period")} ahead`, legend);
   const host = plotHost();
   body.append(host);
   plot(host, () => {
-    const c = DATA();
+    const c = DATA(), g = AHEAD();
     return { type: "line", label: a.title, data: { labels: xLabels([...hx, ...fx].map(String)), datasets: [
       { label: "Low", data: [...pad(n), ...(a.low || [])], borderWidth: 0, pointRadius: 0, fill: false, hideInTooltip: true },
-      { label: "Range", data: [...pad(n), ...(a.high || [])], borderWidth: 0, pointRadius: 0, fill: "-1", backgroundColor: rgba(c, .16), hideInTooltip: true },
-      { label: "Actual", data: [...hy, ...pad(fx.length)], borderColor: css("--soft"), borderWidth: 1.6, pointRadius: 0, tension: .3 },
-      { label: "Forecast", data: [...pad(n - 1), ...(n ? [hy[n - 1]] : []), ...fy], borderColor: c, borderWidth: 2.2, borderDash: [6, 4], pointRadius: 0, tension: .3 },
+      { label: "Range", data: [...pad(n), ...(a.high || [])], borderWidth: 0, pointRadius: 0, fill: "-1", backgroundColor: rgba(g, .2), hideInTooltip: true },
+      { label: "Actual", data: [...hy, ...pad(fx.length)], borderColor: c, borderWidth: 2, tension: .3, ...dots(hy.length, c),
+        fill: "start", backgroundColor: fade(c, .2) },
+      { label: "Forecast", data: [...pad(n - 1), ...(n ? [hy[n - 1]] : []), ...fy], borderColor: g, borderWidth: 2.2, borderDash: [6, 4],
+        tension: .3, ...dots(fy.length, g), pointRadius: ctx => ctx.dataIndex < n ? 0 : (fy.length > 40 ? 0 : 3) },
     ] }, options: chartOptions(fmt, { yTitle: a.y_label }) };
   });
   return el;
