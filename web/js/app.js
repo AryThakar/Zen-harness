@@ -7,7 +7,7 @@ import { closeAsk, decision, openAsk } from "./ask.js";
 import { arrange, openFence, readyText } from "./answer.js";
 import { finishAnswer, onDrawn, passagesEl, redrawDiagrams, webSourcesEl } from "./cards.js";
 import { forgetCharts, redrawCharts } from "./charts.js";
-import { attachedCount, closeAsked, closeDrawer, closeFile, drawerOpen, fileOpen, fillDrawer, forgetSent, hooks, offerFollowUps, openDrawer, openItem, point, refreshOpen, sendFiles, sentFiles, takeSent, wireFiles } from "./files.js";
+import { attachedCount, closeAsked, closeDrawer, closeFile, drawerOpen, fileOpen, fillDrawer, forgetSent, hooks, offerFollowUps, openDrawer, openItem, point, refreshOpen, runsChanged, sendFiles, sentFiles, takeSent, wireFiles } from "./files.js";
 import { hooks as mentionHooks, wireMention } from "./mention.js";
 import { hooks as pinHooks, pinsFromZen, renderPins } from "./pins.js";
 import { LOADER, activityEl, loadTools, traceEl } from "./steps.js";
@@ -486,7 +486,7 @@ function renderHello() {
 }
 
 /* ═══ The thread ════════════════════════════════════════════════════════ */
-function clearThread() { forgetCharts(); forgetSent(); thread.replaceChildren(); }
+function clearThread() { forgetCharts(); forgetSent(); thread.replaceChildren(); runsChanged(); }  // its consoles' programs go on: pills
 const nearBottom = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 140;
 function stick(force = false) { if (force || state.stick) scroller.scrollTop = scroller.scrollHeight; }
 scroller.addEventListener("scroll", () => {

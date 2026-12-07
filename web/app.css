@@ -678,6 +678,30 @@ body.fv-full .fv-inner { width: 100%; }
 .ver-when { flex: 1; min-width: 0; }
 .ver-view { flex: 1; min-height: 0; overflow: auto; transition: opacity .15s; }
 .ver-view.reading { opacity: .55; }
+.ver-bar { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+.ver-bar[hidden] { display: none; }
+.ver-seg { display: inline-flex; padding: 2px; border-radius: 9px; background: var(--hover); }
+.ver-seg button { padding: 4px 11px; border-radius: 7px; color: var(--muted); font-size: 12.5px; }
+.ver-seg button.on { background: var(--composer); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+.ver-said { color: var(--soft); }
+.ver-said b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.ver-said .add { color: var(--ok); }
+.ver-said .del { color: var(--red); }
+/* a diff (diff.js): line numbers before and after, a sign, the line; removed red, added green, as git shows it */
+.diff { min-width: max-content; min-height: 100%; padding: 8px 0 24px; background: var(--editor);
+  font: 12.5px/1.65 "Google Sans Code", Consolas, monospace; --dials: normal; }
+.dl { display: flex; white-space: pre; }
+.dn { flex: none; width: 3.6em; padding-right: 8px; text-align: right; color: var(--gutter); user-select: none; font-variant-numeric: tabular-nums; }
+.ds { flex: none; width: 1.6em; text-align: center; user-select: none; color: var(--soft); }
+.dt { flex: 1; padding-right: 24px; color: var(--ink); tab-size: 4; }
+.dl.add { background: color-mix(in srgb, var(--ok) 15%, transparent); }
+.dl.add .ds { color: var(--ok); }
+.dl.del { background: color-mix(in srgb, var(--red) 14%, transparent); }
+.dl.del .ds { color: var(--red); }
+.dl.del .dt { color: color-mix(in srgb, var(--ink) 80%, var(--red)); }
+.dl.gap { width: 100%; padding: 3px 0 3px calc(7.2em + 16px); text-align: left; font: inherit; color: var(--soft);
+  background: color-mix(in srgb, var(--hover) 70%, transparent); }
+.dl.gap:hover { color: var(--ink); }
 .ver-none { padding: 16px 18px; font-size: 13.5px; }
 .fv-title small { font-size: 12px; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fv-modes { display: flex; padding: 3px; border-radius: 10px; background: var(--hover); }
@@ -849,6 +873,21 @@ body.empty .dock::before { display: none; }
   padding: 4px 4px 4px 16px; background: var(--composer); border-radius: 18px; box-shadow: 0 0 0 1px var(--line);
   font-size: 14px; animation: rise .2s ease-out; }
 .queued[hidden] { display: none; }
+/* programs running out of sight (the file panel closed, the chat left): a pill each, above the box (files.js) */
+.runs { position: relative; z-index: 1; max-width: 768px; margin: 0 auto 8px; display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
+.runs[hidden] { display: none; }
+.run-pill { display: inline-flex; align-items: center; height: 32px; border-radius: 16px; background: var(--composer);
+  box-shadow: 0 0 0 1px var(--line); font-size: 13px; color: var(--muted); animation: rise .2s ease-out; }
+.run-pill-open { display: inline-flex; align-items: center; gap: 7px; height: 100%; padding: 0 4px 0 12px; color: inherit; }
+.run-pill-open b { color: var(--ink); font-weight: 500; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-pill-open span:last-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.run-pill-open:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.run-pill-x { width: 28px; height: 28px; margin-right: 2px; border-radius: 50%; display: grid; place-items: center; color: var(--soft); }
+.run-pill-x:hover { background: var(--hover); color: var(--ink); }
+.run-pill-x svg.i { width: 14px; height: 14px; }
+.run-pill.running .con-dot { background: var(--ok); animation: pulse 1.4s ease-in-out infinite; }
+.run-pill.failed .con-dot { background: var(--red); }
+.run-pill.failed { box-shadow: 0 0 0 1px color-mix(in srgb, var(--red) 55%, var(--line)); }
 .queued-tag { flex: none; font-size: 12.5px; color: var(--soft); }
 .queued-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
 .queued .icon-btn { flex: none; width: 30px; height: 30px; border-radius: 50%; }

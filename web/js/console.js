@@ -9,6 +9,14 @@ import { h, svg } from "./util.js";
 
 const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
+// Every console open now, wherever it is - the file panel's dock, a file's card in the chat - with how it is
+// (el.run: {item, state: running | finished | failed | stopped, t0}). One out of sight keeps its program running (the
+// panel closed, the chat left; the server ends a session after 15 minutes): files.js shows those above the message box.
+export const consoles = new Set();
+const watchers = new Set();
+export const onConsoles = fn => watchers.add(fn);
+const changed = () => watchers.forEach(fn => fn());
+
 // item: the Python file ({id, name}); onEnd(files): what it made or changed, once it ends; onClose(): the console was
 // closed (a program still running is stopped first); onFix(text): a program that ended with an error offers "Ask Zen
 // to fix" - text: the message, the error's last lines in it. el.close() closes it as its ✕ does.
@@ -64,6 +72,8 @@ export function consoleEl(item, { onEnd = () => {}, openFile = null, onClose = (
     clearInterval(tick);
     el.classList.remove("running");
     el.classList.toggle("failed", !d.stopped && d.exit_code !== 0);
+    el.run.state = d.stopped ? "stopped" : d.exit_code === 0 ? "finished" : "failed";
+    changed();
     said.textContent = d.stopped ? `Stopped${d.stopped === "stopped" ? "" : ` - ${d.stopped.replace(/^stopped /, "")}`}`
       : d.exit_code === 0 ? "Finished" : `Ended with an error (exit ${d.exit_code})`;
     time.textContent = `${d.seconds} s`;
@@ -84,6 +94,9 @@ export function consoleEl(item, { onEnd = () => {}, openFile = null, onClose = (
     ended = false; seen = 0; errs = printed = "";
     out.replaceChildren(); made.hidden = true; fix.hidden = true;
     el.className = "console running";
+    el.run = { item, state: "running", t0: performance.now() };
+    consoles.add(el);
+    changed();
     said.textContent = "Running";
     stop.hidden = false; again.hidden = true;
     field.disabled = false; field.placeholder = "Type here, then Enter"; field.value = "";
@@ -117,7 +130,9 @@ export function consoleEl(item, { onEnd = () => {}, openFile = null, onClose = (
     events?.close();
     clearInterval(tick);
     el.remove();
+    consoles.delete(el);
     onClose();
+    changed();
   };
   close.addEventListener("click", () => el.close());
   start();

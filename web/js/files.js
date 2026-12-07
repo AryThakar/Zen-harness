@@ -7,7 +7,8 @@
 
 import { api, itemUrl, KEYS, pngUrl, rowsUrl, send, state, uploadFile } from "./api.js";
 import { chartCard } from "./charts.js";
-import { consoleEl } from "./console.js";
+import { consoleEl, consoles, onConsoles } from "./console.js";
+import { diffView } from "./diff.js";
 import { isPinned, togglePin } from "./pins.js";
 import { openViewer, viewerOpen } from "./viewer.js";
 import { $, confirmDialog, count, ext, escapeHtml, fileSize, fileTile, h, isPicture, load, markdown, noteTile, plural, polish, save, svg, codeBlocks, copyText, toast } from "./util.js";
@@ -127,7 +128,7 @@ export function htmlFrame(text, title, store = null) {
 
 /* ═══ The file panel ════════════════════════════════════════════════════ */
 const fv = { item: null, mode: "preview", text: null, table: null, blob: null, editing: false, draft: "", output: null, versions: [],
-  stamp: null, notice: null, gone: false, pick: null, read: new Map() };  // stamp: the file's time when shown;
+  stamp: null, notice: null, gone: false, pick: null, read: new Map(), verShow: "changes" };  // stamp: the file's time when shown;
 // notice: a line over it; read: the versions' texts read so far (a version never changes)
 export const fileOpen = () => document.body.classList.contains("viewing");
 // The sandbox: a text file the user can change and save, and a Python file they can run
@@ -163,8 +164,7 @@ export async function openItem(item, from, { page = null, keep = false } = {}) {
   close.title = fromDrawer ? "Back to the files (Esc)" : "Close (Esc)";
   close.setAttribute("aria-label", fromDrawer ? "Back to the files" : "Close the file");
   const was = keep ? { mode: fv.mode, editing: fv.editing && !dirty(), output: fv.output, scroll: $("#fvBody").scrollTop } : null;
-  if (!keep) fv.output?.close();  // another file: the console of the one before closes (its program stops)
-  fv.item = item; fv.mode = was?.mode || "preview"; fv.text = fv.table = null; fv.editing = false; fv.output = was?.output || null;
+  fv.item = item; fv.mode = was?.mode || "preview"; fv.text = fv.table = null; fv.editing = false;  // fv.output: the dock's console stays
   fv.versions = []; fv.notice = null; fv.gone = false; fv.pick = null;
   if (!keep) fv.read = new Map();
   fv.stamp = (state.items || []).find(i => i.id === item.id)?.updated_at ?? item.updated_at ?? null;
@@ -186,6 +186,7 @@ export async function openItem(item, from, { page = null, keep = false } = {}) {
     $("#fvTabs").hidden = true;
   }
   document.body.classList.add("viewing");
+  runsChanged();  // the dock's console is in sight again
   try {
     if (kind === "table") {
       fv.table = await api(rowsUrl(item.id));
@@ -402,21 +403,52 @@ function versionsPane(item) {
   const view = h("div", { class: "ver-view" });
   const list = h("div", { class: "ver-list", role: "listbox", "aria-label": "Earlier versions" });
   const draw = text => view.replaceChildren(text == null ? h("p", { class: "muted ver-none" }, "Couldn't read this version.") : editorView(text, lang));
+  // Changes: what the change at that time did - this version against the next one (the file as it is now, for the
+  // newest), removed lines red, added green, as git shows them; Whole version: the file as it was
+  const said = h("span", { class: "ver-said" });
+  const modes = [["changes", "Changes"], ["file", "Whole version"]].map(([m, label]) => {
+    const b = h("button", { type: "button", "data-m": m }, label);
+    b.addEventListener("click", () => { fv.verShow = m; if (shown) pick(shown); });
+    return b;
+  });
+  const bar = h("div", { class: "ver-bar" }, h("div", { class: "ver-seg", role: "group", "aria-label": "Show" }, modes), said);
+  const after = v => { const i = fv.versions.indexOf(v); return i > 0 ? fv.versions[i - 1] : null; };  // null: the file now
+  const now = () => fv.text != null ? Promise.resolve(fv.text)
+    : fetch(itemUrl(item.id)).then(r => r.ok ? r.text() : null).catch(() => null);
+  const render = (v, text, next) => {
+    if (text == null) { said.textContent = ""; draw(null); return; }
+    if (fv.verShow === "changes" && next != null) {
+      const d = diffView(text, next);
+      if (d.el) {
+        said.replaceChildren(`Changed ${when(v.saved)} `, h("b", { class: "add" }, `+${d.added}`), " ", h("b", { class: "del" }, `−${d.removed}`));
+        view.replaceChildren(d.el);
+        return;
+      }
+      said.textContent = "Too many changes to show line by line: the whole version";
+    } else said.textContent = `As it was until ${when(v.saved)}`;
+    draw(text);
+  };
+  let shown = null;
   const pick = v => {
+    shown = v;
     fv.pick = v.version;
     for (const row of list.children) row.classList.toggle("on", row.dataset.v === v.version);
+    for (const b of modes) b.classList.toggle("on", b.dataset.m === fv.verShow);
     download(item, v.version);
+    bar.hidden = !textual;
     if (!textual) {
       view.replaceChildren(h("p", { class: "muted ver-none" }, "No preview for this kind of file: ",
         h("a", { href: versionUrl(item.id, v.version), download: item.name.split("/").pop() }, "download this version")));
       return;
     }
-    if (fv.read.has(v.version)) { draw(fv.read.get(v.version)); return; }  // read already: at once, no jump
+    const changes = fv.verShow === "changes", next = after(v);
+    const nextText = !changes ? null : next ? fv.read.get(next.version) : fv.text;
+    if (fv.read.has(v.version) && (!changes || nextText != null)) { render(v, fv.read.get(v.version), nextText); return; }  // at once, no jump
     view.classList.add("reading");  // the one shown stays, dimmed, till this one is read
-    readVersion(item, v, false).then(text => {
+    Promise.all([readVersion(item, v, false), !changes ? null : next ? readVersion(item, next, false) : now()]).then(([text, then]) => {
       if (fv.pick !== v.version || !view.isConnected) return;
       view.classList.remove("reading");
-      draw(text);
+      render(v, text, then);
     });
   };
   for (const v of fv.versions) {
@@ -424,12 +456,12 @@ function versionsPane(item) {
       h("span", { class: "ver-when" }, h("span", { class: "muted" }, "until "), when(v.saved)), h("span", { class: "muted" }, fileSize(v.bytes)),
       h("button", { class: "btn-s", type: "button", onclick: e => { e.stopPropagation(); restore(item, v); } }, "Restore"));
     row.addEventListener("click", () => pick(v));
-    row.addEventListener("pointerenter", () => readVersion(item, v));  // read ahead: likely the next pick
+    row.addEventListener("pointerenter", () => { readVersion(item, v); if (after(v)) readVersion(item, after(v)); });  // read ahead: likely the next pick
     row.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(v); } });
     list.append(row);
   }
   pick(fv.versions.find(v => v.version === fv.pick) || fv.versions[0]);
-  return h("div", { class: "versions-pane" }, list, view);
+  return h("div", { class: "versions-pane" }, list, bar, view);
 }
 
 async function restore(item, v) {
@@ -488,15 +520,63 @@ async function saveEdit() {
 async function runFile() {
   const item = fv.item;
   if (fv.editing && !await saveEdit()) return;
-  fv.output?.close();
-  const dock = $("#fvDock");
-  fv.output = consoleEl(item, { openFile: f => openItem({ id: f.id, name: f.path, kind: madeKind(f) }),
+  // the dock's console before: the same file's run is run again; another file's program, still running, goes on out
+  // of sight (the pill above the message box shows it)
+  const before = fv.output;
+  if (before) before.run?.state === "running" && before.run.item.id !== item.id ? before.remove() : before.close();
+  const el = consoleEl(item, { openFile: f => openItem({ id: f.id, name: f.path, kind: madeKind(f) }),
     onEnd: files => { if (files.length) hooks.loadItems(); },
-    onClose: () => { fv.output = null; dock.hidden = true; },
     onFix: text => hooks.submit(text) });
-  dock.append(fv.output);
-  if (dock.hidden) { dock.hidden = false; dock.classList.remove("up"); void dock.offsetWidth; dock.classList.add("up"); }
+  dockConsole(el);
 }
+// A console into the panel's dock (it slides up when the dock was closed)
+function dockConsole(el) {
+  const dock = $("#fvDock");
+  if (fv.output && fv.output !== el) fv.output.remove();  // still in the list of consoles: out of sight, not stopped
+  fv.output = el;
+  dock.append(el);
+  if (dock.hidden) { dock.hidden = false; dock.classList.remove("up"); void dock.offsetWidth; dock.classList.add("up"); }
+  runsChanged();
+}
+
+// Programs out of sight - the panel closed, another file's run, the chat left - each a pill above the message box:
+// its file, running for how long or how it ended; a click brings its console back into the dock, ✕ closes it (a
+// running program stops). One that ended and was seen again leaves the pills. (2026-12-07: closing the panel stopped
+// the program; leaving a chat left one running with nothing to say so)
+const seen = el => el.isConnected && (!$("#fvDock").contains(el) || fileOpen());
+let runsTick = null;
+export function runsChanged() {
+  if (fv.output && !consoles.has(fv.output)) fv.output = null;  // closed with its own ✕
+  $("#fvDock").hidden = !$("#fvDock > .console");
+  for (const el of consoles) {
+    if (seen(el) && el.run.state !== "running") el.run.noticed = true;  // how it ended was seen
+    else if (!el.isConnected && el.run.noticed) consoles.delete(el);  // ended, seen, left behind (a chat left): let go
+  }
+  const box = $("#runs"), out = [...consoles].filter(el => !seen(el) && (el.run.state === "running" || !el.run.noticed)).slice(-3);
+  box.hidden = !out.length;
+  box.replaceChildren(...out.map(el => {
+    const { item, state, t0 } = el.run, name = (item.name || item.id).split("/").pop();
+    const said = state === "running" ? `running · ${clock((performance.now() - t0) / 1000)}`
+      : state === "failed" ? "ended with an error" : state === "stopped" ? "stopped" : "finished";
+    const open = h("button", { class: "run-pill-open", type: "button", title: `Show the console of ${item.name}` },
+      h("span", { class: "con-dot", "aria-hidden": "true" }), h("b", {}, name), h("span", {}, said));
+    open.addEventListener("click", () => showConsole(el));
+    const x = h("button", { class: "run-pill-x", type: "button", title: state === "running" ? "Stop it and close its console" : "Close its console",
+      "aria-label": `Close the console of ${item.name}`, html: svg("cross") });
+    x.addEventListener("click", () => el.close());
+    return h("div", { class: `run-pill ${state}` }, open, x);
+  }));
+  const running = out.some(el => el.run.state === "running");
+  if (running && !runsTick) runsTick = setInterval(runsChanged, 1000);
+  if (!running && runsTick) { clearInterval(runsTick); runsTick = null; }
+}
+const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+async function showConsole(el) {
+  if (fv.output !== el || !fileOpen()) await openItem(el.run.item);
+  dockConsole(el);
+  el.querySelector(".con-field")?.focus({ preventScroll: true });
+}
+onConsoles(runsChanged);
 // the console's height: its top edge drags (the code keeps 140px, the console 120px), double-click resets; kept
 function wireDock() {
   const grip = $("#fvDockGrip"), inner = $(".fv-inner"), KEY = "zen.console-h";
@@ -555,7 +635,7 @@ function gridView(columns, rows) {
 const toCsv = t => [t.columns, ...t.rows].map(r => r.map(v => v == null ? "" : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v).join(",")).join("\n") + "\n";
 
 export function closeFile() {
-  fv.output?.close();  // the panel closes with its console (its program stops: nothing runs unseen)
+  queueMicrotask(runsChanged);  // its console's program goes on: the pill above the message box says so
   fv.editing = false; fv.fromDrawer = false; document.body.classList.remove("viewing", "fv-full");
 }
 export async function closeAsked() {  // unsaved edits are asked about first; a file opened from the list goes back to it
