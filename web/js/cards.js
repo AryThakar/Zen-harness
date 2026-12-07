@@ -31,6 +31,9 @@ async function drawMermaid(box, code, failed) {
     const dark = document.documentElement.dataset.theme !== "light";
     mermaid.initialize({ startOnLoad: false, securityLevel: "strict", suppressErrorRendering: true, theme: "base",
       flowchart: { curve: "basis", padding: 14, useMaxWidth: false },  // its own size; the card fits it (app.css .diagram)
+      // the boxes' borders a little firmer than Mermaid's 1px (in the headings' moon colour, below)
+      themeCSS: ".node rect, .node circle, .node ellipse, .node polygon, .node path, rect.actor, .cluster rect, .stateGroup rect, "
+        + ".mindmap-node rect, .mindmap-node path, .mindmap-node circle { stroke-width: 1.6px; }",
       themeVariables: { darkMode: dark, fontFamily: css("--font"), fontSize: "14px", primaryColor: css("--bubble"), primaryTextColor: css("--ink"),
         primaryBorderColor: css("--head"), lineColor: css("--soft"), secondaryColor: css("--surface"), tertiaryColor: css("--surface"),
         edgeLabelBackground: css("--surface") } });

@@ -314,6 +314,7 @@ pre.code { margin: 0; padding: 12px 14px; overflow: auto; font-size: 13px; line-
 @media (prefers-reduced-motion: reduce) { .phase-shade { animation: none; transform: translate(-4px, -4px); } }
 @keyframes spin { to { transform: rotate(360deg); } }
 .timer { color: var(--soft); font-variant-numeric: tabular-nums; }
+.act-head .say.shimmer { font-weight: 520; }  /* the live status a touch firmer, as the words around it */
 .shimmer, .step.run > .step-title > .step-label, .sub.run > .step-title {
   background: linear-gradient(90deg, var(--soft) 0%, var(--ink) 50%, var(--soft) 100%); background-size: 200% 100%;
   -webkit-background-clip: text; background-clip: text; color: transparent; animation: shine 2s linear infinite; }
@@ -1439,10 +1440,11 @@ img.fav { object-fit: contain; }
    the model places each piece with one line and answer.js lays it out - headings in lime, pictures beside
    the words, wide or as a gallery, videos as rows, the weather, charts and pages without a box, stat tiles, tips; the
    sources under the answer as one slim row of chips */
-/* headings in the moon's white - a lavender tint of Zen's mark, quiet beside the body text (chosen 2026-12-07 over
-   lime, ice, frost, pearl, wheat and champagne); diagrams draw their borders in it too (cards.js) */
-:root { --head: #e7e3f8; }
-:root[data-theme="light"] { --head: #3b3470; }
+/* headings in the moon's white - a lavender tint of Zen's mark, a step deeper than its palest (chosen 2026-12-07 over
+   lime, ice, frost, pearl, wheat, champagne, warm moons and three other depths); diagrams draw their borders in it too
+   (cards.js) */
+:root { --head: #e5dffd; }
+:root[data-theme="light"] { --head: #3b3079; }
 .answer h1, .answer h2, .answer h3 { color: var(--head); }
 .answer h1.title { font-size: 26px; line-height: 1.25; margin: 0 0 6px; letter-spacing: -.02em; }
 /* the headings in the font's display cut: its optical size for big text, a lighter weight, a little tighter (chosen
