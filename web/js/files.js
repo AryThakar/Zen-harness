@@ -384,7 +384,7 @@ function show() {
     body.append(htmlFrame(fv.text, item.name, `${state.ws.id}:${item.id}`));
     status = ["HTML", "runs here", "no network"];
   }
-  const mode = versions ? "Restore keeps the current one too" : fv.editing ? "Editing" : editable(item) && !fv.gone ? "Edit to change it" : "View only";
+  const mode = versions ? "Restore can be undone" : fv.editing ? "Editing" : editable(item) && !fv.gone ? "Edit to change it" : "View only";
   $("#fvStatus").innerHTML = status.filter(Boolean).map(s => `<span>${escapeHtml(s)}</span>`).join("") + `<span>${mode}</span>`;
 }
 
