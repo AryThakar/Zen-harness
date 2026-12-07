@@ -1437,8 +1437,10 @@ img.fav { object-fit: contain; }
    the model places each piece with one line and answer.js lays it out - headings in lime, pictures beside
    the words, wide or as a gallery, videos as rows, the weather, charts and pages without a box, stat tiles, tips; the
    sources under the answer as one slim row of chips */
-:root { --head: #bef264; }
-:root[data-theme="light"] { --head: #4d7c0f; }
+/* headings in the moon's white - a lavender tint of Zen's mark, quiet beside the body text (chosen 2026-12-07 over
+   lime, ice, frost, pearl, wheat and champagne); diagrams draw their borders in it too (cards.js) */
+:root { --head: #e7e3f8; }
+:root[data-theme="light"] { --head: #3b3470; }
 .answer h1, .answer h2, .answer h3 { color: var(--head); }
 .answer h1.title { font-size: 24px; line-height: 1.25; margin: 0 0 6px; letter-spacing: -.01em; }
 .answer .sub-line { color: var(--soft); margin: -2px 0 14px; font-size: 14.5px; }

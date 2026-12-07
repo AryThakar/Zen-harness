@@ -32,7 +32,7 @@ async function drawMermaid(box, code, failed) {
     mermaid.initialize({ startOnLoad: false, securityLevel: "strict", suppressErrorRendering: true, theme: "base",
       flowchart: { curve: "basis", padding: 14, useMaxWidth: false },  // its own size; the card fits it (app.css .diagram)
       themeVariables: { darkMode: dark, fontFamily: css("--font"), fontSize: "14px", primaryColor: css("--bubble"), primaryTextColor: css("--ink"),
-        primaryBorderColor: css("--data"), lineColor: css("--soft"), secondaryColor: css("--surface"), tertiaryColor: css("--surface"),
+        primaryBorderColor: css("--head"), lineColor: css("--soft"), secondaryColor: css("--surface"), tertiaryColor: css("--surface"),
         edgeLabelBackground: css("--surface") } });
     await mermaid.parse(code);  // first: a failed render leaves Mermaid's error picture in the page
     const { svg: drawing } = await mermaid.render(`mmd-${++seq}`, code);
