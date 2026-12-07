@@ -13,6 +13,11 @@
 
 [How it works](docs/ARCHITECTURE.md) · [Evals](docs/EVALS.md) · [The model on Kaggle](kaggle/)
 
+<a href="docs/demo.mp4"><img src="docs/images/teaser.webp" width="880" alt="Zen at work: a data question answered with a forecast chart, a message sent while it works joining the job, an answer citing a PDF's pages, a game built and played"></a>
+
+<sub>Real answers from the real model; only its working time is fast-forwarded, and the screen says so.
+<a href="docs/demo.mp4">The 80-second demo</a> adds a photo read, memory and the trace of how an answer ran.</sub>
+
 </div>
 
 Zen is a personal assistant on an open model you run yourself - **Qwen 4 35B-A3B** on a free Kaggle notebook. It
@@ -39,11 +44,29 @@ claim about how well it works is measured.
 - **Builds things that run** - with Playwright MCP installed, every page or game it writes is tried in a headless
   browser (opened, clicked, keys pressed) and it sees its screenshot before calling it ready; you can run a Python
   program yourself and type into it.
+- **Understands pictures** - send a photo (a receipt, a chart, a screenshot) and ask about it.
+- **Reports you can hand on** - Word documents and slides built from its findings, charts included.
+- **Remembers you** - your standing wishes and what it learns go in a memory file (`agent.md`) that every chat of the
+  project reads; you can open and edit it.
 - **Weather and pictures** - weather and air quality for a place; pictures made from a description.
-- **Asks before acting** - deleting, downloading and changing your own files wait for your click.
+- **Asks before acting** - deleting, downloading and changing your own files wait for your click; when data reads
+  two ways, it asks which, with what each reading gives.
 - **Every change can be undone** - each change to a file (the agent's, yours, a script's) keeps the copy before it;
   restore any of the last 10 from the file viewer.
+- **Shows how every answer ran** - its steps, each one's time and time to first token, the tokens, how much of the
+  prompt came from the cache, and the prompt version it ran on.
 - **You choose how hard it thinks** - Low, High or Max, per message.
+
+## See it work
+
+Every picture is the real app on the real model; each feature was done through the page and checked against the
+server's own data before it went here.
+
+| | | |
+|---|---|---|
+| ![A café's sales: a forecast with its 80% range, its key numbers and how it was checked](docs/images/data.webp) **Ask your data** - a forecast with its range and the backtest behind it | ![A second message, sent while the job runs, shown in the conversation as the job goes on](docs/images/steering.webp) **Write while it works** - "which weekday is busiest?" joins the job | ![An answer citing the handbook's pages, the passages open and the PDF at page 2](docs/images/documents.webp) **Answers say the page** - the passages behind them, the PDF opened there |
+| ![A neon snake game Zen wrote, open and being played](docs/images/game.webp) **Builds things that run** - written, tried in a headless browser, played here | ![A permission card: delete expenses.md? Allow or Don't allow](docs/images/approval.webp) **Asks before acting** - a delete waits for your click | ![Zen asks how the dates are written, each option with the April count it gives](docs/images/question.webp) **Asks when data reads two ways** - each reading's answer on its button |
+| ![How this answer ran: ten model steps with their times, first tokens, prompts, cache and speed](docs/images/trace.webp) **How it ran** - every step, its first token, the cache | ![A receipt photo, its total and the costliest item read from it](docs/images/picture.webp) **Understands pictures** - a receipt's total, read from the photo | ![agent.md open: the note it just kept, with its earlier version](docs/images/memory.webp) **Remembers you** - the note it kept, in a file you can edit |
 
 ## How it works
 

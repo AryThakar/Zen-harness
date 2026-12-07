@@ -199,6 +199,20 @@ CSP with no network). `viewer.js`, `ask.js`, `pins.js`, `mention.js`, `console.j
 14. ~~**Three eval faults**~~ - repeats sharing one search index; a forecast question that read two ways; a forecast
     grader that took a year for a sales figure. Each fixed, each with a grader test.
 
+### Found by doing every README claim through the page - done 2026-12-07
+15. ~~**A message sent while the agent worked stopped the job**~~ - the README's headline feature. The server's
+    steering was tested and the eval measured the model taking a steer in, but both inject the message directly; the
+    page kept v1's rule that Enter while busy means Stop, so the steering path in `submit()` was never reached. Now
+    words in the box are sent (they join the job) and an empty box's button stops; the button shows which.
+16. ~~**A running program's code went out of view**~~ - the editor filled the panel, so as the console opened below
+    it a short file scrolled away: the program ran with no code to be seen. A running file's code is now only as tall
+    as it is.
+17. ~~**An answer's key number was cut off**~~ - a stat tile clipped a long value ("$43,016 – $..."): values now
+    wrap, like their labels.
+How they were found: a headless browser driven over the DevTools protocol did each claim as a user would - typing,
+clicking cards, choosing files - and each check read its verdict from the server's data. 11 of 11 pass; the rest of
+that pass's failures were the checking script's own.
+
 ### Verified
 - The tools and the agent on the real model: the eval run of 2026-12-06 ([EVALS.md](EVALS.md)), every report tied to
   prompt version `p-fb159d38f9`. v1's search re-ranking figure (its script not here) is not quoted; v2 measures its

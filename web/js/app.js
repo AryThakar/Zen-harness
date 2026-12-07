@@ -843,8 +843,9 @@ async function submit(text) {
 async function steerTurn(text) {
   input.value = "";
   autosize();
+  updateComposer();
   try { await send("POST", `/chats/${state.chat.id}/steer`, { text, level: level() }); }
-  catch (e) { toast(e.message, true); input.value = text; }
+  catch (e) { toast(e.message, true); input.value = text; updateComposer(); }
 }
 // The thinking level the user chose (v2: Low, High or Max), kept between visits
 const level = () => $("#level")?.value || "low";
@@ -971,21 +972,25 @@ function detach() {  // leaving the chat: its turn goes on, and opening the chat
 function setBusy(busy) {
   state.busy = busy;
   document.body.classList.toggle("busy", busy);
-  $("#sendBtn").title = busy ? "Stop" : "Send";
-  $("#sendBtn").setAttribute("aria-label", busy ? "Stop" : "Send");
   updateComposer();
 }
 function updateComposer() {
-  $("#sendBtn").disabled = state.uploading || (!state.busy && !input.value.trim() && !attachedCount());
+  const btn = $("#sendBtn"), joins = state.busy && !state.pending && !!input.value.trim();
+  btn.disabled = state.uploading || (!state.busy && !input.value.trim() && !attachedCount());
+  btn.classList.toggle("joins", joins);  // busy with words typed: the send arrow, not stop
+  btn.title = !state.busy ? "Send" : joins ? "Send - it joins the work in progress" : "Stop";
+  btn.setAttribute("aria-label", btn.title);
 }
 function autosize() {
   input.style.height = "auto";
   input.style.height = `${Math.min(input.scrollHeight, 200)}px`;
   input.style.overflowY = input.scrollHeight > 200 ? "auto" : "hidden";  // a scrollbar only when it really overflows
 }
+// While a turn works, words in the box are sent - they join the turn (steer) - and an empty box's button stops it
+// (2026-12-06: Enter stopped the turn whatever the box held, so a message sent mid-job never reached it)
 composer.addEventListener("submit", e => {
   e.preventDefault();
-  if (state.pending && input.value.trim()) submit(input.value);
+  if (input.value.trim() && (state.pending || state.busy)) submit(input.value);
   else if (state.busy) stopTurn();
   else submit(input.value);
 });

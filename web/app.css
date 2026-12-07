@@ -728,6 +728,9 @@ body.fv-full .fv-wide .a { transform: rotate(180deg); }
 .fv-tab .dot { width: 8px; height: 8px; border-radius: 2px; }
 .editor { position: relative; display: flex; min-height: 100%; background: var(--editor); font: 13px/1.7 "Google Sans Code", Consolas, monospace;
   --dials: normal; }
+/* a program running: its code only as tall as it is, so the console sits right under it (2026-12-06: a 2-line file
+   filled the panel and scrolled out of view as the console opened - the program ran with no code to be seen) */
+.fv-body:has(> .console) > .editor { min-height: 0; }
 .gutter { flex: none; padding: 12px 14px 24px 18px; text-align: right; color: var(--gutter); user-select: none; white-space: pre;
   font-variant-numeric: tabular-nums; }
 .editor pre { flex: 1; margin: 0; padding: 12px 24px 24px 6px; overflow: visible; white-space: pre; color: var(--ink); tab-size: 4; }
@@ -1137,8 +1140,8 @@ body.picking .side, body.picking .main, body.picking .fileview { visibility: hid
 
 /* ---------------------------------------------------------------- the send button doubles as stop */
 .send .stop-ic { display: none; width: 13px; height: 13px; }
-body.busy .send .send-ic { display: none; }
-body.busy .send .stop-ic { display: block; }
+body.busy .send:not(.joins) .send-ic { display: none; }
+body.busy .send:not(.joins) .stop-ic { display: block; }
 body.busy .send { opacity: 1 !important; cursor: pointer; }
 
 /* ---------------------------------------------------------------- small screens */
@@ -1385,7 +1388,8 @@ img.fav { object-fit: contain; }
 .answer .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin: 6px 0 16px; clear: both; }
 .answer .stat { display: flex; flex-direction: column; justify-content: center; min-height: 72px; padding: 12px 14px; border-radius: 18px;
   background: var(--surface); box-shadow: var(--shadow); min-width: 0; }
-.answer .stat b { font-size: 22px; font-weight: 600; line-height: 1.15; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* the value whole too: a range wraps at its dash rather than lose its end (2026-12-06: "$43,016 – $..." hid the top) */
+.answer .stat b { font-size: 22px; font-weight: 600; line-height: 1.15; color: var(--ink); text-wrap: balance; }
 .answer .stat span { font-size: 12.5px; line-height: 1.35; color: var(--soft); margin-top: 3px; }  /* all of it, never cut */
 
 /* a tip ("> **Tip:** ..."), and a quote from a document with its page */
