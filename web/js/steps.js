@@ -76,6 +76,7 @@ function code(text, lang) {
 }
 const fold = (title, body) => h("details", { class: "fold" }, h("summary", {}, title), body);
 
+const SHORT_TAG = 28;  // a tag this short keeps to one line; a longer one flows on as words do
 // What the step was asked: a run's code (folded), a page's site, a picture's prompt; the rest as tags
 function inputDetail(name, input) {
   if (!input || typeof input !== "object") return null;
@@ -87,7 +88,8 @@ function inputDetail(name, input) {
   const tags = Object.entries(input).filter(([k, v]) => v != null && v !== "" && v !== false && !["title", "content", "mermaid", "options", "allow_text"].includes(k))
     .map(([k, v]) => {
       const text = Array.isArray(v) ? plural(v.length, k.replace(/s$/, "")) : typeof v === "object" ? JSON.stringify(v) : String(v);
-      return h("span", { class: "tag", title: text }, `${k.replace(/_/g, " ")}: ${text.length > 60 ? text.slice(0, 60) + "…" : text}`);
+      const said = `${k.replace(/_/g, " ")}: ${text.length > 220 ? text.slice(0, 220) + "…" : text}`;  // a long one flows on
+      return h("span", { class: said.length <= SHORT_TAG ? "tag short" : "tag", title: text }, said);
     });
   return tags.length ? h("div", { class: "tags" }, tags) : null;
 }
@@ -112,10 +114,19 @@ function evidenceEl(a, titled, shown) {
       a.output ? code(a.output.length > 1500 ? a.output.slice(0, 1500) + "\n…" : a.output) : null,
       a.errors ? h("div", { class: "step-note err" }, a.errors.trim().split("\n").at(-1)) : null);
   }
-  if (a.type === "sources") {
-    const names = [...new Set((a.items || []).map(i => i.source || i.title || host(i.url || "")))];
+  if (a.type === "sources") {  // one capsule a file, its pages together ("handbook.pdf · p. 100 · 122"), not one a page
+    const files = new Map();
+    for (const i of a.items || []) {
+      const said = i.source || i.title || host(i.url || ""), m = /^(.*?) \((?:page|p\.)\s*(\d+)[^)]*\)$/i.exec(said);
+      const name = m ? m[1] : said;
+      if (!files.has(name)) files.set(name, new Set());
+      if (m) files.get(name).add(Number(m[2]));
+    }
     return h("div", {}, title(a.query ? `Searched for “${a.query}”` : "Found sources"),
-      h("div", { class: "tags" }, names.slice(0, 6).map(n => h("span", { class: "tag" }, n))));
+      h("div", { class: "tags" }, [...files].slice(0, 6).map(([name, pages]) => {
+        const said = pages.size ? `${name} · p. ${[...pages].sort((x, y) => x - y).join(" · ")}` : name;
+        return h("span", { class: said.length <= SHORT_TAG ? "tag short" : "tag", title: name }, said);
+      })));
   }
   return null;
 }

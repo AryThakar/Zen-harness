@@ -114,7 +114,7 @@ function drawChart(a) {
     const c = DATA();
     if (a.chart === "scatter") {
       return { type: "scatter", label: a.title, data: { datasets: [{ label: a.y_label || "y", data: x.map((v, i) => ({ x: v, y: y[i] })),
-               pointRadius: x.length > 300 ? 2 : 3.5, backgroundColor: rgba(c, .6) }] },
+               pointRadius: x.length > 300 ? 2 : 3.5, backgroundColor: rgba(c, .78) }] },
                options: chartOptions(fmt, { xNumeric: true, xTitle: a.x_label, yTitle: a.y_label }) };
     }
     if (a.chart === "histogram" || a.chart === "bar") {

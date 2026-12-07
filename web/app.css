@@ -45,7 +45,7 @@
   --bg: #000; --bg-base: #000; --grain: none; --side: #0b0b0b; --side-base: #0b0b0b;
   --surface: #0f0f0f; --bubble: #1a1a1a; --composer: #121212; --code: #0b0b0b;
   --line: rgba(255,255,255,.11); --hover: rgba(255,255,255,.07); --active: rgba(255,255,255,.12);
-  --shadow: 0 0 0 1px rgba(255,255,255,.09); --bar-b: #9a9a9a;
+  --shadow: 0 0 0 1px rgba(255,255,255,.09); --bar-b: #b4b4b4;  /* the bars' silver, bright enough on black */
   /* the top bar's capsule in the message box's tone, flat, with the panels' hairline edge (its grain read as grey haze) */
   --matte: rgba(18,18,20,.86); --matte-edge: rgba(255,255,255,.09); --matte-grain: none;
 }
@@ -343,6 +343,15 @@ pre.code { margin: 0; padding: 12px 14px; overflow: auto; font-size: 13px; line-
 .quote { margin-top: 5px; padding: 1px 0 1px 10px; border-left: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); color: var(--muted); }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .tag { font-size: 12px; padding: 2px 9px; border-radius: 999px; background: var(--hover); color: var(--muted); }
+/* a step's own words (its query, its page): one capsule that flows as text - a long one goes on to the next line, the
+   break square and the ends round, in a faint tint of the moon (2026-12-07: a big bubble, cut off at 60 characters) */
+.step .tags { display: block; line-height: 1.95; }
+.step .tags > span.tag { display: inline; margin-right: 6px; padding: 3px 10px; font-size: 12.5px;
+  -webkit-box-decoration-break: slice; box-decoration-break: slice; overflow-wrap: anywhere;
+  background: color-mix(in srgb, var(--moon-a) 11%, transparent); color: color-mix(in srgb, var(--moon-a) 30%, var(--muted)); }
+.step .tags > span.tag.short { white-space: nowrap; }
+:root[data-theme="light"] .step .tags > span.tag { background: color-mix(in srgb, var(--moon-b) 8%, transparent);
+  color: color-mix(in srgb, var(--moon-b) 45%, var(--muted)); }
 .step pre.code { margin-top: 6px; padding: 8px 12px; border-radius: 10px; background: var(--code); box-shadow: 0 0 0 1px var(--line); font-size: 12.5px; }
 .subs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 8px; }
 .sub { padding: 8px 12px; border-radius: 12px; background: var(--hover); font-size: 13.5px; }
@@ -394,7 +403,8 @@ pre.code { margin: 0; padding: 12px 14px; overflow: auto; font-size: 13px; line-
   margin-top: 16px; font-size: 13.5px; }
 .hbars .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink-2, var(--ink)); }
 .lane { display: flex; align-items: center; gap: 8px; min-width: 0; height: 22px; box-shadow: inset 1px 0 var(--line); }
-.lane i { flex: none; height: 14px; width: calc((100% - 60px) * var(--p, 0)); border-radius: 0 4px 4px 0; background: var(--bar-b);
+.lane i { flex: none; height: 14px; width: calc((100% - 60px) * var(--p, 0)); border-radius: 0 4px 4px 0;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--bar-b) 72%, #fff), var(--bar-b));  /* a soft sheen, not flat grey */
   transition: width .6s cubic-bezier(.2, .8, .2, 1); }
 .lane .val { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .lane { container-type: inline-size; }
