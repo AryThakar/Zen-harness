@@ -176,6 +176,13 @@ def start(ws: Workspace, path: str) -> Session:
     return session
 
 
+def running(ws: Workspace) -> list[Session]:
+    """The workspace's programs running now, oldest first: a page that reloaded follows them again."""
+    with _guard:
+        return sorted((s for s in _sessions.values() if s.ws.root == ws.root and not s.ended and s.proc is not None),
+                      key=lambda s: s.started)
+
+
 def get(session_id: str, ws: Workspace) -> Session:
     session = _sessions.get(session_id)
     if session is None or session.ws.root != ws.root:

@@ -24,6 +24,7 @@ import json
 import mimetypes
 import re
 import shutil
+import time
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request, Response, UploadFile
@@ -248,7 +249,7 @@ def messages(chat_id: str, request: Request) -> dict:
     chat = _chat_row(request, chat_id)
     ws, _ = parts.workspace(chat["workspace"])
     return {"chat": _chat(parts, chat), "messages": display(parts.store, chat_id, ws),
-            "running": parts.main.running(chat_id)}
+            "running": parts.main.running(chat_id), "running_for": parts.main.running_for(chat_id)}
 
 
 @router.get("/chats/{chat_id}/traces")
@@ -773,6 +774,15 @@ def item_console(ws_id: str, path: str, request: Request) -> dict:
     except ToolError as exc:
         raise HTTPException(422, exc.message) from exc
     return {"session": session.id, "name": session.path}
+
+
+@router.get("/workspaces/{ws_id}/consoles")
+def consoles(ws_id: str, request: Request) -> list[dict]:
+    """The programs running in the project now, for a page that reloaded (or the app, reopened): each one's session,
+    its file and how long it has run."""
+    ws, _ = _ws(request, ws_id)
+    now = time.monotonic()
+    return [{"session": s.id, "path": s.path, "seconds": round(now - s.started, 1)} for s in console.running(ws)]
 
 
 def _session(request: Request, ws_id: str, session_id: str) -> console.Session:

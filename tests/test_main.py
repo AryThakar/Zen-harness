@@ -199,9 +199,10 @@ def test_one_message_waits_to_join_and_can_be_taken_back(tmp_path):
     assert s.main.steer(chat, "also by region") and s.main.queued(chat) == ["also by region"]
     assert not s.main.steer(chat, "and by month")  # one at a time: the page shows it, and ✕ takes it back
     assert s.main.unsteer(chat) == ["also by region"] and s.main.queued(chat) == []
+    assert s.main.running_for(chat) >= 0  # a page that comes now starts its clock where the turn's is
     gate.set()
     assert s.main.idle(chat, 10)
-    assert s.reply() == "alone" and "steer" not in s.kinds()
+    assert s.reply() == "alone" and "steer" not in s.kinds() and s.main.running_for(chat) is None
     assert s.main.unsteer(chat) == []  # nothing waits now
 
 

@@ -286,10 +286,6 @@ pre.code { margin: 0; padding: 12px 14px; overflow: auto; font-size: 13px; line-
 .act-head[aria-expanded="true"] .chev { transform: rotate(90deg); }
 .part.folded > .flow > :is(.steps, .answer.said) { display: none; }
 .part.folded > .act-head { margin-bottom: 6px; }
-/* while the model thinks: its latest thought, faded, under the head (live only) */
-.thought { margin: -8px 0 10px 26px; font-size: 13px; line-height: 1.5; color: var(--soft); opacity: .8; white-space: nowrap;
-  overflow: hidden; text-overflow: ellipsis; }
-.thought[hidden] { display: none; }
 /* while the model thinks with nothing else moving: a small moon where the next thing will come */
 .tail { display: flex; margin: 2px 0 10px; }
 .tail[hidden] { display: none; }
@@ -338,6 +334,10 @@ pre.code { margin: 0; padding: 12px 14px; overflow: auto; font-size: 13px; line-
 .sub.off .step-title::before { background: var(--soft); }
 .step.run::before { background: var(--accent); box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--accent-wash); animation: pulse 1.4s ease-in-out infinite; }
 .step-title { color: var(--ink); font-weight: 450; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+/* a step's line flows as words: a long file name breaks inside it and the arrow comes right after its last word
+   (2026-12-07: the arrow fell to a line of its own) */
+.step > .step-title { display: block; overflow-wrap: anywhere; }
+.steps.done .step.more > .step-title::after { display: inline-block; margin: 0 0 2px 10px; vertical-align: middle; }
 .step-note { margin-top: 3px; font-size: 13px; color: var(--soft); }
 .step-note.err { color: var(--red); }
 .quote { margin-top: 5px; padding: 1px 0 1px 10px; border-left: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); color: var(--muted); }
@@ -676,7 +676,7 @@ body.fv-full .fv-inner { width: 100%; }
 .ver-row:hover { background: var(--hover); }
 .ver-row.on { background: var(--hover); box-shadow: inset 2px 0 0 var(--accent); }
 .ver-when { flex: 1; min-width: 0; }
-.ver-view { flex: 1; min-height: 0; overflow: auto; transition: opacity .15s; }
+.ver-view { flex: 1; min-height: 0; overflow: auto; background: var(--editor); transition: opacity .15s; }  /* the editor's, to the foot */
 .ver-view.reading { opacity: .55; }
 .ver-bar { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
 .ver-bar[hidden] { display: none; }
@@ -883,10 +883,11 @@ body.empty .dock::before { display: none; }
 .run-pill.group .run-pill-open { pointer-events: none; }
 .runs[hidden] { display: none; }
 .run-pill { flex: none; display: inline-flex; align-items: center; height: 32px; border-radius: 16px; background: var(--composer);
-  box-shadow: 0 0 0 1px var(--line); font-size: 13px; color: var(--muted); animation: rise .2s ease-out; }
+  box-shadow: 0 0 0 1px var(--line); font-size: 13px; color: var(--muted); }
+.run-pill.new { animation: rise .2s ease-out; }  /* once, as it comes: never again as its clock runs */
 .run-pill-open { display: inline-flex; align-items: center; gap: 7px; height: 100%; padding: 0 4px 0 12px; color: inherit; }
 .run-pill-open b { color: var(--ink); font-weight: 500; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.run-said { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.run-said { display: inline-block; min-width: 4.4ch; font-variant-numeric: tabular-nums; white-space: nowrap; }  /* the clock's width holds */
 .run-pill-open:hover b { text-decoration: underline; text-underline-offset: 3px; }
 .run-pill-x { width: 28px; height: 28px; margin-right: 2px; border-radius: 50%; display: grid; place-items: center; color: var(--soft); }
 .run-pill-x:hover { background: var(--hover); color: var(--ink); }

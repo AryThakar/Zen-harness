@@ -174,6 +174,18 @@ def test_the_console_runs_a_program_the_user_types_into(setup):
     assert "Hello, Ary" in w.entry("hello.py")["meta"]["console"]["session"]  # kept, so Zen can read it
 
 
+def test_a_page_that_reloads_finds_the_programs_still_running(setup):
+    client, parts, models, ws, chat = setup
+    base = f"/assistant/workspaces/{ws['id']}"
+    upload(client, ws, "wait.py", b"input('Go? ')\n", "text/x-python")
+    session = client.post(f"{base}/items/wait.py/console").json()["session"]
+    running = client.get(f"{base}/consoles").json()
+    assert [(r["session"], r["path"]) for r in running] == [(session, "wait.py")] and running[0]["seconds"] >= 0
+    client.post(f"{base}/console/{session}/stop")
+    events(client, f"{base}/console/{session}")  # to its end
+    assert client.get(f"{base}/consoles").json() == []
+
+
 def test_the_weather_shows_where_the_answer_places_it():
     """The weather card is the step's (its readings) and shows in the answer only where it places ![..](weather) - no
     longer a card of its own between the words (the design agreed 2026-12-05)."""

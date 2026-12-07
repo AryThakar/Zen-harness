@@ -28,22 +28,43 @@ export const LOADER = '<svg class="loader" viewBox="0 0 24 24" aria-hidden="true
 const size = n => n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
 // the file it writes by name, or code, and how far it got (lines; characters for one long line); a call with nothing
 // long in it - a search - is the model still thinking, as far as the user can tell
+// - by the field being written now: a file's words, an edit's, code (2026-12-07: a read naming a chart file showed
+// "Writing" it)
 const composing = d => {
   const far = d.lines > 1 ? ` · ${plural(d.lines, "line")}` : d.chars > 400 ? ` · ${size(d.chars)} characters` : "";
-  if (d.file) return `Writing ${d.file.split("/").pop()}${far}…`;
+  const file = d.file?.split("/").pop();
+  if (d.field === "content" && file) return `Writing ${file}${far}…`;
+  if (["old_text", "new_text"].includes(d.field) && file) return `Editing ${file}${far}…`;
   if (d.field === "code") return `Writing code${far}…`;
   return "Thinking…";
 };
-// The model's thinking, live: the sentence it is on (and the one before, while that one has just begun), plain and
-// cut to the line's width from the front - the newest words stay in view
-function musing(text, width) {
-  const plain = text.replace(/[*_`#>|]+/g, "").replace(/\s+/g, " ").trim();
-  const parts = plain.split(/(?<=[.!?:])\s+/).filter(Boolean);
-  let line = parts.at(-1) || "";
-  if (line.length < 40 && parts.length > 1) line = `${parts.at(-2)} ${line}`;
-  const room = Math.max(24, Math.floor(width / 6.6));
-  return line.length > room ? `…${line.slice(line.length - room + 1).replace(/^\S*\s/, "")}` : line;
+// What the model is about to do, in a few words, from its thinking: the last thing it says it will do ("Let me check
+// the CSV columns first" - "Checking the CSV columns"), else nothing (the head stays "Thinking…"). Not its thoughts
+// themselves (2026-12-07: the raw thinking under the head was too much to read; "Thinking…" alone, too little).
+const INTENT = /(?:^|[.!?:]\s+|\n)\s*(?:(?:ok(?:ay)?|so|now|first|next|then|alright|right|great|good)[,.]?\s+)*(?:let me|let's|i(?:'ll| will| need to| should| want to| have to| must|'m going to| am going to)|we(?:'ll| need to| should))\s+(?:also\s+|now\s+|first\s+|quickly\s+|just\s+|then\s+)?([a-z]+(?:-[a-z]+)?)\b((?:[^.!?\n]|\.(?=\S))*)(?=[.!?](?:\s|$)|\n)/gi;  // whole sentences only, not one half-written
+const SKIP = new Set(["be", "do", "say", "answer", "respond", "reply", "go", "keep", "try", "start"]);  // say nothing of what's next
+const IRREGULAR = { see: "seeing", use: "using", make: "making", write: "writing", take: "taking", give: "giving", have: "having",
+  compare: "comparing", combine: "combining", create: "creating", update: "updating", calculate: "calculating", die: "dying" };
+const ing = v => IRREGULAR[v] || (v.endsWith("ie") ? `${v.slice(0, -2)}ying`
+  : /[^aeiouy]e$/.test(v) ? `${v.slice(0, -1)}ing`
+  : /^[^aeiou]*[aeiou][bdgmnprt]$/.test(v) && v.length <= 4 ? `${v}${v.at(-1)}ing` : `${v}ing`);
+const gerund = v => v.includes("-") ? v.replace(/[a-z]+$/, ing) : ing(v);  // double-check: double-checking
+const DANGLING = /\s+(?:the|a|an|to|and|or|of|in|on|for|with|that|this|if|whether|from|by|at|as|it|its|my|our|your|first|second|next|last|latest|new|other|both|each|some|all|more)$/i;
+export function intent(thinking) {
+  let found = null;
+  for (const m of thinking.replace(/[*_`#>|"“”]+/g, "").matchAll(INTENT)) found = m;
+  if (!found) return "";
+  const verb = found[1].toLowerCase();
+  if (SKIP.has(verb)) return "";
+  // its first action only, to where the sentence turns (and, a colon, before, which...)
+  let rest = found[2].split(/,|;|:| - | — |\(| and | so | because | since | before | after | while | when | which | to make sure| to see| to check/)[0]
+    .replace(/\bthe user's\b/gi, "your").replace(/\bthe user\b/gi, "you").replace(/\s+/g, " ").trim();
+  rest = rest.split(" ").slice(0, 6).join(" ");
+  while (DANGLING.test(` ${rest}`) && rest) rest = rest.replace(/\s*\S+$/, "");
+  const said = `${gerund(verb)}${rest ? ` ${rest}` : ""}`;
+  return said.length > 52 ? `${said.slice(0, 51).replace(/\s+\S*$/, "")}` : said.charAt(0).toUpperCase() + said.slice(1);
 }
+const SAY_EVERY = 1800;  // ms: a new phrase at most this often - read, not flickered
 // rounded first: 239.6 s is "4m 00s", not "3m 60s"
 const clock = t => { const s = Math.round(t); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`; };
 const timer = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
@@ -150,7 +171,7 @@ export function traceEl(traces) {
 // flow: the reply's blocks in order (app.js) - a step goes into the list of steps just above, or starts a new list
 // after the model's words or a card.
 // The reply's head, on top, is the turn's one status: while it works, the moon, what it does now and a timer - Thinking
-// (with its latest thought, faded, under it), Reading the context, the step by name (Reading titanic.csv, Searching the
+// (or what it is about to do, in a few words: Checking the CSV columns), Reading the context, the step by name (Reading titanic.csv, Searching the
 // web), Writing dino.py · 120 lines while a call is written, Writing (the answer), Waiting for your answer - and when it
 // is done, "Worked for 2m 26s · 6 steps" (2026-12-07: "Thinking…"/"Working…" for minutes read as stuck). A click on it
 // shows or hides the work - the steps and the words written between them - in place; what the turn made (files,
@@ -164,26 +185,34 @@ export function activityEl(flow) {
   const head = h("button", { class: "act-head live", type: "button", "aria-expanded": "true" },
     h("span", { class: "spin", html: LOADER }), say, time, h("span", { class: "chev-wrap", html: svg("chev", "i chev") }));
   const tail = h("div", { class: "tail", hidden: true, html: LOADER, "aria-hidden": "true" });
-  // under the head while the model thinks: its latest thought, faded (live only - a saved chat has no such line)
-  const thought = h("div", { class: "thought", hidden: true, "aria-hidden": "true" });
-  let thinking = "", thinkingNow = true, thoughtFrame = 0;  // the head begins at "Thinking…"
-  const showThought = () => {
-    thoughtFrame = 0;
-    const on = live && thinkingNow && !!thinking.trim() && waitStart == null;
-    thought.hidden = !on;
-    if (on) thought.textContent = musing(thinking, thought.clientWidth || head.clientWidth || 480);
+  // while the model thinks, what it is about to do (intent): the head's words, a new phrase at most every SAY_EVERY
+  let thinking = "", thinkingNow = true, phrase = "", phraseAt = 0, phraseTimer = 0;  // the head begins at "Thinking…"
+  const sayIntent = () => {
+    phraseTimer = 0;
+    if (!live || !thinkingNow || waitStart != null) return;
+    const now = intent(thinking.slice(-900));
+    if (!now || now === phrase) return;
+    phrase = now;
+    phraseAt = performance.now();
+    tell(`${now}…`, true);
   };
   // the timer stands still while the turn waits for the user's answer: only Zen's working time counts
-  const t0 = performance.now();
+  let t0 = performance.now();
   let waited = 0, waitStart = null, words = false, live = true, touched = false;
   const unpause = () => { if (waitStart != null) { waited += performance.now() - waitStart; waitStart = null; } };
   const tick = setInterval(() => { time.textContent = timer(((waitStart ?? performance.now()) - t0 - waited) / 1000); }, 1000);
-  const tell = text => {  // the head's words slide to their next state
-    const nowThinking = text === "Thinking…";
-    if (nowThinking !== thinkingNow) { thinkingNow = nowThinking; if (!nowThinking) thinking = ""; showThought(); }
+  const tell = (text, musing = false) => {  // the head's words slide to their next state (musing: still thinking)
+    const nowThinking = musing || text === "Thinking…";
+    if (nowThinking !== thinkingNow || (!musing && nowThinking && phrase)) {  // thinking afresh: what it said before is old
+      thinkingNow = nowThinking; thinking = ""; phrase = "";
+      clearTimeout(phraseTimer); phraseTimer = 0;
+    }
     if (say.textContent === text) return;
+    // a new state slides in; the same one with a new count ("· 36 lines", "· 43%") just changes its words
+    const stem = t => t.split(" · ")[0];
+    const same = stem(say.textContent) === stem(text);
     say.textContent = text;
-    say.classList.remove("swap"); void say.offsetWidth; say.classList.add("swap");
+    if (!same) { say.classList.remove("swap"); void say.offsetWidth; say.classList.add("swap"); }
   };
   const steps = new Map(), lists = [];
   let list = null, composed = null;  // composed: the call main was writing when the turn ended without steps
@@ -250,20 +279,23 @@ export function activityEl(flow) {
     head.classList.remove("live", "waiting");
     say.classList.remove("shimmer");
     thinkingNow = false;
-    showThought();
+    clearTimeout(phraseTimer);
     say.textContent = out.said;
     head.title = out.more;
     sync();
   };
 
   const view = {
-    head, thoughtLine: thought, tail, steps,
+    head, tail, steps,
     // how long this part has worked (the waits for the user's answers left out)
     elapsed: () => ((waitStart ?? performance.now()) - t0 - waited) / 1000,
-    // the model's thinking as it comes: the faded line under "Thinking…"
+    // a turn followed from the middle (the page reloaded): its clock from when it began, not from now
+    since(seconds) { if (seconds > 0) t0 = performance.now() - seconds * 1000; },
+    // the model's thinking as it comes: what it is about to do, a few words in the head
     thought(text) {
+      if (!thinkingNow) return;
       thinking = (thinking + text).slice(-1200);
-      if (thinkingNow && !thoughtFrame) thoughtFrame = requestAnimationFrame(showThought);
+      if (!phraseTimer) phraseTimer = setTimeout(sayIntent, Math.max(250, SAY_EVERY - (performance.now() - phraseAt)));
     },
     // a long prompt being read before the model can go on (new tool results, a big file)
     reading(d) {

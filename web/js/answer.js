@@ -439,7 +439,7 @@ function fileRow(name) {
     const acts = h("div", { class: "acts" });
     if (/\.py$/i.test(item.name)) {
       acts.append(btn("button", "play", "Run", { type: "button", onclick: () => {
-        row.querySelector(".console")?.remove();
+        row.querySelector(".console")?.close();  // the run before: stopped and let go (not left as a pill)
         below.append(consoleEl(item, { openFile: f => openItem({ id: f.id, name: f.path, kind: madeKind(f) }),
           onFix: text => hooks.submit(text) }));
       } }, true));

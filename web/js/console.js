@@ -21,7 +21,8 @@ const changed = () => watchers.forEach(fn => fn());
 // closed (a program still running is stopped first); onFix(text): a program that ended with an error offers "Ask Zen
 // to fix" - text: the message, the error's last lines in it. el.close() closes it as its ✕ does.
 const FIX_CHARS = 1800;  // the end of what went wrong: the traceback's last lines, where the error is
-export function consoleEl(item, { onEnd = () => {}, openFile = null, onClose = () => {}, onFix = null } = {}) {
+// attach: {session, seconds} - a program already running (the page reloaded): follow it from its start, not run it
+export function consoleEl(item, { onEnd = () => {}, openFile = null, onClose = () => {}, onFix = null, attach = null } = {}) {
   const base = `/workspaces/${state.ws.id}`;
   const said = h("span", { class: "con-state" }, "Starting…");
   const time = h("span", { class: "con-time" });
@@ -94,15 +95,20 @@ export function consoleEl(item, { onEnd = () => {}, openFile = null, onClose = (
     ended = false; seen = 0; errs = printed = "";
     out.replaceChildren(); made.hidden = true; fix.hidden = true;
     el.className = "console running";
-    el.run = { item, state: "running", t0: performance.now() };
+    const was = attach ? attach.seconds * 1000 : 0;
+    el.run = { item, state: "running", t0: performance.now() - was, ws: state.ws.id, session: attach?.session || null };
     consoles.add(el);
     changed();
     said.textContent = "Running";
     stop.hidden = false; again.hidden = true;
     field.disabled = false; field.placeholder = "Type here, then Enter"; field.value = "";
-    try { session = (await send("POST", `${base}/items/${encodeURIComponent(item.id)}/console`)).session; }
-    catch (e) { finish({ exit_code: 1, seconds: 0, stopped: null }); said.textContent = "Couldn't start"; write(e.message, "con-err"); return; }
-    t0 = performance.now();
+    if (attach) { session = attach.session; attach = null; }  // already running: followed from its start
+    else {
+      try { session = (await send("POST", `${base}/items/${encodeURIComponent(item.id)}/console`)).session; }
+      catch (e) { finish({ exit_code: 1, seconds: 0, stopped: null }); said.textContent = "Couldn't start"; write(e.message, "con-err"); return; }
+    }
+    el.run.session = session;
+    t0 = el.run.t0;
     time.textContent = "0:00";
     tick = setInterval(() => { time.textContent = clock((performance.now() - t0) / 1000); }, 1000);
     follow();

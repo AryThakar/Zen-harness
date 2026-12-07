@@ -544,6 +544,21 @@ function dockConsole(el) {
 // running program stops). One that ended and was seen again leaves the pills. (2026-12-07: closing the panel stopped
 // the program; leaving a chat left one running with nothing to say so)
 const seen = el => el.isConnected && (!$("#fvDock").contains(el) || fileOpen());
+// After a reload or the app reopened: the project's programs still running come back - pills, their consoles
+// following each from its start (the server keeps what they printed) (2026-12-07: a reload lost them, running on)
+export async function reattachConsoles() {
+  const ws = state.ws?.id;
+  if (!ws) return;
+  const live = await api(`/workspaces/${ws}/consoles`).catch(() => []);
+  if (state.ws?.id !== ws) return;
+  const known = new Set([...consoles].map(el => el.run?.session));
+  for (const s of live) {
+    if (known.has(s.session)) continue;
+    const item = (state.items || []).find(i => i.id === s.path) || { id: s.path, name: s.path, kind: "file" };
+    consoleEl(item, { attach: s, openFile: f => openItem({ id: f.id, name: f.path, kind: madeKind(f) }),
+      onEnd: files => { if (files.length) hooks.loadItems(); }, onFix: text => hooks.submit(text) });
+  }
+}
 let runsTick = null, runsOpen = false;
 const pills = new Map();  // console -> its pill
 const group = h("button", { class: "run-pill group", type: "button" }, h("span", { class: "run-pill-open" },
@@ -556,7 +571,8 @@ export function runsChanged() {
     if (seen(el) && el.run.state !== "running") el.run.noticed = true;  // how it ended was seen
     else if (!el.isConnected && el.run.noticed) consoles.delete(el);  // ended, seen, left behind (a chat left): let go
   }
-  const box = $("#runs"), out = [...consoles].filter(el => !seen(el) && (el.run.state === "running" || !el.run.noticed)).slice(-3);
+  const box = $("#runs"), out = [...consoles].filter(el => el.run.ws === state.ws?.id && !seen(el)
+    && (el.run.state === "running" || !el.run.noticed));
   box.hidden = !out.length;
   // each pill made once and kept - only its words change as its clock runs (2026-12-07: made again every second, its
   // rise played again: the pill shook)
@@ -570,10 +586,12 @@ export function runsChanged() {
       open.addEventListener("click", () => showConsole(el));
       const x = h("button", { class: "run-pill-x", type: "button", "aria-label": `Close the console of ${item.name}`, html: svg("cross") });
       x.addEventListener("click", () => el.close());
-      pills.set(el, Object.assign(h("div", { class: "run-pill" }, open, x), { said, x }));
+      const pill = Object.assign(h("div", { class: "run-pill new" }, open, x), { said, x });
+      pill.addEventListener("animationend", () => pill.classList.remove("new"), { once: true });  // its rise plays once
+      pills.set(el, pill);
     }
     const pill = pills.get(el);
-    pill.className = `run-pill ${state}`;
+    for (const s of ["running", "finished", "failed", "stopped"]) pill.classList.toggle(s, s === state);
     // short, so several keep to one row: the clock while it runs (the dot pulses), else how it ended; the rest on hover
     const took = clock((performance.now() - t0) / 1000);
     pill.said.textContent = state === "running" ? took : state === "failed" ? "error" : state === "stopped" ? "stopped" : "done";
@@ -588,7 +606,8 @@ export function runsChanged() {
   const longest = out.filter(el => el.run.state === "running").map(el => performance.now() - el.run.t0).sort((x, y) => y - x)[0];
   group.querySelector(".run-said").textContent = longest != null ? clock(longest / 1000) : "ended";
   group.querySelector("b").textContent = `${out.length} programs`;
-  group.className = `run-pill group ${longest != null ? "running" : out.some(el => el.run.state === "failed") ? "failed" : "finished"}`;
+  const groupState = longest != null ? "running" : out.some(el => el.run.state === "failed") ? "failed" : "finished";
+  for (const s of ["running", "finished", "failed"]) group.classList.toggle(s, s === groupState);
   group.title = runsOpen ? "Fold the list" : out.map(el => (el.run.item.name || "").split("/").pop()).join(", ");
   box.classList.toggle("open", many && runsOpen);
   const shown = !many ? out.map(el => pills.get(el)) : runsOpen ? [...out.map(el => pills.get(el)), group] : [group];

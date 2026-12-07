@@ -7,7 +7,7 @@ import { closeAsk, decision, openAsk } from "./ask.js";
 import { arrange, openFence, readyText } from "./answer.js";
 import { finishAnswer, onDrawn, passagesEl, redrawDiagrams, webSourcesEl } from "./cards.js";
 import { forgetCharts, redrawCharts } from "./charts.js";
-import { attachedCount, closeAsked, closeDrawer, closeFile, drawerOpen, fileOpen, fillDrawer, forgetSent, hooks, offerFollowUps, openDrawer, openItem, point, refreshOpen, runsChanged, sendFiles, sentFiles, takeSent, wireFiles } from "./files.js";
+import { attachedCount, closeAsked, closeDrawer, closeFile, drawerOpen, fileOpen, fillDrawer, forgetSent, hooks, offerFollowUps, openDrawer, openItem, point, reattachConsoles, refreshOpen, runsChanged, sendFiles, sentFiles, takeSent, wireFiles } from "./files.js";
 import { hooks as mentionHooks, wireMention } from "./mention.js";
 import { hooks as pinHooks, pinsFromZen, renderPins } from "./pins.js";
 import { LOADER, activityEl, loadTools, traceEl } from "./steps.js";
@@ -330,6 +330,7 @@ async function selectWorkspace(id) {
   $("#projectName").textContent = state.ws.name;
   closeFile();
   await Promise.all([loadChats(), loadItems()]);
+  reattachConsoles();  // its programs still running (the page reloaded, or the app reopened): back as pills
   const saved = [place().get("chat"), load(KEYS.chat)].find(c => c && state.chats.some(x => x.id === c));
   if (saved) await openChat(saved);
   else newChat();
@@ -411,7 +412,7 @@ async function openChat(id, again = false) {
     // chat is drawn as saved with its last reply kept open, and the turn's stream goes on in it
     const view = replay(rows, data.chat, data.running);
     if (data.running && view) {
-      view.follow();
+      view.follow(data.running_for);
       run(`/chats/${id}/stream`, null, view);
     }
   }
@@ -575,7 +576,7 @@ function assistantView() {
   const newPart = () => {
     flow = h("div", { class: "flow" });
     activity = activityEl(flow);
-    root.insertBefore(h("div", { class: "part" }, activity.head, activity.thoughtLine, flow, activity.tail), foot);
+    root.insertBefore(h("div", { class: "part" }, activity.head, flow, activity.tail), foot);
     parts++;
   };
   root.append(foot);
@@ -591,7 +592,7 @@ function assistantView() {
   const searched = new Map();  // this reply's search results: a source its words name joins the Sources row
   root.pages = () => [...web.values(), ...searched.values()];
   const weathers = [];  // the weather tool's readings: shown where the answer places them (![..](weather))
-  let finished = false, traceBtn = null;
+  let finished = false, traceBtn = null, followed = false;  // followed: a turn the page came to in the middle
   // How the reply ran (the server's trace of each part of the turn): one small button beside the answer's
   // copy and read-aloud, opening the developer's view
   const traceButton = () => {
@@ -685,7 +686,7 @@ function assistantView() {
       fresh = true;
       stick();
     },
-    thought(text) { activity.thought(text); },  // the model's thinking, live: the faded line under the head
+    thought(text) { activity.thought(text); },  // the model's thinking, live: what it is about to do, in the head
     reading(d) { activity.reading(d); },  // a long prompt being read
     composing(d) { activity.composing(d); },  // a call being written: its size grows on the status line
     toolStart(d) {
@@ -740,8 +741,10 @@ function assistantView() {
       view.follow();
     },
     // a saved reply whose turn still runs: it goes on live from here (opened mid-answer, or after an answer)
-    follow() {
+    follow(seconds) {  // seconds: how long the turn has worked already (the page came in the middle)
       streaming = true;
+      followed = true;
+      activity.since(seconds);
       activity.running("Thinking…");
     },
     finish(final, timing) {
@@ -755,7 +758,8 @@ function assistantView() {
       }
       const answer = latest();
       blocks.forEach(b => { paint(b); finishAnswer(b.el); });  // only once finished: a half-written diagram would fail to draw
-      const worked = activity.finish(partSeconds(timing?.seconds ?? traceSeconds()), !!answer);
+      // its time: the live run's, a saved turn's (its trace), or - followed from the middle - its own clock
+      const worked = activity.finish(partSeconds(timing?.seconds ?? traceSeconds() ?? (followed ? activity.elapsed() : null)), !!answer);
       // the Sources row: the pages read, and the search results the answer names as its sources (2026-12-06: an answer
       // from search results alone - "[Source: Britannica]" - had no Sources row, and read as if the AI forgot it)
       const named = sourcesNamed(words(), [...searched.values()]).filter(p => !web.has(p.url));
@@ -980,8 +984,8 @@ async function run(path, body, view) {
       else if (event === "stats") view.stats(data);
       else if (event === "checking") view.checking();
       else if (event === "question") { ended = true; closedBy = event; state.pending = { ...data, view }; view.ask(data); }  // the stream ends here; the answer's request streams the rest
-      else if (event === "done") { ended = true; closedBy = event; view.finish(data.answer, timing()); }
-      else if (event === "stopped") { ended = true; closedBy = event; view.stop(timing()); }
+      else if (event === "done") { ended = true; closedBy = event; view.finish(data.answer, body === null ? null : timing()); }  // followed: its own clock
+      else if (event === "stopped") { ended = true; closedBy = event; view.stop(body === null ? null : timing()); }
       else if (event === "error") { ended = true; closedBy = event; view.error(data.message); }
     }
     // the part of the turn that just ended has its trace stored by now

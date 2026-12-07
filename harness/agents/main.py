@@ -130,6 +130,12 @@ class Main:
         loop = self._loops.get(chat_id)
         return bool(loop and loop.active and not loop.waiting)
 
+    def running_for(self, chat_id: str) -> float | None:
+        """How long the chat's running turn has worked so far, in seconds (a page that follows it from now on)."""
+        loop = self._loops.get(chat_id)
+        started = self._traces.get(loop.active, {}).get("started") if loop and loop.active else None
+        return round(time.time() - started, 1) if started else None
+
     def waiting(self, chat_id: str) -> dict | None:
         """The card a paused turn waits on ({turn, card}), or None."""
         loop = self._loops.get(chat_id)
