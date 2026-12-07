@@ -10,8 +10,10 @@ import { h, svg } from "./util.js";
 const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 // item: the Python file ({id, name}); onEnd(files): what it made or changed, once it ends; onClose(): the console was
-// closed (a program still running is stopped first)
-export function consoleEl(item, { onEnd = () => {}, openFile = null, onClose = () => {} } = {}) {
+// closed (a program still running is stopped first); onFix(text): a program that ended with an error offers "Ask Zen
+// to fix" - text: the message, the error's last lines in it. el.close() closes it as its ✕ does.
+const FIX_CHARS = 1800;  // the end of what went wrong: the traceback's last lines, where the error is
+export function consoleEl(item, { onEnd = () => {}, openFile = null, onClose = () => {}, onFix = null } = {}) {
   const base = `/workspaces/${state.ws.id}`;
   const said = h("span", { class: "con-state" }, "Starting…");
   const time = h("span", { class: "con-time" });
@@ -21,6 +23,8 @@ export function consoleEl(item, { onEnd = () => {}, openFile = null, onClose = (
   const stop = button("stop", "Stop", "Stop the program");
   const again = button("play", "Run again", "Run it again from the start");
   again.hidden = true;
+  const fix = button("chat", "Ask Zen to fix", "Send Zen the error, to fix the program");
+  fix.hidden = true;
   const close = h("button", { class: "icon-btn con-close", type: "button", title: "Close the console",
     "aria-label": `Close the console for ${item.name}`, html: svg("cross") });
   const out = h("pre", { class: "con-out", role: "log", "aria-live": "polite", "aria-label": `${item.name}: what it prints` });
@@ -30,10 +34,10 @@ export function consoleEl(item, { onEnd = () => {}, openFile = null, onClose = (
   const made = h("div", { class: "tags con-files", hidden: true });
   const el = h("div", { class: "console running" },
     h("div", { class: "con-head" }, h("span", { class: "con-dot", "aria-hidden": "true" }), h("b", {}, item.name), said, time,
-      h("span", { class: "con-acts" }, stop, again, close)),
+      h("span", { class: "con-acts" }, fix, stop, again, close)),
     out, form, made);
 
-  let session = null, seen = 0, events = null, tick = null, t0 = 0, ended = false;
+  let session = null, seen = 0, events = null, tick = null, t0 = 0, ended = false, errs = "", printed = "";
   const write = (text, cls) => {
     const stick = out.scrollHeight - out.scrollTop - out.clientHeight < 24;  // keep to the bottom unless scrolled up
     const last = out.lastChild;
@@ -45,8 +49,8 @@ export function consoleEl(item, { onEnd = () => {}, openFile = null, onClose = (
   const follow = () => {
     events = new EventSource(`/assistant${base}/console/${session}?start=${seen}`);
     const on = (type, fn) => events.addEventListener(type, e => { seen++; fn(JSON.parse(e.data)); });
-    on("out", d => write(d.text));
-    on("err", d => write(d.text, "con-err"));
+    on("out", d => { printed = (printed + d.text).slice(-FIX_CHARS); write(d.text); });
+    on("err", d => { errs = (errs + d.text).slice(-FIX_CHARS); write(d.text, "con-err"); });
     on("in", d => write(`› ${d.text}\n`, "con-typed"));
     on("end", finish);
     events.onerror = () => {  // the stream dropped: follow again from where it was, unless it has ended
@@ -67,6 +71,7 @@ export function consoleEl(item, { onEnd = () => {}, openFile = null, onClose = (
     field.placeholder = "It has ended";
     stop.hidden = true;
     again.hidden = false;
+    fix.hidden = !onFix || !!d.stopped || d.exit_code === 0;
     const files = (d.files || []).filter(f => f.id);
     made.hidden = !files.length;
     made.replaceChildren(...files.map(f => openFile
@@ -76,8 +81,8 @@ export function consoleEl(item, { onEnd = () => {}, openFile = null, onClose = (
     onEnd(files);
   }
   async function start() {
-    ended = false; seen = 0;
-    out.replaceChildren(); made.hidden = true;
+    ended = false; seen = 0; errs = printed = "";
+    out.replaceChildren(); made.hidden = true; fix.hidden = true;
     el.className = "console running";
     said.textContent = "Running";
     stop.hidden = false; again.hidden = true;
@@ -100,14 +105,21 @@ export function consoleEl(item, { onEnd = () => {}, openFile = null, onClose = (
   });
   stop.addEventListener("click", () => session && send("POST", `${base}/console/${session}/stop`).catch(() => {}));
   again.addEventListener("click", start);
-  close.addEventListener("click", () => {  // closing never leaves a program running unseen
+  // what went wrong, as the user would paste it: the error's last lines (what it printed, when it wrote no error)
+  fix.addEventListener("click", () => {
+    const tail = (errs.trim() || printed.trim()).split("\n").slice(-30).join("\n");
+    onFix(`Running ${item.name} ended with an error:\n\n${tail}\n\nPlease fix it.`);
+    fix.hidden = true;  // asked once; Run again offers it again if it fails again
+  });
+  el.close = () => {  // closing never leaves a program running unseen
     if (session && !ended) send("POST", `${base}/console/${session}/stop`).catch(() => {});
     ended = true;
     events?.close();
     clearInterval(tick);
     el.remove();
     onClose();
-  });
+  };
+  close.addEventListener("click", () => el.close());
   start();
   return el;
 }

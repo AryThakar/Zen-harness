@@ -20,8 +20,11 @@ A workspace's files and search index live in its own folder: <root>/workspaces/<
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sqlite3
+import stat
+import sys
 import threading
 import uuid
 from datetime import datetime
@@ -46,6 +49,23 @@ NEW_CHAT = "New chat"
 
 def now() -> str:
     return datetime.now().isoformat(timespec="seconds")
+
+
+def remove_tree(folder: Path) -> None:
+    """A folder and everything in it - the user's files too, which are read-only on disk (workspace.py): each one is
+    made writable as the delete reaches it (2026-12-07: a plain rmtree skipped them, so a deleted project left the
+    user's files and its memory behind)."""
+    def writable_then_again(func, path, _exc):
+        try:
+            os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
+            func(path)
+        except OSError:
+            pass  # gone already, or held open: what can go, goes
+
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(folder, onexc=writable_then_again)
+    else:
+        shutil.rmtree(folder, onerror=writable_then_again)
 
 
 class Store:
@@ -100,7 +120,7 @@ class Store:
         self._run("DELETE FROM workspaces WHERE id = ?", (ws_id,))
         folder = self.folder(ws_id).resolve()
         if (self.root / "workspaces").resolve() in folder.parents:  # only ever inside the data folder
-            shutil.rmtree(folder, ignore_errors=True)
+            remove_tree(folder)
         return True
 
     # ------------------------------------------------------------------ chats

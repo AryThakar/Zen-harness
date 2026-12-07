@@ -180,6 +180,88 @@ def test_a_message_sent_while_the_turn_works_joins_it_before_the_next_step(tmp_p
     assert len(s.store.traces(s.chat["id"])) == 1  # one turn, not two
 
 
+def test_one_message_waits_to_join_and_can_be_taken_back(tmp_path):
+    entered, gate = threading.Event(), threading.Event()
+
+    def first(msgs):
+        entered.set()
+        gate.wait(5)
+        return call("read", path="")
+
+    def second(msgs):
+        said = [str(m.get("content")) for m in msgs if m["role"] == "user"]
+        return "joined" if any("by region" in t for t in said) else "alone"
+
+    s = Setup(tmp_path, [first, second])
+    s.say("analyse sales", wait=False)
+    assert entered.wait(5)
+    chat = s.chat["id"]
+    assert s.main.steer(chat, "also by region") and s.main.queued(chat) == ["also by region"]
+    assert not s.main.steer(chat, "and by month")  # one at a time: the page shows it, and ✕ takes it back
+    assert s.main.unsteer(chat) == ["also by region"] and s.main.queued(chat) == []
+    gate.set()
+    assert s.main.idle(chat, 10)
+    assert s.reply() == "alone" and "steer" not in s.kinds()
+    assert s.main.unsteer(chat) == []  # nothing waits now
+
+
+def test_stop_gives_a_waiting_message_back_instead_of_starting_a_turn_with_it(tmp_path):
+    entered = threading.Event()
+
+    def slow(msgs):
+        entered.set()
+        time.sleep(0.3)
+        return call("read", path="")
+
+    s = Setup(tmp_path, [slow, "unused", "unused"])
+    s.say("long one", wait=False)
+    assert entered.wait(5)
+    assert s.main.steer(s.chat["id"], "actually, stop and do X")
+    assert s.main.stop(s.chat["id"]) == ["actually, stop and do X"]
+    assert s.main.idle(s.chat["id"], 10)
+    assert [m["kind"] for m in s.store.messages(s.chat["id"])].count("user") == 1  # no new turn began
+
+
+def test_a_waiting_message_joins_after_the_turns_question_is_answered_not_as_its_answer(tmp_path):
+    entered = threading.Event()
+
+    def asks(msgs):
+        entered.set()
+        time.sleep(0.2)  # the message comes while this step works
+        return call("ask_user", question="Day first or month first?", options=["day", "month"])
+
+    def after(msgs):
+        said = [str(m.get("content")) for m in msgs if m["role"] == "user"]
+        return "with the note" if any("use euros" in t for t in said) else "without it"
+
+    s = Setup(tmp_path, [asks, after])
+    s.say("convert the dates", wait=False)
+    assert entered.wait(5)
+    assert s.main.steer(s.chat["id"], "use euros too")
+    s.waiting()
+    assert s.main.queued(s.chat["id"]) == ["use euros too"]  # still waiting: the question is the user's to answer
+    s.main.answer(s.chat["id"], {"choice": "day"})
+    assert s.main.idle(s.chat["id"], 10)
+    assert s.reply() == "with the note" and s.kinds().count("steer") == 1
+
+
+def test_a_message_that_comes_as_the_turn_ends_starts_the_next_turn(tmp_path):
+    entered, gate = threading.Event(), threading.Event()
+
+    def last(msgs):
+        entered.set()
+        gate.wait(5)
+        return "First answer."
+
+    s = Setup(tmp_path, [last, "Second answer."])
+    s.say("hi", wait=False)
+    assert entered.wait(5)
+    assert s.main.steer(s.chat["id"], "and another thing")  # no step left to join: it starts a turn of its own
+    gate.set()
+    assert s.main.idle(s.chat["id"], 10)
+    assert s.kinds() == ["user", "assistant", "user", "assistant"] and s.reply() == "Second answer."
+
+
 def test_the_last_steps_are_told_how_many_are_left(tmp_path, monkeypatch):
     from harness.agents import main as main_module
     monkeypatch.setattr(main_module, "MAX_ROUNDS", 3)

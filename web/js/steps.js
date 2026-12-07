@@ -26,8 +26,24 @@ export function stepLabel(name, done, input) {
 export const LOADER = '<svg class="loader" viewBox="0 0 24 24" aria-hidden="true"><use href="#phase"/></svg>';
 // A call being written (the model writes a whole file into it - a long one takes minutes; the timer shows it goes on)
 const size = n => n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
-// (a call without a file - a search - is the model still thinking, as far as the user can tell)
-const composing = d => d.file ? `Writing ${d.file}${d.chars > 400 ? ` · ${size(d.chars)} characters` : ""}…` : "Thinking…";
+// the file it writes by name, or code, and how far it got (lines; characters for one long line); a call with nothing
+// long in it - a search - is the model still thinking, as far as the user can tell
+const composing = d => {
+  const far = d.lines > 1 ? ` · ${plural(d.lines, "line")}` : d.chars > 400 ? ` · ${size(d.chars)} characters` : "";
+  if (d.file) return `Writing ${d.file.split("/").pop()}${far}…`;
+  if (d.field === "code") return `Writing code${far}…`;
+  return "Thinking…";
+};
+// The model's thinking, live: the sentence it is on (and the one before, while that one has just begun), plain and
+// cut to the line's width from the front - the newest words stay in view
+function musing(text, width) {
+  const plain = text.replace(/[*_`#>|]+/g, "").replace(/\s+/g, " ").trim();
+  const parts = plain.split(/(?<=[.!?:])\s+/).filter(Boolean);
+  let line = parts.at(-1) || "";
+  if (line.length < 40 && parts.length > 1) line = `${parts.at(-2)} ${line}`;
+  const room = Math.max(24, Math.floor(width / 6.6));
+  return line.length > room ? `…${line.slice(line.length - room + 1).replace(/^\S*\s/, "")}` : line;
+}
 // rounded first: 239.6 s is "4m 00s", not "3m 60s"
 const clock = t => { const s = Math.round(t); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`; };
 const timer = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
@@ -133,26 +149,38 @@ export function traceEl(traces) {
 
 // flow: the reply's blocks in order (app.js) - a step goes into the list of steps just above, or starts a new list
 // after the model's words or a card.
-// The reply's head, on top, is the turn's one status: while it works, the moon, how the turn is (thinking, writing,
-// working, waiting for you) and a timer; when it is done, "Worked for 2m 26s · 6 steps". A click on it shows or hides
-// the work - the steps and the words written between them - in place; what the turn made (files, pictures, pages) and
-// its answer always stay. The work is open while it runs and folds when the answer is done; a stopped or failed turn
-// stays open. Each running step's own row says what it does (its dot pulses, its words shimmer) - the head never repeats
-// it (measured: "Writing 2048.html…" twice, one under the other) - and only while the model thinks, with nothing else
-// moving, a small moon at the end says it is still at work. When the turn ends, every step still running is settled
-// (stopped, or didn't finish): nothing stays live after Stop.
+// The reply's head, on top, is the turn's one status: while it works, the moon, what it does now and a timer - Thinking
+// (with its latest thought, faded, under it), Reading the context, the step by name (Reading titanic.csv, Searching the
+// web), Writing dino.py · 120 lines while a call is written, Writing (the answer), Waiting for your answer - and when it
+// is done, "Worked for 2m 26s · 6 steps" (2026-12-07: "Thinking…"/"Working…" for minutes read as stuck). A click on it
+// shows or hides the work - the steps and the words written between them - in place; what the turn made (files,
+// pictures, pages) and its answer always stay. The work is open while it runs and folds when the answer is done; a
+// stopped or failed turn stays open. Each step's own row keeps what it did; only while the model thinks, with nothing
+// else moving and the head out of view, a small moon at the end says it is still at work. When the turn ends, every
+// step still running is settled (stopped, or didn't finish): nothing stays live after Stop.
 export function activityEl(flow) {
   const say = h("span", { class: "say shimmer" }, "Thinking…");
   const time = h("span", { class: "timer" }, "0:00");
   const head = h("button", { class: "act-head live", type: "button", "aria-expanded": "true" },
     h("span", { class: "spin", html: LOADER }), say, time, h("span", { class: "chev-wrap", html: svg("chev", "i chev") }));
   const tail = h("div", { class: "tail", hidden: true, html: LOADER, "aria-hidden": "true" });
+  // under the head while the model thinks: its latest thought, faded (live only - a saved chat has no such line)
+  const thought = h("div", { class: "thought", hidden: true, "aria-hidden": "true" });
+  let thinking = "", thinkingNow = true, thoughtFrame = 0;  // the head begins at "Thinking…"
+  const showThought = () => {
+    thoughtFrame = 0;
+    const on = live && thinkingNow && !!thinking.trim() && waitStart == null;
+    thought.hidden = !on;
+    if (on) thought.textContent = musing(thinking, thought.clientWidth || head.clientWidth || 480);
+  };
   // the timer stands still while the turn waits for the user's answer: only Zen's working time counts
   const t0 = performance.now();
   let waited = 0, waitStart = null, words = false, live = true, touched = false;
   const unpause = () => { if (waitStart != null) { waited += performance.now() - waitStart; waitStart = null; } };
   const tick = setInterval(() => { time.textContent = timer(((waitStart ?? performance.now()) - t0 - waited) / 1000); }, 1000);
   const tell = text => {  // the head's words slide to their next state
+    const nowThinking = text === "Thinking…";
+    if (nowThinking !== thinkingNow) { thinkingNow = nowThinking; if (!nowThinking) thinking = ""; showThought(); }
     if (say.textContent === text) return;
     say.textContent = text;
     say.classList.remove("swap"); void say.offsetWidth; say.classList.add("swap");
@@ -221,13 +249,27 @@ export function activityEl(flow) {
     }
     head.classList.remove("live", "waiting");
     say.classList.remove("shimmer");
+    thinkingNow = false;
+    showThought();
     say.textContent = out.said;
     head.title = out.more;
     sync();
   };
 
   const view = {
-    head, tail, steps,
+    head, thoughtLine: thought, tail, steps,
+    // how long this part has worked (the waits for the user's answers left out)
+    elapsed: () => ((waitStart ?? performance.now()) - t0 - waited) / 1000,
+    // the model's thinking as it comes: the faded line under "Thinking…"
+    thought(text) {
+      thinking = (thinking + text).slice(-1200);
+      if (thinkingNow && !thoughtFrame) thoughtFrame = requestAnimationFrame(showThought);
+    },
+    // a long prompt being read before the model can go on (new tool results, a big file)
+    reading(d) {
+      if (!live || waitStart != null || words || busy() || !d.total) return;
+      view.running(d.done >= d.total ? "Thinking…" : `Reading the context · ${Math.floor(100 * d.done / d.total)}%`);
+    },
     running(text) { unpause(); head.classList.remove("waiting"); say.classList.add("shimmer"); tell(text); sync(); },
     checking() { view.running("Checking the answer…"); },  // a hidden check sent the model back: say so, not a stuck reply
     // the model's words: flowing (the caret shows the work) or stopped (thinking again)
@@ -251,7 +293,7 @@ export function activityEl(flow) {
       steps.set(d.id, step);
       place(step.el);
       words = false;
-      view.running("Working…");
+      view.running(`${stepLabel(d.name, false, d.input)}…`);  // what it does now, by name: the head is the turn's one status
       return step;
     },
     end(d) {
@@ -297,6 +339,15 @@ export function activityEl(flow) {
       head.hidden = !seconds && !steps.size;  // an old saved answer with no trace: nothing to say
       if (steps.size && answered && !touched) fold(false);
       return { ...out, shown: true };
+    },
+    // The part before a message the user sent while the turn worked (app.js): it ends here as a turn does - its head
+    // says how long it worked and its steps fold - and the work after the message gets a head of its own.
+    // seconds: a saved chat's (from the messages' times); live, its own clock.
+    part(seconds) {
+      const out = summary(seconds ?? view.elapsed(), false);
+      settle("didn't finish", out);
+      if (steps.size && !touched) fold(false);
+      return out;
     },
     // stopped, or failed: it stays open; with no step, a call it was writing says how far it got
     stop(seconds, how = "stopped") {

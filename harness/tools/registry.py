@@ -132,7 +132,9 @@ _add(Tool("run_python", (
     "app's theme: import zen; path = zen.chart('line', x=[...], y=[...], title='...') - line, area, bar, scatter, "
     "histogram or pie; a forecast is zen.chart('forecast', x=..., y=..., forecast_x=..., forecast=..., low=..., "
     "high=...) - then place that path in your reply. Pass code, or file= a .py file to run; input= for a program "
-    "that reads typed input."),
+    "that reads typed input. Programs run without a terminal: input() gets the lines given in input= (in the app the "
+    "user types lines into a file's console); single key presses, curses and screen redraws aren't available - "
+    "something that needs them works as an .html page."),
     _schema([], code=_d("the Python to run", **S), file=_d("a .py file in the workspace to run instead", **S),
             input=_d("what a person would type, one line per input() call", **S),
             timeout=_d(f"seconds: {sandbox.TIME[0]} by default, up to {sandbox.TIME[1]} for long work", **I)),

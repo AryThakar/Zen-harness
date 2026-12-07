@@ -375,6 +375,8 @@ def test_a_file_moves_with_its_versions_and_agent_md_stays(ws):
     out = files.move(ws, "Draft.md", "reports/final.md")
     assert out.result["path"] == "reports/final.md" and not ws.exists("draft.md")
     assert ws.read_bytes("reports/final.md") == b"two" and len(ws.versions("reports/final.md")) == 1
+    assert ws.entry("reports/final.md")["was"] == ["draft.md"]  # an older answer's link to draft.md finds it
+    assert ws.version("reports/final.md", ws.versions("reports/final.md")[0]["version"]) == b"one"
     ws.put("agent.md", b"memory")
     with pytest.raises(ToolError):
         files.move(ws, "agent.md", "old.md")
@@ -446,3 +448,12 @@ def test_a_workspace_from_before_keeps_its_versions_under_the_new_names(ws, tmp_
     next((ws.zen / "versions").iterdir()).rename(old)
     again = Workspace(ws.root)
     assert len(again.versions("reports/q1.md")) == 1 and not old.exists()
+
+
+def test_deleting_a_project_removes_the_users_read_only_files_too(tmp_path):
+    from harness.store import Store
+    store = Store(tmp_path / "data")
+    w = store.create_workspace("p")
+    ws = Workspace(store.folder(w["id"]))
+    ws.put("mine.csv", b"a\n1\n", by="user")  # read-only on disk
+    assert store.delete_workspace(w["id"]) and not store.folder(w["id"]).exists()

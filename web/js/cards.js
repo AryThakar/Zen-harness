@@ -3,7 +3,7 @@
 // "How this answer ran". What an answer places is laid out in answer.js; charts are drawn in charts.js.
 
 import { iconUrl, state } from "./api.js";
-import { openItem } from "./files.js";
+import { itemNamed, openItem } from "./files.js";
 import { cell, codeBlocks, css, h, host, svg } from "./util.js";
 
 const stickHooks = [];
@@ -150,12 +150,19 @@ export function passagesEl(items) {
       const was = open?.chip === chip;
       open?.panel.remove(); open?.chip.classList.remove("on"); open?.chip.setAttribute("aria-expanded", "false"); open = null;
       if (was) return;
-      const item = (state.items || []).find(i => (i.name || "").toLowerCase() === f.name.toLowerCase());
+      const item = itemNamed(f.name);
       const name = item ? h("button", { class: "passage-file", type: "button", onclick: () => openItem(item, null, { page: Number(f.pages[0]) || null }) }, f.name)
         : h("b", {}, f.name);
-      const panel = h("div", { class: "passage" }, name, f.texts.slice(0, 4).map(t =>
-        h("p", {}, t.page ? h("span", { class: "pg" }, `p. ${t.page}`) : null, t.text || "")));
+      // each passage in 3 lines; a click shows the rest (2026-12-07: whole paragraphs of a PDF filled the reply)
+      const panel = h("div", { class: "passage" }, name, f.texts.slice(0, 4).map(t => {
+        const p = h("p", { class: "clamp" }, t.page ? h("span", { class: "pg" }, `p. ${t.page}`) : null, t.text || "");
+        p.addEventListener("click", () => { if (p.classList.contains("long")) p.classList.toggle("clamp"); });
+        return p;
+      }));
       wrap.append(panel);
+      requestAnimationFrame(() => panel.querySelectorAll("p.clamp").forEach(p => {
+        if (p.scrollHeight > p.clientHeight + 2) { p.classList.add("long"); p.title = "Show all of it"; }
+      }));
       chip.classList.add("on");
       chip.setAttribute("aria-expanded", "true");
       open = { chip, panel };

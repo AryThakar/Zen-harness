@@ -40,6 +40,7 @@ DEFAULT_SLOT_TOKENS = 84_224  # the approved notebook's slot, until /props says
 MARGIN = 256                  # tokens kept back from the reply's room
 MIN_REPLY = 1_024             # the least room a reply is given, even when the prompt is near the slot's end
 CALL_EVENT_CHARS = 400        # a tool call being written: an event every this many characters
+CALL_START = 240              # ... with its first characters: where the arguments name the file
 GATEWAY = {502, 504, *range(520, 531)}  # the router's or Cloudflare's "can't reach the model" (an HTML page)
 SENT_KEYS = {"role", "content", "tool_calls", "tool_call_id", "reasoning_content", "name"}
 STRAY_CALL = re.compile(r"<tool_call>.*?(?:</tool_call>|$)", re.DOTALL)
@@ -264,7 +265,10 @@ class ModelClient:
                         call["arguments"] += d.function.arguments or ""
                     if on_event and len(call["arguments"]) - told.get(d.index, -CALL_EVENT_CHARS) >= CALL_EVENT_CHARS:
                         told[d.index] = len(call["arguments"])
-                        on_event("call", {"name": call["name"], "chars": len(call["arguments"])})
+                        # its start (the page reads the file it writes from it) and its lines so far
+                        on_event("call", {"name": call["name"], "chars": len(call["arguments"]),
+                                          "start": call["arguments"][:CALL_START],
+                                          "lines": call["arguments"].count("\\n")})  # JSON's \n
                 finish = choice.finish_reason or finish
         calls = [ToolCall(c["id"] or f"call_{i}_{int(time.time() * 1000)}", c["name"], c["arguments"])
                  for i, c in sorted(partial.items())]

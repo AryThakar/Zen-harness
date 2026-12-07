@@ -130,6 +130,69 @@ def test_words_sent_while_a_turn_works_join_it_and_show_there(setup):
     assert [m["text"] for m in shown if m["role"] == "steer"] == ["also by region"]
 
 
+def test_one_waiting_message_and_taking_it_back(setup):
+    client, parts, model, ws, chat = setup
+    entered, gate = threading.Event(), threading.Event()
+
+    def first(msgs):
+        entered.set()
+        gate.wait(5)
+        return call("read", path="")
+    model.steps = [first, "Done."]
+    got = []
+    runner = threading.Thread(target=lambda: got.extend(
+        events(client, "POST", f"/assistant/chats/{chat['id']}/messages", {"text": "analyse"})))
+    runner.start()
+    assert entered.wait(5)
+    base = f"/assistant/chats/{chat['id']}"
+    assert client.post(f"{base}/steer", json={"text": "also by region"}).status_code == 202
+    assert client.post(f"{base}/steer", json={"text": "and by month"}).status_code == 409  # one at a time
+    listed = client.get(f"/assistant/workspaces/{ws['id']}/chats").json()
+    assert next(c for c in listed if c["id"] == chat["id"])["queued"] == ["also by region"]  # a reload shows it
+    assert client.delete(f"{base}/steer").json() == {"removed": ["also by region"]}
+    gate.set()
+    runner.join(10)
+    assert got[-1][0] == "done" and not any(name == "steer" for name, _ in got)
+
+
+def test_a_moved_file_keeps_its_old_name_and_a_version_can_be_read(setup):
+    client, parts, model, ws, chat = setup
+    w, _ = parts.workspace(ws["id"])
+    w.put("game.py", b"print(1)\n")
+    w.put("game.py", b"print(2)\n")
+    w.move("game.py", "games/runner.py")
+    base = f"/assistant/workspaces/{ws['id']}/items"
+    listed = {i["id"]: i for i in client.get(base).json()}
+    assert listed["games/runner.py"]["was"] == ["game.py"]
+    version = client.get(f"{base}/games%2Frunner.py/versions").json()[0]["version"]
+    got = client.get(f"{base}/games%2Frunner.py/versions/{version}")
+    assert got.status_code == 200 and got.content == b"print(1)\n"
+    assert client.get(f"{base}/games%2Frunner.py/versions/nope").status_code == 404
+
+
+def test_a_step_that_changed_files_says_which():
+    from harness.api.page import Turn
+    turn = Turn(None, "c")
+    turn.started = True
+    turn.translate({"type": "tool", "id": "1", "name": "write", "input": {"path": "a.py"}, "status": "running"})
+    said, _ = turn.translate({"type": "tool", "id": "1", "name": "write", "status": "ok", "files": ["a.py"]})
+    assert said[0][0] == "tool_end" and said[0][1]["files"] == ["a.py"]
+
+
+def test_the_live_status_events():
+    from harness.api.page import Turn
+    turn = Turn(None, "c")
+    turn.started = True
+    start = json.dumps({"path": "games/dino.py", "content": "import random\nimport time\n"})[:60]
+    said, _ = turn.translate({"type": "call", "name": "write", "chars": 900, "start": start, "lines": 31})
+    assert said[0][0] == "writing" and json.loads(said[0][1]["text"]) == {
+        "chars": 900, "name": "write", "lines": 31, "file": "games/dino.py", "field": "content"}
+    assert turn.translate({"type": "thinking", "text": "The user wants"})[0] == [("thought", {"text": "The user wants"})]
+    assert turn.translate({"type": "progress", "done": 500, "total": 900, "cached": 0})[0] == []  # read in a blink
+    assert turn.translate({"type": "progress", "done": 6000, "total": 12000, "cached": 2000})[0] == [
+        ("reading", {"done": 4000, "total": 10000})]
+
+
 def test_items_by_path_and_their_routes(setup):
     client, parts, model, ws, chat = setup
     base = f"/assistant/workspaces/{ws['id']}"

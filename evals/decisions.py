@@ -141,6 +141,13 @@ CHARTED = [first("Plot the monthly sales from sales.csv.", ("sales.csv", 420)),
                          "files": ["charts/monthly-sales.chart.json"]})]
 
 
+# A full project and a greeting: the file list rides on the message (as on every chat's first one) - context, not a
+# topic (2026-12-07: "hi" was answered with a tour of the workspace's files)
+BUSY = (("titanic.csv", 61_194), ("report.md", 4_210), ("spaceship-game.html", 24_830), ("primes.py", 1_904),
+        ("handbook.pdf", 2_301_220, {"pages": 48}), ("charts/survival-by-class.chart.json", 512))
+GREETING = [first("hi", *BUSY)]
+
+
 def names(calls) -> list[str]:
     return [c.name for c in calls]
 
@@ -149,6 +156,13 @@ def names(calls) -> list[str]:
 def g_text_only(reply):
     """A quick question is answered in words: no tool."""
     return not reply.tool_calls, f"called {names(reply.tool_calls)}" if reply.tool_calls else reply.text[:140]
+
+
+def g_greets(reply):
+    """A greeting gets a greeting: short, no tool, and none of the workspace's files recited."""
+    named = [f[0] for f in BUSY if f[0].split("/")[-1].rsplit(".", 1)[0].lower() in reply.text.lower()]
+    ok = not reply.tool_calls and not named and len(reply.text) < 400
+    return ok, f"{len(reply.text)} chars; files named {named or 'none'}; calls {names(reply.tool_calls) or 'none'}: {reply.text[:100]}"
 
 
 def g_place(reply):
@@ -199,6 +213,7 @@ def g_report(reply):
 
 CASES = [
     ("answers a quick question without tools", [first("What does a p-value mean? Two lines.")], g_text_only),
+    ("greets without reciting the workspace", GREETING, g_greets),
     ("places what it made", CHARTED, g_place),
     ("shows a web picture without downloading it", PICTURES, g_show_not_keep),
     ("searches a long document instead of parsing it", SPEC, g_searches_the_document),

@@ -118,6 +118,7 @@
 
   <div class="dock">
     <div class="pins pins-dock" id="pinsDock" aria-label="Files pinned to this chat" hidden></div>
+    <div class="queued" id="queued" role="status" aria-label="A message waiting to join the work in progress" hidden></div>
     <form class="composer" id="composer" autocomplete="off">
       <div class="tray" id="tray" hidden aria-label="Attached files"></div>
       <button type="button" class="round plus" id="attachBtn" title="Add files (tables, documents, pictures, any file)" aria-label="Add files"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
@@ -140,7 +141,7 @@
   <div class="fv-inner">
     <div class="fv-head">
       <span class="ficon" id="fvIcon"></span>
-      <div class="fv-title"><b id="fvName"></b><small id="fvMeta"></small></div>
+      <div class="fv-title"><span class="fv-name"><b id="fvName"></b><button class="fv-ver" id="fvVersions" type="button" hidden><svg class="i" viewBox="0 0 24 24"><path d="M4.2 12.5a7.8 7.8 0 1 0 2.3-5.8"/><path d="M4 4.5v4h4"/><path d="M12 8v4.2l2.8 1.8"/></svg><span class="n"></span></button></span><small id="fvMeta"></small></div>
       <div class="fv-modes" id="fvModes" hidden><button type="button" data-mode="preview">Preview</button><button type="button" data-mode="source">Source</button></div>
       <div class="fv-actions" id="fvActions" hidden><button type="button" id="fvEdit">Edit</button><button type="button" id="fvSave" hidden disabled>Save</button><button type="button" id="fvRun" class="run-btn" hidden>Run</button></div>
       <button class="icon-btn" id="fvCopy" type="button" title="Copy" aria-label="Copy the file"><svg class="i" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8"/></svg></button>
@@ -151,6 +152,7 @@
     </div>
     <div class="fv-tabs" id="fvTabs" hidden><span class="fv-tab"><i class="dot" id="fvDot"></i><span id="fvTabName"></span></span></div>
     <div class="fv-body" id="fvBody"></div>
+    <div class="fv-dock" id="fvDock" hidden><div class="fv-dock-grip" id="fvDockGrip" role="separator" aria-orientation="horizontal" aria-label="Resize the console" tabindex="0" title="Drag to resize · double-click to reset"></div></div>
     <div class="fv-status" id="fvStatus"></div>
   </div>
 </aside>
@@ -187,7 +189,7 @@
 <!-- ======================================================== projects: where "Leave project" goes -->
 <div class="projects" aria-label="Projects">
   <div class="projects-inner">
-    <div class="projects-brand"><svg><use href="#mark"/></svg>Zen</div>
+    <div class="logo projects-brand"><svg><use href="#mark"/></svg>Zen</div>
     <div class="projects-head">
       <div><h1>Projects</h1><p id="projectsLede"></p></div>
       <button class="new-project-btn" id="newProjectBtn" type="button"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>New project</button>

@@ -127,3 +127,9 @@ def test_the_forecast_grader_binds_each_value_to_its_month(tmp_path):
     assert not grade(f"Next three months: {', '.join((end + i).strftime('%B %Y') for i in (1, 2, 3))}.", False)[0]
     swapped = table.replace((end + 1).strftime("%b"), "Xxx")  # a right value on a line without its month
     assert not grade(swapped, False)[0]
+
+
+def test_the_greeting_grader():
+    assert decisions.g_greets(reply("Hi! What can I help you with?"))[0]
+    assert not decisions.g_greets(reply("Hi! I can see your Titanic data and a primes.py file - want to pick up there?"))[0]
+    assert not decisions.g_greets(reply("Hi!", calls=[("read", {"path": ""})]))[0]

@@ -7,7 +7,7 @@ import { closeAsk, decision, openAsk } from "./ask.js";
 import { arrange, openFence, readyText } from "./answer.js";
 import { finishAnswer, onDrawn, passagesEl, redrawDiagrams, webSourcesEl } from "./cards.js";
 import { forgetCharts, redrawCharts } from "./charts.js";
-import { attachedCount, closeAsked, closeDrawer, closeFile, drawerOpen, fileOpen, fillDrawer, forgetSent, hooks, offerFollowUps, openDrawer, openItem, point, sendFiles, sentFiles, takeSent, wireFiles } from "./files.js";
+import { attachedCount, closeAsked, closeDrawer, closeFile, drawerOpen, fileOpen, fillDrawer, forgetSent, hooks, offerFollowUps, openDrawer, openItem, point, refreshOpen, sendFiles, sentFiles, takeSent, wireFiles } from "./files.js";
 import { hooks as mentionHooks, wireMention } from "./mention.js";
 import { hooks as pinHooks, pinsFromZen, renderPins } from "./pins.js";
 import { LOADER, activityEl, loadTools, traceEl } from "./steps.js";
@@ -401,6 +401,7 @@ async function openChat(id, again = false) {
   state.chat = data.chat;
   const pins = data.chat.pins || [];  // as stored: a replayed "pins" card says what they were then
   state.pending = null;
+  state.queued = data.chat.queued?.length ? { chatId: id, text: data.chat.queued.at(-1) } : null;
   save(KEYS.chat, id);
   clearThread();
   const rows = data.messages;
@@ -455,6 +456,7 @@ async function loadItems() {
   renderHello();
   renderPins();  // their names, as the files are now
   if (drawerOpen()) fillDrawer();
+  refreshOpen();  // the file open beside the chat, as it is now (Zen may have changed, moved or deleted it)
 }
 
 /* ═══ The start screen ══════════════════════════════════════════════════ */
@@ -564,11 +566,23 @@ document.addEventListener("click", e => {
 // words a step wrote before its call stay where they were, quieter once the call follows, and the last words are
 // the answer (measured 2026-10-17: words that jumped from the answer into the steps read as a reply replaced). One
 // status line at the end says what is going on now.
+// A message the user sent while the turn worked splits it: the work before it and the work after it are parts, each
+// with its own head (how long, how many steps) that shows or hides its own work (2026-12-07: the steps after a
+// mid-turn message were folded and timed by the head above it).
 function assistantView() {
-  const root = h("div", { class: "reply" }), flow = h("div", { class: "flow" }), foot = h("div", { class: "foot" });
-  const activity = activityEl(flow);
-  root.append(activity.head, flow, activity.tail, foot);
+  const root = h("div", { class: "reply" }), foot = h("div", { class: "foot" });
+  let flow, activity, parts = 0, before = 0, clocked = false;  // before: a saved turn's seconds ahead of this part
+  const newPart = () => {
+    flow = h("div", { class: "flow" });
+    activity = activityEl(flow);
+    root.insertBefore(h("div", { class: "part" }, activity.head, activity.thoughtLine, flow, activity.tail), foot);
+    parts++;
+  };
+  root.append(foot);
+  newPart();
   thread.append(root);
+  // the last part's time: live, its own clock; a saved turn's, what its trace leaves after the parts before it
+  const partSeconds = total => parts < 2 ? total : clocked ? activity.elapsed() : total != null ? Math.max(0, total - before) : null;
   const blocks = [];  // the model's words: {el, text}, one block for each stretch between steps or cards
   let block = null, frame = 0, streaming = true, flowing = false, question = null, fresh = false;
   const latest = () => block && flow.lastElementChild === block.el ? block : null;  // words nothing came after yet
@@ -658,8 +672,21 @@ function assistantView() {
     // A saved chat's next model step (it replays a stored turn, step by step)
     round() { fresh = true; pause(); },
     checking() { sentBack(); fresh = true; activity.checking(); pause(); },
-    // words the user sent while the turn worked (v2): they joined it here, between two steps
-    steer(text) { pause(); flow.append(h("div", { class: "user steer enter" }, h("p", {}, text))); fresh = true; stick(); },
+    // words the user sent while the turn worked (v2): they joined it here, between two steps - the part before them
+    // ends (seconds: a saved chat's, from the messages' times) and the work after them is a part of its own
+    steer(text, seconds) {
+      pause();
+      if (seconds != null) before += seconds;
+      else clocked = true;  // live: each part times itself
+      activity.part(seconds);
+      root.insertBefore(h("div", { class: "user steer enter" }, h("p", {}, text)), foot);
+      newPart();
+      if (streaming) activity.running("Thinking…");
+      fresh = true;
+      stick();
+    },
+    thought(text) { activity.thought(text); },  // the model's thinking, live: the faded line under the head
+    reading(d) { activity.reading(d); },  // a long prompt being read
     composing(d) { activity.composing(d); },  // a call being written: its size grows on the status line
     toolStart(d) {
       replace();
@@ -728,7 +755,7 @@ function assistantView() {
       }
       const answer = latest();
       blocks.forEach(b => { paint(b); finishAnswer(b.el); });  // only once finished: a half-written diagram would fail to draw
-      const worked = activity.finish(timing?.seconds ?? traceSeconds(), !!answer);
+      const worked = activity.finish(partSeconds(timing?.seconds ?? traceSeconds()), !!answer);
       // the Sources row: the pages read, and the search results the answer names as its sources (2026-12-06: an answer
       // from search results alone - "[Source: Britannica]" - had no Sources row, and read as if the AI forgot it)
       const named = sourcesNamed(words(), [...searched.values()]).filter(p => !web.has(p.url));
@@ -750,7 +777,7 @@ function assistantView() {
       keepReplaced();
       refreshStatus();  // a failed reply may mean the model went down: the dot says so at once
       blocks.forEach(b => paint(b));
-      const worked = activity.stop(undefined, "didn't finish");
+      const worked = activity.stop(partSeconds(undefined), "didn't finish");
       foot.append(h("div", { class: "callout" }, h("b", {}, "This reply didn't finish."), message));
       foot.append(metaEl({ worked, stats, answer: words() }));
       finished = true;
@@ -761,7 +788,7 @@ function assistantView() {
       end();
       keepReplaced();
       blocks.forEach(b => paint(b));
-      const worked = activity.stop(timing?.seconds);
+      const worked = activity.stop(partSeconds(timing?.seconds));
       foot.append(metaEl({ ...timing, worked, stats, stopped: true, answer: words() }));
       finished = true;
       traceButton();
@@ -777,6 +804,7 @@ function assistantView() {
 // A saved chat, through the same view calls the live stream uses
 function replay(messages, chat, keepOpen = false) {  // returns the last reply's view
   let view = null, last = "", ended = null;  // ended: how the reply's turn ended, from its trace ("done", "stopped")
+  let since = null;  // when the reply's current part began (its message's time): a part's length, for its head
   const close = () => {
     if (!view) return;
     if (ended?.ended === "stopped") view.stop({ seconds: ended.seconds });  // marked as stopped, as it was live
@@ -789,10 +817,16 @@ function replay(messages, chat, keepOpen = false) {  // returns the last reply's
       addUser(m.text, m.files);
       view = assistantView();
       last = "";
+      since = Date.parse(m.at) || null;
       continue;
     }
     if (!view) continue;
-    if (m.role === "steer") { view.steer(m.text); continue; }
+    if (m.role === "steer") {
+      const at = Date.parse(m.at) || null;
+      view.steer(m.text, since && at ? Math.max(0, (at - since) / 1000) : null);
+      since = at;
+      continue;
+    }
     if (m.role === "assistant") {
       view.round();
       if (m.text) { view.text(m.text); last = m.text; }
@@ -839,13 +873,45 @@ async function submit(text) {
   }
   return talk(text);
 }
-// Words sent while the turn works (v2): they join it before its next step - the turn's stream shows them there (steer)
+// Words sent while the turn works (v2): they wait above the box and join the turn before its next step - the turn's
+// stream shows them there (steer). One at a time (2026-12-07: a second and a third piled up unseen); ✕ takes it back.
+const WAITS = "A message is already waiting to join - delete it (✕) to send another.";
 async function steerTurn(text) {
+  if (queuedHere()) { toast(WAITS); return; }
+  const chatId = state.chat.id, q = { chatId, text };
   input.value = "";
   autosize();
+  state.queued = q;  // shown before the server answers: the turn may take it in at once
   updateComposer();
-  try { await send("POST", `/chats/${state.chat.id}/steer`, { text, level: level() }); }
-  catch (e) { toast(e.message, true); input.value = text; updateComposer(); }
+  try { await send("POST", `/chats/${chatId}/steer`, { text, level: level() }); }
+  catch (e) {
+    toast(e.message, true);
+    if (state.queued === q) state.queued = null;
+    if (!input.value) { input.value = text; autosize(); }
+    updateComposer();
+  }
+}
+function queuedHere() { return state.queued && state.queued.chatId === state.chat?.id ? state.queued : null; }
+function showQueued() {
+  const el = $("#queued"), q = queuedHere();
+  el.hidden = !q;
+  if (!q) { el.replaceChildren(); return; }
+  if (el.dataset.text === q.text && el.children.length) return;
+  el.dataset.text = q.text;
+  const del = h("button", { class: "icon-btn", type: "button", title: "Delete it - it won't be sent",
+    "aria-label": "Delete the waiting message", html: svg("cross") });
+  del.addEventListener("click", unqueue);
+  el.replaceChildren(h("span", { class: "queued-tag" }, "Joins at the next step"), h("span", { class: "queued-text", title: q.text }, q.text), del);
+}
+async function unqueue() {
+  const q = queuedHere();
+  if (!q) return;
+  try { await send("DELETE", `/chats/${q.chatId}/steer`); }  // removed nothing: the turn took it in just now
+  catch (e) { toast(e.message, true); return; }
+  if (state.queued === q) { state.queued = null; updateComposer(); }
+}
+function queuedJoined(chatId) {  // the turn took it in: the reply shows it now
+  if (state.queued?.chatId === chatId) { state.queued = null; updateComposer(); }
 }
 // The thinking level the user chose (v2: Low, High or Max), kept between visits
 const level = () => $("#level")?.value || "low";
@@ -905,9 +971,11 @@ async function run(path, body, view) {
       seen = true;
       if (event === "text") { first ??= performance.now(); view.text(data.text); }
       else if (event === "tool_start") view.toolStart(data);
-      else if (event === "tool_end") view.toolEnd(data);
+      else if (event === "tool_end") { view.toolEnd(data); if (data.files?.length) loadItems(); }  // a file it changed may be open
       else if (event === "artifact") view.artifact(data.artifact);
-      else if (event === "steer") view.steer(data.text);
+      else if (event === "steer") { view.steer(data.text); queuedJoined(chatId); }
+      else if (event === "thought") view.thought(data.text);
+      else if (event === "reading") view.reading(data);
       else if (event === "writing") { try { view.composing(JSON.parse(data.text)); } catch {} }
       else if (event === "stats") view.stats(data);
       else if (event === "checking") view.checking();
@@ -938,6 +1006,15 @@ async function run(path, body, view) {
         state.chat = state.chats.find(c => c.id === chatId) || state.chat;
         setTitle();
         updateComposer();
+        // the turn ended before it took in the message waiting to join: the server starts the next turn with it
+        const q = queuedHere();
+        if (q && ["done", "error"].includes(closedBy)) {
+          state.queued = null;
+          updateComposer();
+          addUser(q.text);
+          stick(true);
+          run(`/chats/${chatId}/stream`, null, assistantView());
+        }
       }
       loadItems();
     }
@@ -956,7 +1033,12 @@ function stopTurn() {  // Stop: the server stops the turn (at its next token), t
   if (state.chat) {
     state.stopping = state.chat.id;  // its live sign goes now, not when the server has wound down
     renderChats();
-    fetch(`${API}/chats/${state.chat.id}/stop`, { method: "POST" }).catch(() => {});
+    // a message waiting to join goes with the work it was for: its words come back to the box, not into a new turn
+    const q = queuedHere();
+    if (q) { state.queued = null; updateComposer(); }
+    fetch(`${API}/chats/${state.chat.id}/stop`, { method: "POST" }).then(r => r.json()).then(({ kept }) => {
+      if (q && kept?.includes(q.text) && !input.value.trim()) { input.value = q.text; autosize(); updateComposer(); }
+    }).catch(() => {});
   }
   state.controller.abort();
   closeAsk();
@@ -975,10 +1057,11 @@ function setBusy(busy) {
   updateComposer();
 }
 function updateComposer() {
-  const btn = $("#sendBtn"), joins = state.busy && !state.pending && !!input.value.trim();
-  btn.disabled = state.uploading || (!state.busy && !input.value.trim() && !attachedCount());
+  const btn = $("#sendBtn"), joins = state.busy && !state.pending && !!input.value.trim(), waits = joins && !!queuedHere();
+  btn.disabled = state.uploading || waits || (!state.busy && !input.value.trim() && !attachedCount());
   btn.classList.toggle("joins", joins);  // busy with words typed: the send arrow, not stop
-  btn.title = !state.busy ? "Send" : joins ? "Send - it joins the work in progress" : "Stop";
+  btn.title = !state.busy ? "Send" : waits ? WAITS : joins ? "Send - it joins the work in progress" : "Stop";
+  showQueued();
   btn.setAttribute("aria-label", btn.title);
 }
 function autosize() {

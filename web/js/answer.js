@@ -12,9 +12,9 @@ import { api, imageUrl, itemUrl, state } from "./api.js";
 import { drawnLate, fileTag } from "./cards.js";
 import { chartCard } from "./charts.js";
 import { consoleEl } from "./console.js";
-import { canView, madeKind, openItem } from "./files.js";
+import { canView, hooks, itemNamed, madeKind, openItem } from "./files.js";
 import { openViewer } from "./viewer.js";
-import { fileSize, fileTile, h, nf0, svg } from "./util.js";
+import { fileSize, fileTile, h, nf0, svg, toast } from "./util.js";
 
 const YOUTUBE = /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{11})/;
 const PICTURE = /\.(?:png|jpe?g|gif|webp|avif|bmp|svg)$/i;
@@ -284,8 +284,7 @@ function projectFigure(name, alt) {
 }
 let asking = null;
 async function findItem(name) {
-  const want = name.toLowerCase();
-  const find = () => (state.items || []).find(i => i.id === name || (i.name || "").toLowerCase() === want);
+  const find = () => itemNamed(name);  // its name now, or one it had before a move
   if (find()) return find();
   asking ??= api(`/workspaces/${state.ws.id}/items`).then(items => { state.items = items; }).catch(() => {})
     .finally(() => setTimeout(() => { asking = null; }, 1500));
@@ -400,7 +399,7 @@ const btn = (tag, icon, label, props, on = false) => h(tag, { class: `btn-s${on 
 // A page the answer places (![caption](game.html)): a big picture of it as it opened (taken when it was tried), then its
 // title, Open (it runs in the file panel at a real window's size) and Download
 function pageHero(name) {
-  const known = (state.items || []).find(i => i.id === name || (i.name || "").toLowerCase() === name.toLowerCase());
+  const known = itemNamed(name);
   const item = { id: known?.id || name, kind: "file", name: known?.name || name, bytes: known?.bytes };
   const open = () => openItem(item);
   const shot = h("button", { class: "shot", type: "button", title: `Open ${item.name}`, "aria-label": `Open ${item.name}` });
@@ -414,9 +413,18 @@ function pageHero(name) {
     const named = /<title[^>]*>([^<]{1,80})<\/title>/i.exec(text)?.[1]?.trim();
     if (named) { title.textContent = named; title.title = item.name; }
   }).catch(() => {});
-  return h("div", { class: "page-hero" }, shot, h("div", { class: "bar" }, fileTile(item.name), h("div", { class: "what" }, title, small),
+  const hero = h("div", { class: "page-hero" }, shot, h("div", { class: "bar" }, fileTile(item.name), h("div", { class: "what" }, title, small),
     btn("button", "play", "Open", { type: "button", onclick: open }, true),
     btn("a", "download", "Download", { href: itemUrl(item.id), download: item.name })));
+  if (!known) findItem(name).then(found => { if (!found && state.items) goneCard(hero, small); });
+  return hero;
+}
+// A file an older answer placed that the project no longer has (deleted, or moved and not followed): its card stays,
+// greyed, and says so - nothing opens or downloads (2026-12-07: a click opened an error)
+function goneCard(card, line) {
+  card.classList.add("gone");
+  card.querySelectorAll("button, a").forEach(el => { if (!el.closest(".what")) el.remove(); });
+  line.textContent = "Not in this project now";
 }
 
 const KINDS = { py: "Python", js: "JavaScript", ts: "TypeScript", csv: "Table", tsv: "Table", xlsx: "Spreadsheet", xls: "Spreadsheet",
@@ -432,7 +440,8 @@ function fileRow(name) {
     if (/\.py$/i.test(item.name)) {
       acts.append(btn("button", "play", "Run", { type: "button", onclick: () => {
         row.querySelector(".console")?.remove();
-        below.append(consoleEl(item, { openFile: f => openItem({ id: f.id, name: f.path, kind: madeKind(f) }) }));
+        below.append(consoleEl(item, { openFile: f => openItem({ id: f.id, name: f.path, kind: madeKind(f) }),
+          onFix: text => hooks.submit(text) }));
       } }, true));
     }
     if (canView(item)) acts.append(btn("button", "eye", "Open", { type: "button", onclick: () => openItem(item) }));
@@ -442,7 +451,7 @@ function fileRow(name) {
       h("small", {}, [KINDS[extOf(item.name)] || extOf(item.name).toUpperCase() || "File", item.bytes != null ? fileSize(item.bytes) : null].filter(Boolean).join(" · "))), acts), below);
   };
   fill(null);
-  findItem(name).then(item => { if (item) fill(item); });
+  findItem(name).then(item => { if (item) fill(item); else if (state.items) goneCard(row, row.querySelector(".what small")); });
   return row;
 }
 
@@ -460,11 +469,11 @@ function links(root, take) {
       if (piece) { piece.dataset.piece = kind; p.replaceWith(piece); }
       continue;
     }
-    a.addEventListener("click", e => {
-      const item = (state.items || []).find(i => i.id === href || (i.name || "").toLowerCase() === href.toLowerCase());
-      if (!item) return;
-      e.preventDefault();
-      openItem(item);
+    a.addEventListener("click", async e => {
+      e.preventDefault();  // a project's file, never the page's own address
+      const item = await findItem(href);
+      if (item) openItem(item);
+      else toast(`${href} is not in this project now`);
     });
     if (!a.parentElement?.classList.contains("inline-file")) {
       const wrap = h("span", { class: "inline-file" });

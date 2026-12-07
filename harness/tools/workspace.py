@@ -40,6 +40,7 @@ FILES, ZEN = "files", ".zen"
 AGENT_FILE = "agent.md"
 WORK = "work"
 VERSIONS_KEPT = 10
+MOVES_KEPT = 5  # a moved file's old names kept on it
 MAX_PATH = 150
 BAD_CHARS = re.compile(r'[<>:"|?*\x00-\x1f]')  # not allowed in a Windows file name
 RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
@@ -148,7 +149,8 @@ class Workspace:
         if old_versions.exists():
             shutil.rmtree(self._versions(to), ignore_errors=True)  # a stale folder by that name would stop the move
             old_versions.replace(self._versions(to))
-        self._reg[to] = {**self._reg.pop(path), "updated": _now()}
+        moved = self._reg.pop(path)  # its old names go with it: an answer that linked the file finds it still
+        self._reg[to] = {**moved, "updated": _now(), "was": [*(moved.get("was") or []), path][-MOVES_KEPT:]}
         self._save()
         return to
 
@@ -210,6 +212,13 @@ class Workspace:
         folder = self._versions(self.resolve(path))
         found = sorted(folder.iterdir(), reverse=True) if folder.exists() else []
         return [{"version": p.name, "saved": _saved(p.name), "bytes": p.stat().st_size} for p in found if p.is_file()]
+
+    def version(self, path: str, version: str) -> bytes:
+        """An earlier version's content (the viewer's Versions shows it before a restore)."""
+        source = self._versions(self.resolve(path)) / Path(version).name
+        if not source.is_file():
+            raise ToolError(f"No version {version} of {path}.")
+        return source.read_bytes()
 
     @_locked
     def restore(self, path: str, version: str) -> str:

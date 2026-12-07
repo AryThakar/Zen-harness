@@ -98,12 +98,32 @@ class Main:
     def send(self, chat_id: str, text: str, level: str | Level = "low", attached: list[str] | None = None) -> None:
         self._loop(chat_id).put(("user", {"text": text, "level": Level.parse(level).value, "attached": attached or []}))
 
+    def steer(self, chat_id: str, text: str, level: str | Level = "low") -> bool:
+        """Words the user sent while a turn works: they wait - one message at a time, so the page's chip can show it
+        and take it back - and join the turn before its next step; a turn that ends first starts the next one with
+        them. False: a message waits already."""
+        return self._loop(chat_id).queue_steer({"text": text, "level": Level.parse(level).value, "attached": []})
+
+    def unsteer(self, chat_id: str) -> list[str]:
+        """The message waiting to join the turn, taken back by the user: its words (none: it joined already)."""
+        return self._loop(chat_id).unqueue()
+
+    def queued(self, chat_id: str) -> list[str]:
+        """The words of the message waiting to join the turn (the page's chip, after a reload)."""
+        loop = self._loops.get(chat_id)
+        return loop.queued() if loop else []
+
     def answer(self, chat_id: str, answer: dict) -> None:
         """The user's answer to the waiting card: {"approved": bool} or {"choice": str} / {"text": str}."""
         self._loop(chat_id).put(("answer", answer))
 
-    def stop(self, chat_id: str) -> None:
-        self._loop(chat_id).cancel.set()
+    def stop(self, chat_id: str) -> list[str]:
+        """Stop the turn at its next token. A message waiting to join it goes with it - it was meant for this work,
+        and must not start a turn the user just stopped: its words come back (the page puts them in the box)."""
+        loop = self._loop(chat_id)
+        kept = loop.unqueue()
+        loop.cancel.set()
+        return kept
 
     def running(self, chat_id: str) -> bool:
         """Whether a turn of this chat is working now (not waiting for the user) - the page's live dot."""
@@ -427,6 +447,7 @@ class _ChatLoop:
         self.waiting: dict | None = None  # {"turn", "card"} while a turn waits for an answer
         self.active: str | None = None  # the turn working now (from its start to its end, waits included)
         self._busy = threading.Event()
+        self._lock = threading.Lock()  # a waiting message: taken in by the turn (steers) or back by the user (unqueue)
         threading.Thread(target=self._run, daemon=True, name=f"main-{chat_id}").start()
 
     def put(self, item) -> None:
@@ -434,18 +455,51 @@ class _ChatLoop:
         self.inbox.put(item)
 
     def steers(self) -> list[dict]:
-        """The user's messages waiting in the inbox, taken out (a running turn takes them in: Main._steer). An answer
-        with no question waiting is dropped, as when idle."""
+        """The user's messages waiting in the inbox, taken out (a running turn takes them in: Main._steer), and one
+        sent before the turn stopped to ask the user (kept in later till the answer). An answer with no question
+        waiting is dropped, as when idle."""
         out = []
-        while True:
-            try:
-                kind, payload = self.inbox.get_nowait()
-            except queue.Empty:
-                return out
-            if kind == "user":
-                out.append(payload)
-            elif kind != "answer":
-                self.later.append((kind, payload))
+        with self._lock:
+            out += [p for k, p in self.later if k == "steer"]
+            self.later = [i for i in self.later if i[0] != "steer"]
+            while True:
+                try:
+                    kind, payload = self.inbox.get_nowait()
+                except queue.Empty:
+                    return out
+                if kind in ("user", "steer"):
+                    out.append(payload)
+                elif kind != "answer":
+                    self.later.append((kind, payload))
+
+    def queue_steer(self, payload: dict) -> bool:
+        with self._lock:
+            if self._steers():
+                return False
+            self.put(("steer", payload))
+            return True
+
+    def queued(self) -> list[str]:
+        with self._lock:
+            return [p["text"] for p in self._steers()]
+
+    def unqueue(self) -> list[str]:
+        with self._lock:
+            taken = self._steers()
+            with self.inbox.mutex:
+                kept = [i for i in self.inbox.queue if i[0] != "steer"]
+                self.inbox.queue.clear()
+                self.inbox.queue.extend(kept)
+            self.later = [i for i in self.later if i[0] != "steer"]
+            if taken and not self.active and not self.waiting and self.inbox.empty():
+                self._busy.clear()  # it was all the loop had to do
+        return [p["text"] for p in taken]
+
+    def _steers(self) -> list[dict]:
+        """The messages waiting to join the turn (under the lock)."""
+        with self.inbox.mutex:
+            queued = [p for k, p in self.inbox.queue if k == "steer"]
+        return [p for k, p in self.later if k == "steer"] + queued
 
     def wait_idle(self, timeout: float) -> bool:
         end = time.monotonic() + timeout
@@ -462,13 +516,14 @@ class _ChatLoop:
                 self._handle(kind, payload)
             except Exception as exc:  # noqa: BLE001 - the loop must survive anything
                 self.main.bus.publish(self.chat_id, {"type": "error", "message": f"{type(exc).__name__}: {exc}"})
-            if self.inbox.empty() and not self.waiting:
-                if self.later:
-                    for item in self.later:
-                        self.inbox.put(item)
-                    self.later = []
-                else:
-                    self._busy.clear()
+            with self._lock:
+                if self.inbox.empty() and not self.waiting:
+                    if self.later:
+                        for item in self.later:
+                            self.inbox.put(item)
+                        self.later = []
+                    else:
+                        self._busy.clear()
 
     def _handle(self, kind: str, payload: dict) -> None:
         main, chat_id = self.main, self.chat_id
@@ -476,12 +531,16 @@ class _ChatLoop:
             card = self.waiting["card"]
             if kind == "answer":
                 return self._resume(payload)
+            if kind == "steer":  # sent while the turn worked, before it asked: it joins the turn after the answer
+                with self._lock:
+                    self.later.append((kind, payload))
+                return None
             if kind == "user" and card["type"] == "question":  # a typed message answers the question
                 return self._resume({"text": payload["text"]})
-            if kind == "user":  # an approval is declined by a new message, which comes next
+            with self._lock:
                 self.later.append((kind, payload))
+            if kind == "user":  # an approval is declined by a new message, which comes next
                 return self._resume({"approved": False})
-            self.later.append((kind, payload))
             return None
         if kind == "answer":
             return None  # no question is waiting: nothing to answer

@@ -22,6 +22,7 @@ from __future__ import annotations
 import asyncio
 import json
 import mimetypes
+import re
 import shutil
 from pathlib import Path
 
@@ -47,6 +48,10 @@ SAFE = {"Content-Security-Policy": "sandbox; default-src 'none'; img-src 'self' 
         "X-Content-Type-Options": "nosniff"}
 SUMMARY_CHARS = 300  # a tool result as the page's step shows it
 HEARTBEAT = 15
+# A call being written: the file its arguments name, and the field being written now (its last string key so far)
+CALL_FILE = re.compile(r'"(?:path|name)"\s*:\s*"([^"\\]{1,200})"')
+CALL_FIELD = re.compile(r'"(\w+)"\s*:\s*"')
+READING_SHOWN = 1500  # prompt tokens to read before the page says it reads (fewer pass in a blink)
 ALLOW, DONT = "Allow", "Don't allow"
 
 
@@ -185,7 +190,7 @@ def delete_workspace(ws_id: str, request: Request) -> Response:
 def _chat(parts, c: dict) -> dict:
     """A chat as the page lists it: its live dot, its waiting card (v1's shape) and its pins (by path)."""
     waiting = parts.main.waiting(c["id"]) or c.get("pending")
-    return {**c, "updated_at": c["updated"], "running": parts.main.running(c["id"]),
+    return {**c, "updated_at": c["updated"], "running": parts.main.running(c["id"]), "queued": parts.main.queued(c["id"]),
             "pending": card_v1(waiting["card"]) if waiting else None, "pins": c.get("pins") or []}
 
 
@@ -233,8 +238,7 @@ def pins(chat_id: str, body: PinsIn, request: Request) -> dict:
 @router.post("/chats/{chat_id}/stop")
 def stop(chat_id: str, request: Request) -> dict:
     _chat_row(request, chat_id)
-    P(request).main.stop(chat_id)
-    return {"stopped": True}
+    return {"stopped": True, "kept": P(request).main.stop(chat_id)}  # kept: a waiting message's words, back
 
 
 # ---------------------------------------------------------------- a chat, replayed
@@ -436,8 +440,19 @@ class Turn:
             return [], False
         if kind == "text":
             return [("text", {"text": e["text"]})], False
-        if kind == "call":
-            return [("writing", {"text": json.dumps({"chars": e.get("chars", 0)})})], False
+        if kind == "call":  # the step's row comes when it runs: till then the head says what is being written
+            start = str(e.get("start") or "")
+            path, field = CALL_FILE.search(start), CALL_FIELD.findall(start)
+            writing = {"chars": e.get("chars", 0), "name": e.get("name", ""), "lines": e.get("lines", 0),
+                       **({"file": path.group(1)} if path else {}), **({"field": field[-1]} if field else {})}
+            return [("writing", {"text": json.dumps(writing)})], False
+        if kind == "thinking":  # the head's faded line: what the model thinks now
+            return [("thought", {"text": e.get("text", "")})], False
+        if kind == "progress":  # a long prompt being read (new tool results, a big file): how far
+            new = (e.get("total") or 0) - (e.get("cached") or 0)
+            if new < READING_SHOWN:
+                return [], False
+            return [("reading", {"done": max(0, (e.get("done") or 0) - (e.get("cached") or 0)), "total": new})], False
         if kind == "stats":
             return [("stats", {k: v for k, v in e.items() if k != "type"})], False
         if kind == "tool":
@@ -448,7 +463,8 @@ class Turn:
             call = self.calls.get(e["id"], {"id": e["id"], "name": e["name"], "input": {}})
             result = self.results.get(e["id"], {"status": e.get("status")})
             out = [("tool_end", {"id": e["id"], "name": e["name"], "status": e.get("status"),
-                                 "summary": json.dumps(result, ensure_ascii=False)[:SUMMARY_CHARS]})]
+                                 "summary": json.dumps(result, ensure_ascii=False)[:SUMMARY_CHARS],
+                                 "files": e.get("files") or []})]  # what it changed: an open file shows it now
             return out + [("artifact", {"artifact": a}) for a in artifacts(call, result)], False
         if kind == "card" and e.get("state") == "waiting":
             return [("question", card_v1(e["card"]))], True
@@ -515,10 +531,19 @@ def send(chat_id: str, body: TextIn, request: Request) -> StreamingResponse:
 
 @router.post("/chats/{chat_id}/steer", status_code=202)
 def steer(chat_id: str, body: TextIn, request: Request) -> dict:
-    """Words the user sent while a turn works: they join it before its next step (the turn's stream says so)."""
+    """Words the user sent while a turn works: they wait above the message box and join the turn before its next
+    step (the turn's stream says so) - one message at a time."""
     _chat_row(request, chat_id)
-    P(request).main.send(chat_id, body.text.strip(), Level.parse(body.level).value, [])
+    if not P(request).main.steer(chat_id, body.text.strip(), Level.parse(body.level).value):
+        raise HTTPException(409, "A message is already waiting to join this work: delete it to send another.")
     return {"queued": True}
+
+
+@router.delete("/chats/{chat_id}/steer")
+def unsteer(chat_id: str, request: Request) -> dict:
+    """The waiting message, taken back before the turn took it in (removed: [] - it had joined already)."""
+    _chat_row(request, chat_id)
+    return {"removed": P(request).main.unsteer(chat_id)}
 
 
 @router.post("/chats/{chat_id}/answer")
@@ -550,6 +575,7 @@ def item(ws, path: str) -> dict:
     keep = {k: meta[k] for k in ("pages", "words", "passages", "width", "height", "caption") if meta.get(k)}
     return {"id": path, "name": path, "kind": kind, "by": e.get("by"), "bytes": e.get("bytes"),
             "updated_at": e.get("updated"), "versions": len(ws.versions(path)), **keep,
+            **({"was": e["was"]} if e.get("was") else {}),  # its names before a move: old answers' links find it
             **({"memory": True} if path.casefold() == AGENT_FILE else {})}
 
 
@@ -700,6 +726,19 @@ def item_rows(ws_id: str, path: str, request: Request, limit: int = 50) -> dict:
 def item_versions(ws_id: str, path: str, request: Request) -> list[dict]:
     ws, _ = _ws(request, ws_id)
     return ws.versions(_real(ws, path))
+
+
+@router.get("/workspaces/{ws_id}/items/{path:path}/versions/{version}")
+def item_version(ws_id: str, path: str, version: str, request: Request) -> Response:
+    """An earlier version's content, as the file itself is served (shown in the viewer's Versions, never run)."""
+    ws, _ = _ws(request, ws_id)
+    real = _real(ws, path)
+    try:
+        data = ws.version(real, version)
+    except ToolError as exc:
+        raise HTTPException(404, exc.message) from exc
+    mime = mimetypes.guess_type(real)[0] or "application/octet-stream"
+    return Response(data, media_type=mime, headers={"Cache-Control": "no-cache", **SAFE})
 
 
 @router.post("/workspaces/{ws_id}/items/{path:path}/restore")
