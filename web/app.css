@@ -676,7 +676,8 @@ body.fv-full .fv-inner { width: 100%; }
 .ver-row:hover { background: var(--hover); }
 .ver-row.on { background: var(--hover); box-shadow: inset 2px 0 0 var(--accent); }
 .ver-when { flex: 1; min-width: 0; }
-.ver-view { flex: 1; min-height: 0; overflow: auto; }
+.ver-view { flex: 1; min-height: 0; overflow: auto; transition: opacity .15s; }
+.ver-view.reading { opacity: .55; }
 .ver-none { padding: 16px 18px; font-size: 13.5px; }
 .fv-title small { font-size: 12px; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fv-modes { display: flex; padding: 3px; border-radius: 10px; background: var(--hover); }

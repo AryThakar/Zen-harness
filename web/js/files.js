@@ -127,7 +127,8 @@ export function htmlFrame(text, title, store = null) {
 
 /* ═══ The file panel ════════════════════════════════════════════════════ */
 const fv = { item: null, mode: "preview", text: null, table: null, blob: null, editing: false, draft: "", output: null, versions: [],
-  stamp: null, notice: null, gone: false, pick: null };  // stamp: the file's time when shown; notice: a line over it
+  stamp: null, notice: null, gone: false, pick: null, read: new Map() };  // stamp: the file's time when shown;
+// notice: a line over it; read: the versions' texts read so far (a version never changes)
 export const fileOpen = () => document.body.classList.contains("viewing");
 // The sandbox: a text file the user can change and save, and a Python file they can run
 const editable = item => item?.kind === "file" && ["code", "text", "md", "html"].includes(shape(item));
@@ -165,6 +166,7 @@ export async function openItem(item, from, { page = null, keep = false } = {}) {
   if (!keep) fv.output?.close();  // another file: the console of the one before closes (its program stops)
   fv.item = item; fv.mode = was?.mode || "preview"; fv.text = fv.table = null; fv.editing = false; fv.output = was?.output || null;
   fv.versions = []; fv.notice = null; fv.gone = false; fv.pick = null;
+  if (!keep) fv.read = new Map();
   fv.stamp = (state.items || []).find(i => i.id === item.id)?.updated_at ?? item.updated_at ?? null;
   fv.page = page;
   if (fv.blob) { URL.revokeObjectURL(fv.blob); fv.blob = null; }
@@ -207,10 +209,7 @@ export async function openItem(item, from, { page = null, keep = false } = {}) {
   if (fv.item !== item) return;  // another file was opened meanwhile
   const bytes = fv.text != null ? new Blob([fv.text]).size : item.bytes;
   $("#fvMeta").textContent = [whose(item), bytes ? fileSize(bytes) : null].filter(Boolean).join(" · ");  // the rest: the status line
-  const link = $("#fvDownload");
-  const base = (item.name || "").split("/").pop() || item.id;
-  link.href = kind === "chart" ? pngUrl(item.id) : itemUrl(item.id);  // the file itself (a table: its CSV or Excel file,
-  link.download = kind === "chart" ? base.replace(/\.chart\.json$/i, ".png") : base;  // every row); a chart: its picture
+  download(item);
   await loadVersions(item);
   if (fv.item !== item) return;
   $("#fvActions").hidden = !editable(item);
@@ -219,14 +218,37 @@ export async function openItem(item, from, { page = null, keep = false } = {}) {
   if (was) $("#fvBody").scrollTop = was.scroll;
 }
 
-// The file's earlier versions, as they are now (after a save, a restore, a change by Zen) - the count on its name line
+// The Download button: the file itself (a table: its CSV or Excel file, every row; a chart: its picture), or in
+// Versions the version shown
+function download(item, version = null) {
+  const link = $("#fvDownload"), kind = shape(item), base = (item.name || "").split("/").pop() || item.id;
+  link.href = version ? versionUrl(item.id, version) : kind === "chart" ? pngUrl(item.id) : itemUrl(item.id);
+  link.download = kind === "chart" && !version ? base.replace(/\.chart\.json$/i, ".png") : base;
+  link.title = version ? "Download this version" : "Download";
+  link.setAttribute("aria-label", version ? "Download this version" : "Download the file");
+}
+
+// The file's earlier versions, as they are now (after a save, a restore, a change by Zen) - the count on its name line;
+// the newest is read ahead, so Versions opens on it at once
 async function loadVersions(item = fv.item) {
   const got = await api(`/workspaces/${state.ws.id}/items/${encodeURIComponent(item.id)}/versions`).catch(() => null);
   if (!got || fv.item !== item) return;
   fv.versions = got;
   if (fv.mode === "versions" && !got.length) fv.mode = "preview";
   versionsButton();
+  if (got[0]) readVersion(item, got[0]);
 }
+const READ_AHEAD = 512 << 10;  // a version this big or smaller is read before it is asked for
+async function readVersion(item, v, ahead = true) {
+  const key = v.version;
+  if (fv.read.has(key)) return fv.read.get(key);
+  if (!versionTextual(item) || (ahead && v.bytes > READ_AHEAD)) return null;
+  const r = await fetch(versionUrl(item.id, key)).catch(() => null);
+  const text = r?.ok ? await r.text() : null;
+  if (text != null && fv.item === item) fv.read.set(key, text);
+  return text;
+}
+const versionTextual = item => TEXTUAL.has(shape(item)) || /\.(csv|tsv|json)$/i.test(item.name || "");
 function versionsButton() {
   const b = $("#fvVersions"), n = fv.versions.length;
   b.hidden = !n || fv.gone;
@@ -309,13 +331,18 @@ function show() {
   const versions = fv.mode === "versions" && !fv.editing && fv.versions.length > 0;
   document.querySelectorAll("#fvModes button").forEach(b => b.classList.toggle("on", b.dataset.mode === fv.mode));
   $("#fvModes").hidden = fv.editing || versions || !(kind === "md" || kind === "html");
+  // in Versions the buttons act on the version shown - Copy, Download, Back; Edit, Run and Delete are the current file's
+  $("#fvActions").hidden = !versions && (!editable(item) || fv.gone);
+  $("#fvBack").hidden = !versions;
+  $("#fvDelete").hidden = versions || fv.gone || !!item.memory;
+  if (!versions && !fv.gone) download(item);
   $("#fvEdit").textContent = fv.editing ? "Done" : "Edit";
   $("#fvEdit").title = fv.editing ? "Back to the view" : "Change this file here";
   $("#fvSave").hidden = !fv.editing;
   $("#fvSave").disabled = !dirty();
-  $("#fvRun").hidden = !runnable(item);
+  $("#fvRun").hidden = !runnable(item) || versions;
   $("#fvTabs").hidden = !source || versions;
-  $("#fvEdit").hidden = fv.gone;
+  $("#fvEdit").hidden = fv.gone || versions;
   versionsButton();
   $("#fvTabName").textContent = item.name || item.title || item.id;
   $("#fvDot").style.background = DOT[lang] || "#8e8e8e";
@@ -367,35 +394,41 @@ const whose = item => item.by === "user" ? "Yours" : "Made by Zen";
 // back and keeps the current one as a version too
 const versionUrl = (id, v) => `${itemUrl(id).replace(/\/file$/, "")}/versions/${encodeURIComponent(v)}`;
 const TEXTUAL = new Set(["code", "text", "md", "html"]);
+// (2026-12-07: each pick swapped in "Loading…" and then the text - the panel jumped twice a click)
 function versionsPane(item) {
   const when = s => { const d = new Date(s); return Number.isNaN(d.getTime()) ? s : d.toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); };
-  const kind = shape(item), textual = TEXTUAL.has(kind) || /\.(csv|tsv|json)$/i.test(item.name || "");
+  const kind = shape(item), textual = versionTextual(item);
   const lang = kind === "code" ? CODE[ext(item.name)] : kind === "md" ? "markdown" : kind === "html" ? "xml" : "plaintext";
   const view = h("div", { class: "ver-view" });
   const list = h("div", { class: "ver-list", role: "listbox", "aria-label": "Earlier versions" });
-  const pick = async v => {
+  const draw = text => view.replaceChildren(text == null ? h("p", { class: "muted ver-none" }, "Couldn't read this version.") : editorView(text, lang));
+  const pick = v => {
     fv.pick = v.version;
     for (const row of list.children) row.classList.toggle("on", row.dataset.v === v.version);
+    download(item, v.version);
     if (!textual) {
       view.replaceChildren(h("p", { class: "muted ver-none" }, "No preview for this kind of file: ",
         h("a", { href: versionUrl(item.id, v.version), download: item.name.split("/").pop() }, "download this version")));
       return;
     }
-    view.replaceChildren(h("p", { class: "muted ver-none" }, "Loading…"));
-    const r = await fetch(versionUrl(item.id, v.version)).catch(() => null);
-    const text = r?.ok ? await r.text() : null;
-    if (fv.pick !== v.version || !view.isConnected) return;
-    view.replaceChildren(text == null ? h("p", { class: "muted ver-none" }, "Couldn't read this version.") : editorView(text, lang));
+    if (fv.read.has(v.version)) { draw(fv.read.get(v.version)); return; }  // read already: at once, no jump
+    view.classList.add("reading");  // the one shown stays, dimmed, till this one is read
+    readVersion(item, v, false).then(text => {
+      if (fv.pick !== v.version || !view.isConnected) return;
+      view.classList.remove("reading");
+      draw(text);
+    });
   };
   for (const v of fv.versions) {
     const row = h("div", { class: "ver-row", role: "option", tabindex: "0", "data-v": v.version },
       h("span", { class: "ver-when" }, h("span", { class: "muted" }, "until "), when(v.saved)), h("span", { class: "muted" }, fileSize(v.bytes)),
       h("button", { class: "btn-s", type: "button", onclick: e => { e.stopPropagation(); restore(item, v); } }, "Restore"));
     row.addEventListener("click", () => pick(v));
+    row.addEventListener("pointerenter", () => readVersion(item, v));  // read ahead: likely the next pick
     row.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(v); } });
     list.append(row);
   }
-  requestAnimationFrame(() => pick(fv.versions.find(v => v.version === fv.pick) || fv.versions[0]));
+  pick(fv.versions.find(v => v.version === fv.pick) || fv.versions[0]);
   return h("div", { class: "versions-pane" }, list, view);
 }
 
@@ -560,7 +593,9 @@ function wireFilePanel() {
     e.currentTarget.title = wide ? "Back to the side" : "Full width";
     e.currentTarget.setAttribute("aria-label", e.currentTarget.title);
   });
-  $("#fvCopy").addEventListener("click", e => copyText(fv.table ? toCsv(fv.table) : fv.editing ? fv.draft : fv.text ?? "", e.currentTarget));
+  $("#fvCopy").addEventListener("click", e => copyText(fv.mode === "versions" && fv.read.has(fv.pick) ? fv.read.get(fv.pick)
+    : fv.table ? toCsv(fv.table) : fv.editing ? fv.draft : fv.text ?? "", e.currentTarget));
+  $("#fvBack").addEventListener("click", () => { fv.mode = "preview"; show(); });
   document.querySelectorAll("#fvModes button").forEach(b => b.addEventListener("click", () => { fv.mode = b.dataset.mode; show(); }));
   // its width: drag the left edge (the chat keeps 380px, the panel 360px), arrows nudge, double-click resets
   const MIN = 360, CHAT = 380, handle = $(".fv-resize");
