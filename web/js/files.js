@@ -544,7 +544,11 @@ function dockConsole(el) {
 // running program stops). One that ended and was seen again leaves the pills. (2026-12-07: closing the panel stopped
 // the program; leaving a chat left one running with nothing to say so)
 const seen = el => el.isConnected && (!$("#fvDock").contains(el) || fileOpen());
-let runsTick = null;
+let runsTick = null, runsOpen = false;
+const pills = new Map();  // console -> its pill
+const group = h("button", { class: "run-pill group", type: "button" }, h("span", { class: "run-pill-open" },
+  h("span", { class: "con-dot", "aria-hidden": "true" }), h("b", {}), h("span", { class: "run-said" })));
+group.addEventListener("click", () => { runsOpen = !runsOpen; runsChanged(); });
 export function runsChanged() {
   if (fv.output && !consoles.has(fv.output)) fv.output = null;  // closed with its own ✕
   $("#fvDock").hidden = !$("#fvDock > .console");
@@ -554,18 +558,41 @@ export function runsChanged() {
   }
   const box = $("#runs"), out = [...consoles].filter(el => !seen(el) && (el.run.state === "running" || !el.run.noticed)).slice(-3);
   box.hidden = !out.length;
-  box.replaceChildren(...out.map(el => {
-    const { item, state, t0 } = el.run, name = (item.name || item.id).split("/").pop();
-    const said = state === "running" ? `running · ${clock((performance.now() - t0) / 1000)}`
-      : state === "failed" ? "ended with an error" : state === "stopped" ? "stopped" : "finished";
-    const open = h("button", { class: "run-pill-open", type: "button", title: `Show the console of ${item.name}` },
-      h("span", { class: "con-dot", "aria-hidden": "true" }), h("b", {}, name), h("span", {}, said));
-    open.addEventListener("click", () => showConsole(el));
-    const x = h("button", { class: "run-pill-x", type: "button", title: state === "running" ? "Stop it and close its console" : "Close its console",
-      "aria-label": `Close the console of ${item.name}`, html: svg("cross") });
-    x.addEventListener("click", () => el.close());
-    return h("div", { class: `run-pill ${state}` }, open, x);
-  }));
+  // each pill made once and kept - only its words change as its clock runs (2026-12-07: made again every second, its
+  // rise played again: the pill shook)
+  for (const [el, pill] of pills) if (!out.includes(el)) { pill.remove(); pills.delete(el); }
+  for (const el of out) {
+    const { item, state, t0 } = el.run;
+    if (!pills.has(el)) {
+      const said = h("span", { class: "run-said" });
+      const open = h("button", { class: "run-pill-open", type: "button" },
+        h("span", { class: "con-dot", "aria-hidden": "true" }), h("b", {}, (item.name || item.id).split("/").pop()), said);
+      open.addEventListener("click", () => showConsole(el));
+      const x = h("button", { class: "run-pill-x", type: "button", "aria-label": `Close the console of ${item.name}`, html: svg("cross") });
+      x.addEventListener("click", () => el.close());
+      pills.set(el, Object.assign(h("div", { class: "run-pill" }, open, x), { said, x }));
+    }
+    const pill = pills.get(el);
+    pill.className = `run-pill ${state}`;
+    // short, so several keep to one row: the clock while it runs (the dot pulses), else how it ended; the rest on hover
+    const took = clock((performance.now() - t0) / 1000);
+    pill.said.textContent = state === "running" ? took : state === "failed" ? "error" : state === "stopped" ? "stopped" : "done";
+    pill.firstChild.title = `${item.name}: ${state === "running" ? `running for ${took}` : state === "failed" ? "ended with an error"
+      : state === "stopped" ? "stopped" : "finished"} - show its console`;
+    pill.x.title = state === "running" ? "Stop it and close its console" : "Close its console";
+  }
+  // three or more: one pill for them all - how many, and the longest running clock - that opens the list (folds it
+  // again), so the box keeps a line however many programs run
+  const many = out.length >= 3;
+  if (!many) runsOpen = false;
+  const longest = out.filter(el => el.run.state === "running").map(el => performance.now() - el.run.t0).sort((x, y) => y - x)[0];
+  group.querySelector(".run-said").textContent = longest != null ? clock(longest / 1000) : "ended";
+  group.querySelector("b").textContent = `${out.length} programs`;
+  group.className = `run-pill group ${longest != null ? "running" : out.some(el => el.run.state === "failed") ? "failed" : "finished"}`;
+  group.title = runsOpen ? "Fold the list" : out.map(el => (el.run.item.name || "").split("/").pop()).join(", ");
+  box.classList.toggle("open", many && runsOpen);
+  const shown = !many ? out.map(el => pills.get(el)) : runsOpen ? [...out.map(el => pills.get(el)), group] : [group];
+  if (shown.length !== box.children.length || shown.some((el, n) => box.children[n] !== el)) box.replaceChildren(...shown);
   const running = out.some(el => el.run.state === "running");
   if (running && !runsTick) runsTick = setInterval(runsChanged, 1000);
   if (!running && runsTick) { clearInterval(runsTick); runsTick = null; }

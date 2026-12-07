@@ -874,13 +874,19 @@ body.empty .dock::before { display: none; }
   font-size: 14px; animation: rise .2s ease-out; }
 .queued[hidden] { display: none; }
 /* programs running out of sight (the file panel closed, the chat left): a pill each, above the box (files.js) */
-.runs { position: relative; z-index: 1; max-width: 768px; margin: 0 auto 8px; display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
+.runs { position: relative; z-index: 1; max-width: 768px; margin: 0 auto 8px; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.runs::-webkit-scrollbar { display: none; }
+.runs > :first-child { margin-left: auto; }  /* to the right, and still scrolls when there are more than fit */
+.runs.open { flex-wrap: wrap; justify-content: flex-end; overflow: visible; }  /* the list, opened from its group pill */
+.runs.open > :first-child { margin-left: 0; }
+.run-pill.group { padding-right: 10px; }
+.run-pill.group .run-pill-open { pointer-events: none; }
 .runs[hidden] { display: none; }
-.run-pill { display: inline-flex; align-items: center; height: 32px; border-radius: 16px; background: var(--composer);
+.run-pill { flex: none; display: inline-flex; align-items: center; height: 32px; border-radius: 16px; background: var(--composer);
   box-shadow: 0 0 0 1px var(--line); font-size: 13px; color: var(--muted); animation: rise .2s ease-out; }
 .run-pill-open { display: inline-flex; align-items: center; gap: 7px; height: 100%; padding: 0 4px 0 12px; color: inherit; }
-.run-pill-open b { color: var(--ink); font-weight: 500; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.run-pill-open span:last-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.run-pill-open b { color: var(--ink); font-weight: 500; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-said { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .run-pill-open:hover b { text-decoration: underline; text-underline-offset: 3px; }
 .run-pill-x { width: 28px; height: 28px; margin-right: 2px; border-radius: 50%; display: grid; place-items: center; color: var(--soft); }
 .run-pill-x:hover { background: var(--hover); color: var(--ink); }
