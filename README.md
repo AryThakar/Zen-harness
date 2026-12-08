@@ -13,10 +13,9 @@
 
 [How it works](docs/ARCHITECTURE.md) · [Evals](docs/EVALS.md) · [The model on Kaggle](kaggle/)
 
-<a href="docs/demo.mp4"><img src="docs/images/teaser.webp" width="880" alt="Zen at work: a data question answered with a forecast chart, a message sent while it works joining the job, an answer citing a PDF's pages, a game built and played"></a>
+<a href="docs/demo.mp4"><img src="docs/images/teaser.webp" width="880" alt="Zen at work: an analysis whose charts draw themselves, a dashboard opening, a poster made, a game played"></a>
 
-<sub>Real answers from the real model; only its working time is fast-forwarded, and the screen says so.
-<a href="docs/demo.mp4">The 80-second demo</a> adds a photo read, memory and the trace of how an answer ran.</sub>
+<sub><a href="docs/demo.mp4">The 80-second film</a> · <a href="https://github.com/AryThakar/Zen-harness/releases/latest">Download for Windows</a></sub>
 
 </div>
 
@@ -63,14 +62,13 @@ claim about how well it works is measured.
 
 ## See it work
 
-Every picture is the real app on the real model; each feature was done through the page and checked against the
-server's own data before it went here.
+The app in use, in its dark theme.
 
 | | | |
 |---|---|---|
-| ![A café's sales: a forecast with its 80% range, its key numbers and how it was checked](docs/images/data.webp) **Ask your data** - a forecast with its range and the backtest behind it | ![A second message, sent while the job runs, shown in the conversation as the job goes on](docs/images/steering.webp) **Write while it works** - "which weekday is busiest?" joins the job | ![An answer citing the handbook's pages, the passages open and the PDF at page 2](docs/images/documents.webp) **Answers say the page** - the passages behind them, the PDF opened there |
-| ![A neon snake game Zen wrote, open and being played](docs/images/game.webp) **Builds things that run** - written, tried in a headless browser, played here | ![A permission card: delete expenses.md? Allow or Don't allow](docs/images/approval.webp) **Asks before acting** - a delete waits for your click | ![Zen asks how the dates are written, each option with the April count it gives](docs/images/question.webp) **Asks when data reads two ways** - each reading's answer on its button |
-| ![How this answer ran: ten model steps with their times, first tokens, prompts, cache and speed](docs/images/trace.webp) **How it ran** - every step, its first token, the cache | ![A receipt photo, its total and the costliest item read from it](docs/images/picture.webp) **Understands pictures** - a receipt's total, read from the photo | ![agent.md open: the note it just kept, with its earlier version](docs/images/memory.webp) **Remembers you** - the note it kept, in a file you can edit |
+| ![A café's year of sales: four key numbers, revenue a day by season and category, and the regression behind it](docs/images/data.webp) **Ask your data** - what drives a year of sales, in real statistics, and a forecast with its range | ![A second message waiting above the box while the analysis runs: "Joins at the next step"](docs/images/steering.webp) **Write while it works** - your message waits, then joins the job before its next step | ![An answer about a 522-page handbook, its source tag opening the PDF at the page beside it](docs/images/documents.webp) **Answers say the page** - a source tag opens the PDF there |
+| ![A dashboard page Zen wrote, open beside the chat: key numbers, monthly revenue, the share by category](docs/images/dashboard.webp) **Builds pages** - a live dashboard from the analysis, in Zen's colours | ![Fox Run, a game Zen wrote, played full screen](docs/images/game.webp) **Builds games** - written, tried in a headless browser, played | ![A web research answer: the trends, latte-art pictures, a video and the sites it read](docs/images/research.webp) **Researches the web** - pictures, a video and the sources it read |
+| ![A winter menu poster made from a description, shown in the chat](docs/images/poster.webp) **Makes pictures** - from a description | ![A program that failed, Zen's fix and the file changed beside it, the console ready to run it again](docs/images/fix.webp) **Fixes its own code** - "Ask Zen to fix" on a failed run, the file changing as you watch | ![A permission card: delete old_menu.md? Allow or Don't allow](docs/images/approval.webp) **Asks before acting** - a delete waits for your click |
 
 ## How it works
 
@@ -123,6 +121,12 @@ intervals; run 2026-12-06 on prompt `p-fb159d38f9`. Methods, every case and ever
 The one miss is the model's: twice it checked the data once more before reporting a finished job. The run also found
 four faults - three in the evals, one in the app - each fixed and listed in EVALS.md.
 
+## Download for Windows
+
+**[Zen-harness 2.0.0 for Windows](https://github.com/AryThakar/Zen-harness/releases/latest)** (64-bit zip): unzip it
+anywhere, run `Zen-harness.exe`, and paste the Zen code your Kaggle notebook prints. Python, its libraries and the
+browser engine are inside; nothing is installed.
+
 ## Run it
 
 **The model**: open [`kaggle/zen-qwen4-server.ipynb`](kaggle/zen-qwen4-server.ipynb) on Kaggle (GPU T4 x2, Internet
@@ -160,7 +164,7 @@ is kept in `model.env`, git-ignored), make a project and ask.
 .venv/Scripts/python.exe -m pytest
 ```
 
-217 tests, no model needed: the agent and the page's API with scripted models, the tools against fake web
+229 tests, no model needed: the agent and the page's API with scripted models, the tools against fake web
 services, the sandbox and the console with real Python, and the evals' own graders (so a grader's error can't pass
 for the model's). The evals on the real model: `python -m evals.run
 decisions|analysis|rag|rag_answers|speed|all`.
@@ -177,7 +181,7 @@ desktop/   the Windows app's source
 docs/      architecture, evals, history
 ```
 
-v1 - three helpers on Qwen 3.6, released as Zen harness 1.3 - is on the `main` branch.
+v1 - three helpers on Qwen 3.6, released as Zen harness 1.3 - is tagged [`v1.3.0`](https://github.com/AryThakar/Zen-harness/releases/tag/v1.3.0).
 
 ## License
 

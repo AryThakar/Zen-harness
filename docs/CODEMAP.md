@@ -35,7 +35,7 @@ interviewer would ask about, and what the review found - each finding with what 
 | Frontend `web/` | 6,808 - JS 4,889 · CSS 1,703 · HTML 216 (+ `web/vendor/`: 7 libraries, 6.1 MB, from npm) |
 | Desktop launcher | 1,173 (C# + build scripts) |
 | Kaggle notebook | 330 (code cells) |
-| Tests / evals | 3,244 (228 tests) / 1,047 |
+| Tests / evals | 3,253 (229 tests) / 1,047 |
 
 Physical lines, comments included (the code is heavily commented: "measured on ..." notes); counted 2026-12-07.
 

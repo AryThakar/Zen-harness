@@ -270,6 +270,12 @@ def _save_figures():
     for n in plt.get_fignums():
         plt.figure(n).savefig(_os.path.join(folder, f"figure_{{n}}.png"), bbox_inches="tight")
 
+# the project's own modules import as in plain Python (main.py's "import helper"): its folder and the script's, after
+# the libraries - -I leaves both out, and a project file named like a library never hides it
+for _dir in (_os.getcwd(), _os.path.join(_os.getcwd(), _os.path.dirname({name!r}))):
+    if _dir not in _sys.path:
+        _sys.path.append(_dir)
+
 try:
     with _open({script!r}, encoding="utf-8") as _f:
         _code = compile(_f.read(), {name!r}, "exec")
@@ -383,7 +389,9 @@ def _prepare(ws: Workspace, code: str, name: str | None, run_dir: Path, work: st
         mpl=str(MPL_CACHE.resolve()), written=str((run_dir / "written.json").resolve()), palette=PALETTE,
         figures=work), encoding="utf-8")
     (run_dir / "script.py").write_text(code, encoding="utf-8")
-    return [sys.executable, "-I", "-X", "utf8", str((run_dir / "_cell.py").resolve())]
+    # -B: no bytecode written - -I (isolated) ignores PYTHONDONTWRITEBYTECODE, and a library without its cache (the
+    # Windows app ships none) would try to write one beside itself on every import, refused by the guard each time
+    return [sys.executable, "-I", "-B", "-X", "utf8", str((run_dir / "_cell.py").resolve())]
 
 
 class _Run:
@@ -510,8 +518,8 @@ def _env(run_dir: Path) -> dict:
     tmp = run_dir / "tmp"
     env = {"PATH": os.pathsep.join([str(Path(sys.executable).parent), os.environ.get("SystemRoot", r"C:\Windows")]),
            "HOME": str(run_dir), "USERPROFILE": str(run_dir), "TEMP": str(tmp), "TMP": str(tmp), "TMPDIR": str(tmp),
-           "MPLBACKEND": "Agg", "MPLCONFIGDIR": str(MPL_CACHE), "PYTHONIOENCODING": "utf-8", "LANG": "C.UTF-8",
-           "PYTHONDONTWRITEBYTECODE": "1", "JOBLIB_MULTIPROCESSING": "0"}
+           "MPLBACKEND": "Agg", "MPLCONFIGDIR": str(MPL_CACHE), "LANG": "C.UTF-8", "JOBLIB_MULTIPROCESSING": "0"}
+    # (no PYTHON* settings: the script runs with -I, which ignores them - its switches are on the command line)
     if sys.platform == "win32":
         env["SystemRoot"] = os.environ.get("SystemRoot", r"C:\Windows")
         env["WINDIR"] = os.environ.get("WINDIR", env["SystemRoot"])

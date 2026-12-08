@@ -153,6 +153,15 @@ def compile_launcher() -> None:
         shutil.copy2(WEBVIEW2 / name, DIST / name)
 
 
+def precompile() -> None:
+    """The bytecode of the standard library, the libraries and Zen's code, made once here with the copied Python. The
+    scripts Zen runs never write any (-B: the code sandbox refuses writes beside the libraries), so without it every
+    run would compile pandas, SciPy and the rest again - seconds each time. A few files Python can't compile (old
+    test files some libraries ship) are skipped, quietly."""
+    subprocess.run([str(DIST / "runtime" / "python.exe"), "-I", "-m", "compileall", "-qq", "-j", "0",
+                    str(DIST / "runtime" / "Lib"), str(DIST / "zen")], check=False)
+
+
 def smoke_test() -> None:
     """The copied Python imports the app from the folder, alone (no venv, no repository on its path)."""
     env = {k: v for k, v in os.environ.items() if not k.startswith(("PYTHON", "VIRTUAL_ENV"))}
@@ -176,6 +185,7 @@ def main() -> None:
     copy_tools()
     compile_launcher()
     (DIST / "settings.env").write_text(SETTINGS, encoding="utf-8")
+    precompile()
     smoke_test()
     print(f"built {DIST}: {size(DIST)} (runtime {size(DIST / 'runtime')}, {libraries} libraries)")
     if "--zip" in sys.argv:

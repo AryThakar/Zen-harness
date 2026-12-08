@@ -169,6 +169,15 @@ def test_a_script_reads_writes_and_its_files_are_registered(ws):
     assert ws.exists("Out/Sum.csv") and not ws.by_user("Out/Sum.csv")
 
 
+def test_a_script_imports_a_module_without_writing_its_bytecode(ws):
+    """The Windows app ships its libraries without __pycache__: a script that wrote one on import would be refused by
+    the guard, once for each module - so no script writes bytecode (and none lands in the project either)."""
+    ws.put("helper.py", b"VALUE = 41\n", by="assistant")
+    out = run_python(ws, "import sys, helper\nprint(sys.flags.dont_write_bytecode, helper.VALUE + 1)")
+    assert out.ok and out.result["output"].split() == ["1", "42"], out.result
+    assert not out.result.get("errors") and not ws.exists("__pycache__") and not out.files
+
+
 def test_the_users_file_the_network_and_outside_files_are_refused(ws):
     ws.put("mine.csv", b"a\n1\n", by="user")
     assert not run_python(ws, "open('mine.csv', 'w').write('x')").ok
