@@ -452,10 +452,18 @@ function versionsPane(item) {
       render(v, text, then);
     });
   };
+  // the file as it is now heads the list, so the rows under it read as what came before - none of them is the current
+  // file; one that holds exactly what it holds now says so instead of offering a Restore that would change nothing
+  // (2026-12-08: the newest earlier version looked like the latest, and after a restore its twin still said Restore)
+  const cur = (state.items || []).find(i => i.id === item.id) || item;  // as the list has it now (after a save, a restore)
+  list.append(h("div", { class: "ver-row ver-now", role: "presentation" },
+    h("span", { class: "ver-when" }, "Now ", h("span", { class: "muted" }, cur.updated_at ? `· since ${when(cur.updated_at)}` : "")),
+    cur.bytes != null ? h("span", { class: "muted" }, fileSize(cur.bytes)) : null, h("span", { class: "ver-tag" }, "Current")));
   for (const v of fv.versions) {
     const row = h("div", { class: "ver-row", role: "option", tabindex: "0", "data-v": v.version },
       h("span", { class: "ver-when" }, h("span", { class: "muted" }, "until "), when(v.saved)), h("span", { class: "muted" }, fileSize(v.bytes)),
-      h("button", { class: "btn-s", type: "button", onclick: e => { e.stopPropagation(); restore(item, v); } }, "Restore"));
+      v.same ? h("span", { class: "ver-tag" }, "Same as now")
+        : h("button", { class: "btn-s", type: "button", onclick: e => { e.stopPropagation(); restore(item, v); } }, "Restore"));
     row.addEventListener("click", () => pick(v));
     row.addEventListener("pointerenter", () => { readVersion(item, v); if (after(v)) readVersion(item, after(v)); });  // read ahead: likely the next pick
     row.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(v); } });
@@ -891,7 +899,20 @@ function chip({ name, line, url }, remove) {
     thumb.replaceWith(fileTile(name), text());
   } });
   const el = h("div", { class: `chip${url ? " is-pic" : ""}`, title: name }, thumb || fileTile(name), url ? null : text());
-  if (remove) el.append(h("button", { class: "chip-x", type: "button", title: "Remove", "aria-label": `Remove ${name}`, html: svg("cross"), onclick: remove }));
+  if (remove) {
+    el.append(h("button", { class: "chip-x", type: "button", title: "Remove", "aria-label": `Remove ${name}`, html: svg("cross"), onclick: remove }));
+    // a picture waiting to be sent opens big, as a sent one does (2026-12-08: a click on it did nothing)
+    if (thumb) {
+      const open = () => { if (thumb.isConnected) openViewer(thumb, "image"); };
+      thumb.alt = name;  // the viewer's title
+      thumb.classList.add("opens");
+      thumb.tabIndex = 0;
+      thumb.setAttribute("role", "button");
+      thumb.setAttribute("aria-label", `Open ${name}`);
+      thumb.addEventListener("click", open);
+      thumb.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
+    }
+  }
   return el;
 }
 const waitingChip = ({ file, url }, remove) => chip({ name: file.name, line: typeLine(file.name, fileSize(file.size)), url }, remove);
@@ -924,10 +945,30 @@ function renderTray() {
   $("#composer").classList.toggle("has-files", attachedCount() > 0);
   hooks.updateComposer();
 }
-export function addFiles(files) {
+// The same file again - dragged twice, picked twice, pasted twice - is one chip: what it holds decides, not its name
+// (the server keeps one copy of identical content anyway). Only files of the same size are read to compare.
+// (2026-12-08: a picture dragged in twice showed twice, and went with the message twice)
+const digest = async entry => entry.sha ??= [...new Uint8Array(await crypto.subtle.digest("SHA-256", await entry.file.arrayBuffer()))]
+  .map(b => b.toString(16).padStart(2, "0")).join("");
+const same = async (a, b) => {
+  try { return await digest(a) === await digest(b); }
+  catch { return a.file.name === b.file.name && a.file.lastModified === b.file.lastModified; }  // no hashing here: its name and date
+};
+export async function addFiles(files) {
   if (!state.ws || !files.length) return;
   closeDrawer();
-  for (const file of files) waiting.push({ file, url: isPicture(file.name) ? URL.createObjectURL(file) : null });
+  const again = [];
+  for (const file of files) {
+    const entry = { file, url: null };
+    let twin = null;
+    for (const w of waiting) {
+      if (w.file.size === file.size && (w.file === file || await same(w, entry))) { twin = w; break; }
+    }
+    if (twin) { again.push(file.name); continue; }
+    entry.url = isPicture(file.name) ? URL.createObjectURL(file) : null;
+    waiting.push(entry);
+  }
+  if (again.length) toast(again.length === 1 ? `${again[0]} is already attached` : `${plural(again.length, "file")} already attached`);
   renderTray();
   $("#input").focus();
 }

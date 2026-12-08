@@ -40,6 +40,15 @@ def test_one_write_path_keeps_versions_and_who_brought_it(ws):
     assert ws.read_bytes("notes.md") == b"one"
 
 
+def test_after_a_restore_the_version_brought_back_is_marked_as_the_file_now(ws):
+    ws.put("notes.md", b"one")
+    ws.put("notes.md", b"two")
+    ws.restore("notes.md", ws.versions("notes.md")[0]["version"])  # back to "one": "two" is kept as a version too
+    listed = ws.versions("notes.md", same=True)
+    assert [v.get("same", False) for v in listed] == [False, True]  # newest first: "two", then "one" - the file now
+    assert "same" not in ws.versions("notes.md")[1]  # only asked for: a count of versions reads no file
+
+
 def test_an_upload_under_a_taken_name_gets_a_new_one_and_identical_content_is_that_file(ws):
     ws.put("a.csv", b"x,y\n1,2\n", by="user", unique=True)
     assert ws.put("a.csv", b"x,y\n3,4\n", by="user", unique=True) == "a (2).csv"

@@ -209,8 +209,11 @@ code, pre, kbd { font-family: "Google Sans Code", "Cascadia Code", Consolas, mon
 .chip-text small { font-size: 12px; color: var(--soft); white-space: nowrap; }
 .chip.is-pic { width: 56px; padding: 0; }
 .chip-thumb { width: 56px; height: 56px; border-radius: 16px; object-fit: cover; display: block; }
-.chip-x { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center;
-  background: var(--ink); color: var(--bg); box-shadow: 0 0 0 2px var(--composer); opacity: 0; transition: opacity .15s, transform .1s; }
+/* padding 0: a button keeps the browser's 6px at each side otherwise - in 20px the 11px cross sat 1.5px right of centre */
+.chip-x { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; padding: 0; border-radius: 50%; display: grid;
+  place-items: center; background: var(--ink); color: var(--bg); box-shadow: 0 0 0 2px var(--composer); opacity: 0;
+  transition: opacity .15s, transform .1s; }
+.chip-thumb.opens { cursor: zoom-in; }  /* a picture waiting to be sent opens big */
 .chip:hover .chip-x, .chip-x:focus-visible { opacity: 1; }
 .chip-x:active { transform: scale(.9); }
 @media (hover: none) { .chip-x { opacity: 1; } }
@@ -225,7 +228,7 @@ code, pre, kbd { font-family: "Google Sans Code", "Cascadia Code", Consolas, mon
   animation: chip-read 1.1s ease-in-out infinite; }
 @keyframes chip-read { from { background-position: -60% 0; } to { background-position: 160% 0; } }
 .chip-state { display: none; }
-.chip.done .chip-state, .chip.failed .chip-state { position: absolute; top: -6px; right: -6px; width: 19px; height: 19px; border-radius: 50%;
+.chip.done .chip-state, .chip.failed .chip-state { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; border-radius: 50%;
   display: grid; place-items: center; color: #fff; background: var(--ok); box-shadow: 0 0 0 2px var(--bg); animation: pop .35s ease-out; }
 .chip.failed .chip-state { background: var(--red); }
 .chip-state svg.i { width: 11px; height: 11px; stroke-width: 3.2; }
@@ -696,6 +699,10 @@ body.fv-full .fv-inner { width: 100%; }
 .ver-row:hover { background: var(--hover); }
 .ver-row.on { background: var(--hover); box-shadow: inset 2px 0 0 var(--accent); }
 .ver-when { flex: 1; min-width: 0; }
+/* the file as it is now, above its earlier versions: a heading row, not one to pick or restore */
+.ver-row.ver-now { cursor: default; }
+.ver-row.ver-now:hover { background: none; }
+.ver-tag { flex: none; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; color: var(--soft); box-shadow: inset 0 0 0 1px var(--line); }
 .ver-view { flex: 1; min-height: 0; overflow: auto; background: var(--editor); transition: opacity .15s; }  /* the editor's, to the foot */
 .ver-view.reading { opacity: .55; }
 .ver-bar { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
@@ -1648,9 +1655,11 @@ img.fav { object-fit: contain; }
 .zen-tip { position: fixed; z-index: 10000; max-width: 300px; padding: 6px 10px; border-radius: 9px; pointer-events: none;
   background: var(--tip-bg); color: var(--tip-ink); font-size: 12px; line-height: 1.4; white-space: pre-line;
   box-shadow: var(--tip-shadow); opacity: 0; transform: translateY(3px); transition: opacity .12s, transform .12s; }
-:root { --tip-bg: rgba(30, 30, 32, .97); --tip-ink: #f2f2f2; --tip-shadow: 0 0 0 1px rgba(255, 255, 255, .1), 0 8px 24px rgba(0, 0, 0, .35); }
+/* a short shadow: the edge sets a hint apart; a long one (8px down, 24px soft) greyed what lay under it - the top of a
+   chip's white remove button, 2026-12-08 */
+:root { --tip-bg: rgba(30, 30, 32, .97); --tip-ink: #f2f2f2; --tip-shadow: 0 0 0 1px rgba(255, 255, 255, .1), 0 2px 6px rgba(0, 0, 0, .3); }
 :root[data-theme="light"] { --tip-bg: rgba(255, 255, 255, .98); --tip-ink: #1d1d1f;
-  --tip-shadow: 0 0 0 1px rgba(0, 0, 0, .08), 0 8px 24px rgba(0, 0, 0, .12); }
+  --tip-shadow: 0 0 0 1px rgba(0, 0, 0, .08), 0 2px 6px rgba(0, 0, 0, .1); }
 .zen-tip.on { opacity: 1; transform: none; }
 .level select.level-native { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .level-btn { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 8px 0 11px; border-radius: 10px;

@@ -726,7 +726,7 @@ def item_rows(ws_id: str, path: str, request: Request, limit: int = 50) -> dict:
 @router.get("/workspaces/{ws_id}/items/{path:path}/versions")
 def item_versions(ws_id: str, path: str, request: Request) -> list[dict]:
     ws, _ = _ws(request, ws_id)
-    return ws.versions(_real(ws, path))
+    return ws.versions(_real(ws, path), same=True)
 
 
 @router.get("/workspaces/{ws_id}/items/{path:path}/versions/{version}")

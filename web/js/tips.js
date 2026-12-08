@@ -39,13 +39,25 @@ export function wireTips() {
 const repeats = el => el.dataset.tip.trim() === el.textContent.trim()
   && el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight;
 
+// The element as drawn: its box, and any part of it reaching outside that box - a file chip's remove button on its
+// corner - so the hint never covers a piece of what it names (2026-12-08: a picture's name lay over the top of its ✕)
+function drawn(el) {
+  const r = el.getBoundingClientRect();
+  let top = r.top, bottom = r.bottom;
+  for (const part of el.children) {
+    const p = part.getBoundingClientRect();
+    if (p.width && p.height) { top = Math.min(top, p.top); bottom = Math.max(bottom, p.bottom); }
+  }
+  return { left: r.left, width: r.width, top, bottom };
+}
+
 function show(el) {
   if (!el.isConnected || on !== el || repeats(el)) return;
   tip.textContent = el.dataset.tip;
   tip.style.left = "0px";
   tip.style.top = "0px";
   tip.classList.add("on");
-  const r = el.getBoundingClientRect(), w = tip.offsetWidth, ht = tip.offsetHeight;
+  const r = drawn(el), w = tip.offsetWidth, ht = tip.offsetHeight;
   const top = r.top - ht - 8 >= 6 ? r.top - ht - 8 : r.bottom + 8;
   tip.style.left = `${Math.round(Math.min(Math.max(6, r.left + r.width / 2 - w / 2), innerWidth - w - 6))}px`;
   tip.style.top = `${Math.round(top)}px`;

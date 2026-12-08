@@ -208,10 +208,24 @@ class Workspace:
         return f"{self._key(path)}: {what}, {e.get('bytes', 0):,} bytes" + (", yours" if e.get("by") == "user" else "")
 
     # ------------------------------------------------------------------ versions
-    def versions(self, path: str) -> list[dict]:
-        folder = self._versions(self.resolve(path))
+    def versions(self, path: str, same: bool = False) -> list[dict]:
+        """The file's earlier versions, newest first. ``same``: mark one that holds exactly what the file holds now
+        ("same": True) - after a restore, the version brought back is one; restoring it would change nothing. Only a
+        version of the same size is read to compare."""
+        path = self.resolve(path)
+        folder = self._versions(path)
         found = sorted(folder.iterdir(), reverse=True) if folder.exists() else []
-        return [{"version": p.name, "saved": _saved(p.name), "bytes": p.stat().st_size} for p in found if p.is_file()]
+        now = self.entry(path) if same else {}
+        out = []
+        for p in found:
+            if not p.is_file():
+                continue
+            size = p.stat().st_size
+            v = {"version": p.name, "saved": _saved(p.name), "bytes": size}
+            if same and size == now.get("bytes") and hashlib.sha256(p.read_bytes()).hexdigest() == now.get("sha"):
+                v["same"] = True
+            out.append(v)
+        return out
 
     def version(self, path: str, version: str) -> bytes:
         """An earlier version's content (the viewer's Versions shows it before a restore)."""
