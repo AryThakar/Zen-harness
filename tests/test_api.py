@@ -200,3 +200,29 @@ def test_the_api_is_documented_and_only_one():
     from harness.api.app import create_app as make
     paths = make().openapi()["paths"]
     assert all(p.startswith("/assistant/") or p == "/health" for p in paths) and len(paths) > 30
+
+
+def test_a_pictures_key_saved_in_model_settings_is_used_at_once_and_never_shown(setup, tmp_path, monkeypatch):
+    import dataclasses
+
+    from harness import config
+    from harness.api import page
+    from harness.tools import image_gen
+    client = setup[0]
+    file = tmp_path / "settings.env"
+    file.write_text("KAGGLE_URL=https://x.example\n\n# Pictures: a free key\n# POLLINATIONS_KEY=\n", encoding="utf-8")
+    moved = dataclasses.replace(config.settings, model_settings=str(file))
+    monkeypatch.setattr(config, "settings", moved)
+    monkeypatch.setattr(page, "settings", moved)
+    for name in ("POLLINATIONS_KEY", "POLLINATIONS_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    assert client.get("/assistant/status").json()["pictures"] is False
+    assert client.put("/assistant/pictures-key", json={"key": "sk_test_123456"}).json() == {"pictures": True}
+    lines = file.read_text(encoding="utf-8").splitlines()
+    assert lines[-1] == "POLLINATIONS_KEY=sk_test_123456" and lines[-2] == "# Pictures: a free key"  # under its note
+    assert image_gen.pictures_key() == "sk_test_123456"  # no restart
+    said = client.get("/assistant/status").json()
+    assert said["pictures"] is True and "sk_test" not in json.dumps(said)
+    assert client.put("/assistant/pictures-key", json={"key": "no good"}).status_code == 400
+    assert client.put("/assistant/pictures-key", json={"key": ""}).json() == {"pictures": False}  # taken out
+    assert "POLLINATIONS_KEY=" not in file.read_text(encoding="utf-8").replace("# POLLINATIONS_KEY=", "")

@@ -22,6 +22,7 @@ from __future__ import annotations
 import asyncio
 import json
 import mimetypes
+import os
 import re
 import shutil
 import time
@@ -35,10 +36,11 @@ from harness.agents.main import MAX_PINS
 from harness.agents.notes import STAMP
 from harness.config import settings
 from harness.model import Level, parse_code
+from harness.model.endpoint import save_values
 from harness.rag import search as rag_search
 from harness.rag.indexer import indexer_for
 from harness.rag.ingest import remove as unindex
-from harness.tools import console, registry
+from harness.tools import console, image_gen, registry
 from harness.tools import files as files_tool
 from harness.tools.core import ToolError, jsonable
 from harness.tools.filetypes import IMAGE, suffix
@@ -83,6 +85,10 @@ class CodeIn(BaseModel):
     code: str = Field(max_length=4000)
 
 
+class KeyIn(BaseModel):
+    key: str = Field(max_length=300)
+
+
 class Version(BaseModel):
     version: str = Field(max_length=80)
 
@@ -103,7 +109,8 @@ class Theme(BaseModel):
 @router.get("/status")
 def status(request: Request) -> dict:
     hub = request.app.state.hub
-    who = {"assistant": settings.assistant_name, "user": settings.user_name or None}
+    who = {"assistant": settings.assistant_name, "user": settings.user_name or None,
+           "pictures": bool(image_gen.pictures_key())}  # whether a Pollinations key is set: never the key itself
     if hub is None or hub.endpoint is None:
         return {"ready": False, "state": "down", "model": None, "connected": False, **who,
                 "message": "Zen isn't connected to its model: run the Kaggle notebook and paste its Zen code."}
@@ -123,6 +130,20 @@ def zen_code(body: CodeIn, request: Request) -> dict:
         raise HTTPException(400, said)
     request.app.state.hub.connect(endpoint)
     return {"model": said}
+
+
+@router.put("/pictures-key")
+def pictures_key(body: KeyIn) -> dict:
+    """The Pollinations key, saved from Model settings into the settings file (the Zen code's own file), in use at once;
+    an empty one takes it out. The page is told only whether one is set."""
+    key = body.key.strip()
+    if key and (len(key) < 8 or any(c.isspace() for c in key)):
+        raise HTTPException(400, "That doesn't look like a Pollinations key: copy it again from enter.pollinations.ai/keys.")
+    save_values(settings.model_settings, {"POLLINATIONS_KEY": key or None})
+    if not key:  # taken out: the one the app started with goes too
+        for name in ("POLLINATIONS_KEY", "POLLINATIONS_TOKEN"):
+            os.environ.pop(name, None)
+    return {"pictures": bool(image_gen.pictures_key())}
 
 
 @router.get("/tools")

@@ -386,7 +386,24 @@ function show() {
   }
   const mode = versions ? "Restore can be undone" : fv.editing ? "Editing" : editable(item) && !fv.gone ? "Edit to change it" : "View only";
   $("#fvStatus").innerHTML = status.filter(Boolean).map(s => `<span>${escapeHtml(s)}</span>`).join("") + `<span>${mode}</span>`;
+  fitHead();
 }
+
+// The file's name keeps room to be read: when the bar can't hold it (NAME_MIN at least) beside everything else on one
+// line, Preview/Source and the actions go to a second line. Measured, not a fixed width: it holds whatever buttons
+// show (Run, Save, Back) and, in the Windows app, the window's own buttons beside them (2026-12-08: a panel 560-700px
+// wide there squeezed the name to nothing - the bar wrapped only under 560px)
+const NAME_MIN = 140;
+function fitHead() {
+  const head = document.querySelector(".fv-head");
+  if (!head || !fileOpen()) return;
+  const cs = getComputedStyle(head), gap = parseFloat(cs.columnGap) || 0;
+  const shown = [...head.children].filter(el => !el.hidden && getComputedStyle(el).display !== "none");
+  const beside = shown.filter(el => !el.classList.contains("fv-title")).reduce((sum, el) => sum + el.getBoundingClientRect().width, 0);
+  const need = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + NAME_MIN + beside + gap * (shown.length - 1);
+  head.classList.toggle("two-rows", head.clientWidth < need);
+}
+new ResizeObserver(() => fitHead()).observe(document.querySelector(".fv-inner"));
 
 // Who brought the file, as its meta line says it (keys stay inside the app)
 const whose = item => item.by === "user" ? "Yours" : "Made by Zen";

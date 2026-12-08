@@ -166,34 +166,48 @@ async function openSettings(error = "") {
   const field = h("input", { spellcheck: "false", autocomplete: "off",
     placeholder: on ? "Paste a new Zen code to switch notebooks" : "zen1.… from the notebook's last cell" });
   const err = h("p", { class: "settings-error", role: "alert", hidden: !error }, error);
+  // Pictures: the free Pollinations key generate_image needs, saved here into the same settings file and used at once
+  // (2026-12-08: the Windows app had no way to give it but editing settings.env by hand). The page only learns
+  // whether one is set, never the key.
+  const pics = !!s.pictures;
+  const keyField = h("input", { type: "password", spellcheck: "false", autocomplete: "off",
+    placeholder: pics ? "Saved - paste a new key to change it" : "sk_… from enter.pollinations.ai/keys" });
   const form = h("div", { class: "settings" }, now,
     h("p", { class: "pane-lede" }, on
       ? "To move Zen to a new notebook session, paste the Zen code it prints. Your chats carry on."
       : "Start the notebook kaggle/zen-qwen4-server.ipynb on Kaggle. Its last cell prints a Zen code: paste it here."),
     h("label", { class: "field" }, h("span", {}, "Zen code"), field,
-      h("small", {}, "Zen tests it before saving. The password inside stays on this computer.")), err);
-  field.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("#dialogOk").click(); } });
+      h("small", {}, "Zen tests it before saving. The password inside stays on this computer.")),
+    h("label", { class: "field" }, h("span", {}, "Pictures key"), keyField,
+      h("small", {}, pics ? "On: Zen can make pictures. The key stays on this computer."
+        : "Off: a free key from enter.pollinations.ai/keys lets Zen make pictures. It stays on this computer.")), err);
+  for (const f of [field, keyField]) f.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("#dialogOk").click(); } });
   const ok = $("#dialogOk");
-  const idle = () => on && !field.value.trim();  // connected, nothing pasted: the button closes
+  const typed = () => [field.value.trim(), keyField.value.trim()];
+  const idle = () => { const [code, key] = typed(); return on && !code && !key; };  // connected, nothing pasted: the button closes
   const label = () => {
-    ok.textContent = idle() ? "Done" : on ? "Switch" : "Connect";
+    const [code, key] = typed();
+    ok.textContent = idle() ? "Done" : code ? (on ? "Switch" : "Connect") : key ? "Save" : "Connect";
     $("#dialogCancel").hidden = idle();  // Done closes it already
   };
   field.addEventListener("input", label);
+  keyField.addEventListener("input", label);
   const closed = showDialog({ title: "Model settings", text: "", ok: "Connect", extra: form });
   label();
   setTimeout(() => field.focus(), 30);
   ok.onclick = async () => {
     if (idle()) { $("#dialogCancel").onclick?.(); return; }  // closes it (closeDialog would click this very button)
-    if (!field.value.trim()) { err.textContent = "Paste the Zen code first."; err.hidden = false; return; }
+    const [code, key] = typed();
+    if (!code && !key) { err.textContent = "Paste the Zen code first."; err.hidden = false; return; }
     ok.disabled = true;
-    ok.textContent = "Connecting…";
+    ok.textContent = code ? "Connecting…" : "Saving…";
     err.hidden = true;
     try {
-      const r = await send("POST", "/zen-code", { code: field.value.trim() });
+      if (key) await send("PUT", "/pictures-key", { key });
+      const r = code ? await send("POST", "/zen-code", { code }) : null;
       ok.disabled = false;
       closeDialog();
-      toast(`Connected: ${prettyModel(r.model)}`);
+      toast(r ? `Connected: ${prettyModel(r.model)}` + (key ? " · pictures on" : "") : "Pictures key saved: Zen can make pictures");
       refreshStatus();
     } catch (e) {
       ok.disabled = false;
@@ -870,13 +884,15 @@ function replay(messages, chat, keepOpen = false) {  // returns the last reply's
 }
 
 /* ═══ Talking ═══════════════════════════════════════════════════════════ */
+// Says whether the message was taken (false: refused - nothing to send, the model not ready, one already waiting), so
+// a caller that offered it once can offer it again (2026-12-08: "Ask Zen to fix" hid itself though nothing was sent)
 async function submit(text) {
   text = text.trim();
   const files = attachedCount();
   if (state.busy && !state.pending && text && !files) return steerTurn(text);  // v2: it joins the turn at its next step
-  if ((!text && !files) || state.uploading || state.busy && !state.pending) return;
-  if (state.pending) return text ? giveAnswer(text) : undefined;
-  if (text && state.status && !state.status.ready) { toast(state.status.message || "The model isn't ready yet.", true); return; }
+  if ((!text && !files) || state.uploading || state.busy && !state.pending) return false;
+  if (state.pending) { if (!text) return false; giveAnswer(text); return true; }
+  if (text && state.status && !state.status.ready) { toast(state.status.message || "The model isn't ready yet.", true); return false; }
   if (files) {  // the attached files go first, shown on the message as they upload
     input.value = "";
     autosize();
@@ -885,16 +901,18 @@ async function submit(text) {
     state.uploading = true;
     updateComposer();
     const follow = await sendFiles(bubble).finally(() => { state.uploading = false; updateComposer(); });
-    if (!text) return offerFollowUps(bubble, follow);
-    return talk(text, bubble);
+    if (!text) { offerFollowUps(bubble, follow); return true; }
+    talk(text, bubble);
+    return true;
   }
-  return talk(text);
+  talk(text);
+  return true;
 }
 // Words sent while the turn works (v2): they wait above the box and join the turn before its next step - the turn's
 // stream shows them there (steer). One at a time (2026-12-07: a second and a third piled up unseen); ✕ takes it back.
 const WAITS = "A message is already waiting to join - delete it (✕) to send another.";
 async function steerTurn(text) {
-  if (queuedHere()) { toast(WAITS); return; }
+  if (queuedHere()) { toast(WAITS); return false; }
   const chatId = state.chat.id, q = { chatId, text };
   input.value = "";
   autosize();
@@ -906,7 +924,9 @@ async function steerTurn(text) {
     if (state.queued === q) state.queued = null;
     if (!input.value) { input.value = text; autosize(); }
     updateComposer();
+    return false;
   }
+  return true;
 }
 function queuedHere() { return state.queued && state.queued.chatId === state.chat?.id ? state.queued : null; }
 function showQueued() {

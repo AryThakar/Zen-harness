@@ -463,6 +463,25 @@ def test_a_new_chat_is_named_after_its_first_answer_from_the_same_prompt(tmp_pat
     assert s.store.chat(s.chat["id"])["title"] == "Kiwi Harvest Size From The Orchard Report" and len(s.model.requests) == 3
 
 
+def test_a_chat_that_begins_with_a_greeting_is_named_once_it_has_a_subject(tmp_path):
+    s = Setup(tmp_path, ["Hi! What's on your mind?", "none",
+                         "Here is your samurai game.", "Samurai Fighting Game In The Browser",
+                         "Done."])
+    s.model.names_chats = True
+    s.say("hi")
+    assert s.store.chat(s.chat["id"])["title"] == "hi"  # no subject yet: its words stay, not a name from the notes
+    s.say("make me a samurai fighting game")
+    assert s.store.chat(s.chat["id"])["title"] == "Samurai Fighting Game In The Browser"
+    s.say("make it harder")  # named: the third answer is just an answer
+    assert len(s.model.requests) == 5
+
+
+def test_the_naming_prompt_says_to_name_from_the_users_words_and_not_the_apps_notes():
+    from harness.agents import prompts
+    assert "not from the app's notes" in prompts.TITLE and "write only: none" in prompts.TITLE
+    assert prompts.clean_title("none") == "" and prompts.clean_title("None.") == ""
+
+
 def test_a_turn_stopped_in_the_middle_of_a_step_says_where_it_stopped(tmp_path):
     from harness.model import Cancelled
     s = Setup(tmp_path, [])

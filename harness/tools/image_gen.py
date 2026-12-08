@@ -35,6 +35,16 @@ ENDPOINT = "https://gen.pollinations.ai/image"
 # POLLINATIONS_MODEL picks another one.
 MODEL = "zimage"
 KEYS_PAGE = "https://enter.pollinations.ai/keys"
+
+
+def pictures_key() -> str:
+    """The user's Pollinations key: the one saved from Model settings in the settings file first - read at each call,
+    so a key pasted there works at once, no restart, over one the app got when it started - else the environment's
+    (a .env). (2026-12-08: the Windows app had no way to give one but editing settings.env by hand.)"""
+    from harness.config import settings
+    from harness.model.endpoint import read_value
+    return (read_value(settings.model_settings, "POLLINATIONS_KEY")
+            or os.environ.get("POLLINATIONS_KEY") or os.environ.get("POLLINATIONS_TOKEN") or "")
 SIZES = {"square": (1024, 1024), "wide": (1344, 768), "tall": (768, 1344)}
 MAX_PROMPT = 4000
 NAME_CHARS = 40  # of the file name made from the prompt
@@ -56,10 +66,11 @@ def generate_image(ws: Workspace, prompt: str, size: Literal["square", "wide", "
         raise ToolError(f"prompt is longer than {MAX_PROMPT} characters.", field="prompt")
     width, height = SIZES[size]
     endpoint = os.environ.get("POLLINATIONS_ENDPOINT", ENDPOINT).rstrip("/")
-    key = os.environ.get("POLLINATIONS_KEY") or os.environ.get("POLLINATIONS_TOKEN")
+    key = pictures_key()
     if not key:
         raise ToolError("Image generation is not set up: it needs a Pollinations key (free to get at "
-                        f"{KEYS_PAGE}) in the POLLINATIONS_KEY setting. Tell the user.", invalid=False)
+                        f"{KEYS_PAGE}). Tell the user: they paste it under Pictures in Model settings (the sliders "
+                        "button at the top), and it works at once.", invalid=False)
     url = f"{endpoint}/{quote(prompt, safe='')}"
     model = os.environ.get("POLLINATIONS_MODEL", MODEL)
     params = {"model": model, "width": width, "height": height, "seed": -1}  # -1: a new image every time

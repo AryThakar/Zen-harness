@@ -59,6 +59,7 @@ STEPS_WARN = MAX_ROUNDS - 5  # from here each step is told how many are left
 PROMPT = prompts.version(registry.specs())  # this build's prompt version: on every turn's trace (prompts.version)
 TITLE_CHARS = 60
 TITLE_TOKENS = 40
+NAME_TRIES = 3     # messages a chat may wait for a subject to be named by ("hi" has none)
 MAX_PINS = 5  # files pinned to a chat: the turn's view (snapshot.BUDGET, 16,000 characters) shared, ~3,200 each
 # The page shows only the reply written after a check (the first one is replaced), so it must be whole (measured
 # 2026-12-05: three rewrites were one-line fixes - "The app flagged ..." - and hid a chapter recap, a menu with its
@@ -423,6 +424,15 @@ class Main:
     def _model(self, chat_id: str):
         return self.model_for(self._loop(chat_id).cancel)
 
+    def _unnamed(self, chat_id: str) -> bool:
+        """Still under its first words - not named yet (the first message had no subject: "hi"), nor renamed by the
+        user - within its first NAME_TRIES messages. (2026-12-08: a chat that began "hi" was named once, after it, from
+        the app's own note - "New conversation with empty workspace" - and never again.)"""
+        users = [m for m in self.store.messages(chat_id, sent_only=True) if m["kind"] == "user"]
+        if not users or len(users) > NAME_TRIES:
+            return False
+        return self.store.chat(chat_id)["title"] == str(users[0].get("text") or "")[:TITLE_CHARS]
+
     def _name(self, chat_id: str, turn: str) -> None:
         """A new chat's title, 5 to 8 words, once its first answer is done: the same prompt the last step sent, its
         answer and one line more - so the server reads only that line (one slot: a separate prompt would replace the
@@ -620,7 +630,7 @@ class _ChatLoop:
         answer = next((m for m in reversed(messages) if m["role"] == "assistant"), {})
         calls = [{"name": c["function"]["name"], "arguments": c["function"]["arguments"]}
                  for m in messages if m["role"] == "assistant" for c in m.get("tool_calls") or []]
-        if how == "done" and sum(1 for m in main.store.messages(chat_id, sent_only=True) if m["kind"] == "user") == 1:
+        if how == "done" and main._unnamed(chat_id):
             main._name(chat_id, turn)  # before "done": the page reloads the chat list as the answer ends
         main._sent.pop(turn, None)
         trace = main._traces.pop(turn, {})

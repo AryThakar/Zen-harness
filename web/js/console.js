@@ -125,10 +125,14 @@ export function consoleEl(item, { onEnd = () => {}, openFile = null, onClose = (
   stop.addEventListener("click", () => session && send("POST", `${base}/console/${session}/stop`).catch(() => {}));
   again.addEventListener("click", start);
   // what went wrong, as the user would paste it: the error's last lines (what it printed, when it wrote no error)
-  fix.addEventListener("click", () => {
+  fix.addEventListener("click", async () => {
     const tail = (errs.trim() || printed.trim()).split("\n").slice(-30).join("\n");
-    onFix(`Running ${item.name} ended with an error:\n\n${tail}\n\nPlease fix it.`);
-    fix.hidden = true;  // asked once; Run again offers it again if it fails again
+    fix.disabled = true;
+    const taken = await onFix(`Running ${item.name} ended with an error:\n\n${tail}\n\nPlease fix it.`);
+    fix.disabled = false;
+    // asked once; Run again offers it again if it fails again - but one that wasn't sent (no model connected) stays
+    // (2026-12-08: it hid itself though nothing was sent)
+    if (taken !== false) fix.hidden = true;
   });
   el.close = () => {  // closing never leaves a program running unseen
     if (session && !ended) send("POST", `${base}/console/${session}/stop`).catch(() => {});

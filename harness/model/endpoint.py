@@ -65,19 +65,36 @@ def load(path: str | Path) -> Endpoint | None:
 
 def save(path: str | Path, endpoint: Endpoint) -> None:
     """The endpoint written in place; every other line of the file kept."""
+    save_values(path, {URL: endpoint.url, PASSWORD: endpoint.password})
+
+
+def save_values(path: str | Path, values: dict[str, str | None]) -> None:
+    """Settings written in place (None: the setting taken out), every other line kept. A setting that is there only
+    as a commented example ("# POLLINATIONS_KEY=") is filled in where it stands, under its explanation."""
     path = Path(path)
     try:
         lines = path.read_text(encoding="utf-8-sig").splitlines()
     except OSError:
-        lines = ["# Zen's model endpoint - the Kaggle notebook's Zen code, saved from the app."]
-    for name, value in ((URL, endpoint.url), (PASSWORD, endpoint.password)):
+        lines = ["# Zen's settings - saved from the app (Model settings)."]
+    for name, value in values.items():
         at = next((i for i, line in enumerate(lines) if line.split("=", 1)[0].strip() == name), None)
-        if at is None:
+        if at is None and value is not None:
+            at = next((i for i, line in enumerate(lines) if line.lstrip("# ").split("=", 1)[0].strip() == name
+                       and line.lstrip().startswith("#") and "=" in line), None)
+        if value is None:
+            if at is not None and not lines[at].lstrip().startswith("#"):
+                del lines[at]
+        elif at is None:
             lines.append(f"{name}={value}")
         else:
             lines[at] = f"{name}={value}"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def read_value(path: str | Path, name: str) -> str:
+    """One setting from the file ('' when it isn't set)."""
+    return _read(Path(path)).get(name, "")
 
 
 def check(endpoint: Endpoint, timeout: float = 20) -> tuple[bool, str]:

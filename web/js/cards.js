@@ -79,7 +79,7 @@ export function redrawDiagrams() {
 }
 // A diagram an answer placed: the drawing and its code - no heading of its own (the answer's heading says what it is),
 // no card around it; its code opens by itself when it can't be drawn
-function diagramParts(source) {
+export function diagramParts(source) {
   const box = h("div", { class: "diagram zoomable", title: "Click to open larger" }, h("p", { class: "muted" }, "Drawing…"));
   const code = h("details", { class: "fold" }, h("summary", {}, "Mermaid code"), h("pre", { class: "code" }, source));
   drawMermaid(box, source, () => code.setAttribute("open", ""));

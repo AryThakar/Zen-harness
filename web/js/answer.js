@@ -9,7 +9,7 @@
 // being written is held back until it is whole (readyText), so no half-written ![... shows.
 
 import { api, imageUrl, itemUrl, state } from "./api.js";
-import { drawnLate, fileTag } from "./cards.js";
+import { diagramParts, drawnLate, fileTag } from "./cards.js";
 import { chartCard } from "./charts.js";
 import { consoleEl } from "./console.js";
 import { canView, hooks, itemNamed, madeKind, openItem } from "./files.js";
@@ -75,11 +75,19 @@ export function arrange(root, kept, { weathers = [], live = false, open = false 
     return el && !el.dead ? el : null;
   };
   tiles(root, open);
-  if (live) {  // a diagram is drawn once the answer is done: until then a quiet line, not its code
-    for (const code of root.querySelectorAll("pre > code.language-mermaid")) {
+  // A diagram is drawn as soon as its code is whole - its closing ``` came - while the answer goes on; it is built once
+  // and the same drawing comes back on every repaint. Only one still being written shows a quiet line, not its code.
+  // (2026-12-08: every diagram waited for the whole answer to end)
+  const mermaids = [...root.querySelectorAll("pre > code.language-mermaid")];
+  mermaids.forEach((code, i) => {
+    if (live && open && i === mermaids.length - 1) {
       code.parentElement.replaceWith(h("div", { class: "piece-wait" }, "Drawing a diagram…"));
+      return;
     }
-  }
+    const source = code.textContent;
+    const spot = take(`diagram|${source}`, () => diagramParts(source));
+    if (spot) code.parentElement.replaceWith(spot);
+  });
   const used = new Set();
   for (const img of [...root.querySelectorAll("img[data-web], img[data-item]")]) {
     const kind = kindOf(img), web = img.dataset.web, item = (img.dataset.item || "").trim(), alt = img.getAttribute("alt") || "";
@@ -259,6 +267,14 @@ function figure(src, alt) {
   const img = h("img", { class: "zoomable", src, alt, loading: "lazy" });
   const fig = h("figure", { class: "pic" }, img, alt ? h("figcaption", {}, alt) : null);
   img.addEventListener("load", drawnLate, { once: true });
+  // its own shape, for the frame it is shown in (app.css: beside the words or across the answer, the frame follows
+  // it within bounds - 2026-12-08: a wide photo forced into a tall frame lost the front and back of the bike in it)
+  img.addEventListener("load", () => {
+    if (!img.naturalWidth || !img.naturalHeight) return;
+    const shape = img.naturalWidth / img.naturalHeight;
+    fig.style.setProperty("--shape", shape.toFixed(3));
+    fig.classList.toggle("tall", shape < 1.2);
+  }, { once: true });
   img.addEventListener("error", () => drop(fig), { once: true });  // a picture that doesn't load leaves no gap
   return fig;
 }

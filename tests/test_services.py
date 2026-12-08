@@ -128,9 +128,14 @@ def ws(tmp_path):
 
 
 @pytest.fixture
-def keyed(monkeypatch):
+def keyed(monkeypatch, tmp_path):
+    import dataclasses
+
+    from harness import config
     monkeypatch.delenv("POLLINATIONS_TOKEN", raising=False)
     monkeypatch.setenv("POLLINATIONS_KEY", "sk_test")
+    # no settings file of this computer's: a key saved there (Model settings) is read first and would stand in
+    monkeypatch.setattr(config, "settings", dataclasses.replace(config.settings, model_settings=str(tmp_path / "none.env")))
 
 
 def test_image_is_checked_stored_and_shown_to_the_model(ws, keyed):
@@ -149,12 +154,17 @@ def test_image_is_checked_stored_and_shown_to_the_model(ws, keyed):
     assert long == "a-photo-real-red-fox-sitting-in-deep.jpg" and file_name("!!!", "png") == "image.png"
 
 
-def test_without_a_key_nothing_is_sent_and_the_user_is_told(ws, monkeypatch):
+def test_without_a_key_nothing_is_sent_and_the_user_is_told(ws, monkeypatch, tmp_path):
+    import dataclasses
+
+    from harness import config
     monkeypatch.delenv("POLLINATIONS_KEY", raising=False)
     monkeypatch.delenv("POLLINATIONS_TOKEN", raising=False)
+    monkeypatch.setattr(config, "settings", dataclasses.replace(config.settings, model_settings=str(tmp_path / "none.env")))
     calls = []
     r = generate_image(ws, "a cat", http=fake({"gen.pollinations.ai": lambda req: httpx.Response(200)}, calls))
-    assert r.status == "failed" and "POLLINATIONS_KEY" in r.result["error"] and calls == []
+    # where the user gives one: Model settings, in use at once
+    assert r.status == "failed" and "Model settings" in r.result["error"] and calls == []
 
 
 def test_an_empty_balance_is_said_plainly(ws, keyed):

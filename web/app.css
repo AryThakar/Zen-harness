@@ -659,14 +659,17 @@ body.viewing .fileview { width: var(--fv-w, min(50vw, 780px)); border-left-color
 .fv-inner { width: var(--fv-w, min(50vw, 780px)); height: 100%; display: flex; flex-direction: column; container-type: inline-size; }
 /* a narrow panel keeps the name readable: copy and full width give way (download and close stay) */
 @container (max-width: 520px) { #fvCopy, .fv-wide { display: none; } .fv-modes button { padding: 4px 8px; } }
-/* a phone's panel: the name keeps its line with download, delete and close; Preview/Source and Edit go to a second line
-   (before, the name shrank to "g…") */
-@container (max-width: 560px) {
-  .fv-inner .fv-head { flex-wrap: wrap; height: auto; min-height: 56px; padding: 8px 8px 8px 14px; row-gap: 6px; }
-  .fv-head .fv-title { min-width: calc(100% - 190px); }
-  .fv-head .fv-modes, .fv-head .fv-actions { order: 5; }
-  .fv-head .fv-modes { margin-left: 38px; }
-}
+/* a bar too narrow for the name beside everything else (files.js fitHead measures it): the name keeps its line with
+   download, delete and close; Preview/Source and the actions go to a second line (before, the name shrank to "g…") */
+.fv-inner .fv-head.two-rows { flex-wrap: wrap; height: auto; min-height: 56px; padding-top: 8px; padding-bottom: 8px;
+  padding-left: 14px; row-gap: 6px; }
+.fv-head.two-rows .fv-title { min-width: 0; }
+/* the line break: row one is the name and every icon button whatever their number, row two Preview/Source and the
+   actions (a reserved width for the buttons sent delete and close down when all five showed) */
+.fv-head.two-rows::after { content: ""; order: 4; flex-basis: 100%; height: 0; }
+.fv-head.two-rows .fv-modes, .fv-head.two-rows .fv-actions { order: 5; }
+.fv-head.two-rows .fv-modes { margin-left: 38px; }
+.fv-head.two-rows .fv-modes[hidden] + .fv-actions { margin-left: 38px; }  /* no Preview/Source (code): the actions lead row two */
 /* the edge you drag: a line and a grip appear under the pointer; while dragging nothing animates, and the
    HTML preview's frame lets the pointer through so the drag doesn't stall over it */
 .fileview { position: relative; }
@@ -1499,10 +1502,14 @@ img.fav { object-fit: contain; }
 .answer figure.pic { max-width: 360px; margin: 6px 0 16px; }
 .answer figure.pic img { display: block; width: 100%; height: auto; max-width: none; border-radius: 16px; background: var(--hover); }
 .answer figure.at-side { float: right; width: 36%; max-width: 240px; margin: 4px 0 12px 22px; }
-.answer figure.at-side img { aspect-ratio: 4 / 5; object-fit: cover; }
+/* a picture's frame follows its own shape (--shape, answer.js) within bounds that keep the answer tidy - cropped only
+   past them, never a wide photo into a tall frame (2026-12-08: the bike lost its front and back) */
+.answer figure.at-side img { aspect-ratio: clamp(.75, var(--shape, .8), 1.6); object-fit: cover; }
 .answer figure.at-side.by-title { margin-top: -3px; }  /* its top level with the title's capitals */
 .answer figure.at-wide { max-width: none; clear: both; }
-.answer figure.at-wide img { aspect-ratio: 16 / 8; object-fit: cover; border-radius: 18px; }
+.answer figure.at-wide img { aspect-ratio: clamp(1.2, var(--shape, 2), 2.4); object-fit: cover; border-radius: 18px; }
+/* a tall picture across the answer: whole, its height held, in the middle - not cut to a strip */
+.answer figure.at-wide.tall img { aspect-ratio: auto; width: auto; max-width: 100%; max-height: 480px; margin: 0 auto; }
 .answer figcaption { font-size: 12.5px; color: var(--soft); margin-top: 6px; line-height: 1.4; }
 .answer .gal { display: grid; grid-template-columns: 2fr 1fr 1fr; grid-auto-rows: 160px; gap: 6px; margin: 6px 0 16px; clear: both; }
 .answer .gal figure.pic { position: relative; overflow: hidden; margin: 0; max-width: none; border-radius: 14px; background: var(--hover); }
