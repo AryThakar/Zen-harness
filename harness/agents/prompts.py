@@ -92,6 +92,8 @@ def clean_title(text: str) -> str:
 def stamp(when: datetime | None = None) -> str:
     """The time on a user's message, with the user's time zone: written once when it arrives (never in the system
     prompt - a changed minute there would make the server read the whole prompt again)."""
-    when = (when or datetime.now()).astimezone()
+    when = when or datetime.now()
+    if when.tzinfo is None:  # a time with no zone is this computer's; one that has a zone keeps it
+        when = when.astimezone()
     offset = when.strftime("%z")
     return f"[{when:%a %d %b %Y, %H:%M} UTC{offset[:3]}:{offset[3:]}]"
