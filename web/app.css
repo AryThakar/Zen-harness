@@ -217,7 +217,9 @@ code, pre, kbd { font-family: "Google Sans Code", "Cascadia Code", Consolas, mon
 .chip:hover .chip-x, .chip-x:focus-visible { opacity: 1; }
 .chip-x:active { transform: scale(.9); }
 @media (hover: none) { .chip-x { opacity: 1; } }
-.chip-x svg.i { width: 11px; height: 11px; stroke-width: 3.2; }
+/* the cross fills the button's own box and is drawn smaller inside it: both land on the same pixels, so it stays
+   centred at any Windows scaling (an 11px icon in 20px sat up to 0.75px off at 125% and 150%) - and is bigger */
+.chip-x svg.i { width: 100%; height: 100%; stroke-width: 2.4; transform: scale(.78); }
 /* on the message: progress along the bottom, then a tick (or a cross) on the corner */
 .user-files { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .user-files .chip[role="button"] { cursor: pointer; transition: box-shadow .15s; }  /* a sent file opens */
