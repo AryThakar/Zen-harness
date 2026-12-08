@@ -109,9 +109,10 @@ The decisions behind it, each measured (details in [docs/ARCHITECTURE.md](docs/A
 
 Measured on the real model (Qwen 4 35B-A3B on Kaggle), graded by code - no model grades a model - with 95% Wilson
 intervals; run 2026-12-06 on prompt `p-fb159d38f9`. Methods, every case and every run in [docs/EVALS.md](docs/EVALS.md).
-The prompt now, `p-2ffccf27d4`, adds three lines to it (the app's notes on a message; build big things in steps; keep a
-saved instruction's conditions), a note to `run_python`'s description (programs run without a terminal) and a chat-naming
-line that names a chat after the user's words; its re-run is next.
+The prompt now, `p-a94c9f5b89`, adds three lines to it (the app's notes on a message; build big things in steps; keep a
+saved instruction's conditions), sharpens one (a number credited to a page is one that page gave; a failure is said as
+the tool said it), two notes to `run_python`'s description (programs run without a terminal; a forecast says which way
+is good) and a chat-naming line that names a chat after the user's words; its re-run is next.
 
 | Suite | What it measures | Result |
 |---|---|---|

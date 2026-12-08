@@ -215,7 +215,7 @@ function group(root, live) {
     } else if (run.length > 1) {
       const gal = h("div", { class: "gal" });
       run[0].before(gal);
-      run.forEach(f => { f.className = "pic"; gal.append(f); });
+      run.forEach(f => { f.className = "pic"; shaped(f); gal.append(f); });
       tidy(gal);
     } else place(run[0], root, live);
     i = j;
@@ -223,6 +223,7 @@ function group(root, live) {
 }
 function place(fig, root, live) {
   let how = fig.hint || (fig.made ? "mid" : "side");  // a picture made here is the result: whole, not cropped beside
+  if (how === "side" && fig.shape > SIDE_MAX) how = "wide";  // a panorama beside the words would be a sliver or a crop
   let after = fig.nextElementSibling;
   // A picture to sit beside the words, left at the end where there are none (measured 2026-12-06: "Who was Nikola
   // Tesla? Keep it short, with a picture" - one long paragraph, then ![..](.. "side") under it, shown full width on its
@@ -234,6 +235,7 @@ function place(fig, root, live) {
   }
   if (how === "side" && !live && !(after && WORDS.has(after.tagName))) how = "mid";  // nothing to sit beside: on its own
   fig.className = `pic at-${how}`;  // at-: the app's own .side is the side bar
+  shaped(fig);
   if (how !== "side") return;
   let before = fig.previousElementSibling;
   if (before?.classList.contains("sub-line")) before = before.previousElementSibling;
@@ -246,6 +248,87 @@ function tidy(gal) {
   if (!n) { gal.remove(); return; }
   if (n === 1) { gal.replaceWith(gal.firstElementChild); return; }
   gal.dataset.n = n > 5 ? "many" : n;
+  justify(gal);
+}
+// A gallery in justified rows: each picture whole at its own shape, the pictures of a row one height and the row the
+// answer's width (2026-12-08: every tile was cut to one box - up to 71% of a tall picture hidden). Widths are shares
+// of the gallery's width, so it needs no measuring and follows any window. Rows are packed for the answer's 720 px.
+const GAP = 6, ROW_W = 720;
+// A tile keeps its picture's shape between 2:3 upright and 2.4:1 wide - nearly every photo, whole. Past that it is
+// trimmed to the bound (a 1:3 poster would be a sliver beside its row - 2026-12-08, first try), and opens whole.
+const TILE = [0.66, 2.4];
+const tileOf = f => Math.min(TILE[1], Math.max(TILE[0], f.shape || 1.5));
+// The mosaic (app.css .gal.mosaic: a big first picture and smaller ones, for 2 to 5): a gallery takes it when, at its
+// width now, it cuts little of any picture - else justified rows (2026-12-08: the mosaic looks better for pictures
+// alike; for shapes that differ, or in a narrow window, it hid up to 71% of one). A resized window decides again.
+// The tiles' shapes at the gallery's own width (app.css: rows of 160 px, 110 on a small screen; 220 for two)
+function mosaicTiles(n, w) {
+  const row = innerWidth <= 640 ? 110 : 160, two = 220, unit = (w - 12) / 4, tall = 2 * row + 6;
+  if (n === 2) return [(w - 6) / 2 / two, (w - 6) / 2 / two];
+  if (n === 3) return [(w - 6) * 2 / 3 / tall, (w - 6) / 3 / row, (w - 6) / 3 / row];
+  if (n === 4) return [2 * unit / tall, unit / row, unit / row, (2 * unit + 6) / row];
+  if (n === 5) return [2 * unit / tall, unit / row, unit / row, unit / row, unit / row];
+  return null;
+}
+function suitsMosaic(figs, gal) {
+  const tiles = mosaicTiles(figs.length, gal.clientWidth || ROW_W);
+  if (!tiles) return false;
+  const cut = figs.map((f, i) => { const s = f.shape || 1.5; return 1 - Math.min(s / tiles[i], tiles[i] / s); });
+  return Math.max(...cut) <= 0.42 && cut.reduce((a, b) => a + b, 0) / cut.length <= 0.25;
+}
+let resized = 0;
+addEventListener("resize", () => {
+  clearTimeout(resized);
+  resized = setTimeout(() => document.querySelectorAll(".answer .gal").forEach(justify), 150);
+});
+function justify(gal) {
+  const figs = [...gal.children];
+  if (figs.length < 2) return;
+  const mosaic = suitsMosaic(figs, gal);
+  gal.classList.toggle("mosaic", mosaic);
+  if (mosaic) return;
+  const target = figs.length > 5 ? 170 : figs.length > 2 ? 230 : 300;
+  figs.forEach(f => f.style.setProperty("--tile", tileOf(f).toFixed(3)));
+  const shape = tileOf, sum = r => r.reduce((t, f) => t + shape(f), 0);
+  const height = r => (ROW_W - GAP * (r.length - 1)) / sum(r);  // a row drawn the answer's width
+  rowsOf(figs, target).forEach((r, i, rows) => {
+    const fill = i < rows.length - 1 || height(r) <= target * TALLEST;  // a short last row keeps the rows' height
+    const gaps = GAP * (r.length - 1);
+    for (const f of r) {
+      const share = fill ? shape(f) / sum(r) : shape(f) * target / ROW_W;
+      f.style.width = `calc((100% - ${gaps}px - 0.5px) * ${share.toFixed(5)})`;  // half a pixel spare: never wraps on a rounding
+    }
+  });
+}
+// The pictures split into rows, in order: of every split, the one whose rows come nearest the height wanted (a dozen
+// pictures have 2,048 splits - nothing to a computer); a last row too short to fill the width keeps that height, and
+// the room left beside it counts against it. Past a dozen, rows filled one after another.
+const TALLEST = 1.6;
+function rowsOf(figs, target) {
+  const n = figs.length, s = figs.map(tileOf);
+  const cost = rows => rows.reduce((c, r, k) => {
+    const w = r.reduce((t, i) => t + s[i], 0), h = (ROW_W - GAP * (r.length - 1)) / w;
+    if (h <= target * TALLEST) return c + Math.log(h / target) ** 2;
+    return c + (k === rows.length - 1 ? 0.2 + 4 * (1 - w * target / ROW_W) ** 2 : 100);
+  }, 0);
+  let best = null;
+  if (n <= 12) {
+    for (let mask = 0; mask < 1 << (n - 1); mask++) {
+      const rows = [[0]];
+      for (let i = 1; i < n; i++) (mask & (1 << (i - 1)) ? rows.push([i]) : rows.at(-1).push(i));
+      const c = cost(rows);
+      if (!best || c < best.c) best = { rows, c };
+    }
+  } else {
+    const rows = [[]];
+    s.forEach((x, i) => {
+      const r = rows.at(-1);
+      r.push(i);
+      if (r.reduce((t, j) => t + s[j], 0) * target + GAP * (r.length - 1) >= ROW_W && i < n - 1) rows.push([]);
+    });
+    best = { rows };
+  }
+  return best.rows.map(r => r.map(i => figs[i]));
 }
 
 // A list item that starts with a picture: a stop - its picture small at the left, its words beside it
@@ -256,6 +339,7 @@ function stop(li) {
   if (holder !== li && !(holder.tagName === "P" && holder === li.firstElementChild)) return;
   for (let n = holder.firstChild; n && n !== pic; n = n.nextSibling) if (!blank(n)) return;  // it must come first
   pic.className = "pic stop-pic";
+  shaped(pic);
   pic.remove();
   while (holder.firstChild && blank(holder.firstChild)) holder.firstChild.remove();
   li.replaceChildren(pic, h("div", { class: "stop-words" }, [...li.childNodes]));
@@ -271,12 +355,38 @@ function figure(src, alt) {
   // it within bounds - 2026-12-08: a wide photo forced into a tall frame lost the front and back of the bike in it)
   img.addEventListener("load", () => {
     if (!img.naturalWidth || !img.naturalHeight) return;
-    const shape = img.naturalWidth / img.naturalHeight;
-    fig.style.setProperty("--shape", shape.toFixed(3));
-    fig.classList.toggle("tall", shape < 1.2);
+    know(fig, img.naturalWidth, img.naturalHeight);
+    // a panorama placed beside the words, found wide only now it has loaded: across the answer, under the title
+    if (fig.classList.contains("at-side") && fig.shape > SIDE_MAX) {
+      const title = fig.classList.contains("by-title") ? fig.nextElementSibling : null;
+      fig.classList.replace("at-side", "at-wide");
+      fig.classList.remove("by-title");
+      if (title?.classList.contains("title")) (title.nextElementSibling?.classList.contains("sub-line") ? title.nextElementSibling : title).after(fig);
+    }
+    const gal = fig.parentElement;
+    if (gal?.classList.contains("gal")) justify(gal);
   }, { once: true });
   img.addEventListener("error", () => drop(fig), { once: true });  // a picture that doesn't load leaves no gap
   return fig;
+}
+// Its shape and size, known: the frame follows the shape within bounds (app.css), and past them it shows whole; a small
+// picture is never drawn past twice its pixels (2026-12-08: a 160 px picture across the answer, 5.6 times blown up)
+const SIDE_MAX = 2;  // wider than 2:1 doesn't sit beside the words
+function know(fig, w, h) {
+  fig.shape = w / h;
+  fig.natw = w;
+  fig.style.setProperty("--shape", fig.shape.toFixed(3));
+  fig.style.setProperty("--natw", `${w}px`);
+  shaped(fig);
+}
+// the classes that come from its shape, put back whenever its place sets its class again (2026-12-08: a repaint reset
+// them, and a tall picture across the answer was cut to a strip after all)
+function shaped(fig) {
+  if (!fig.shape) return;
+  fig.classList.toggle("tall", fig.shape < 1.2);
+  fig.classList.toggle("poster", fig.shape < 0.6);
+  fig.classList.toggle("pano", fig.shape > 3);
+  fig.classList.toggle("small", fig.natw < 360);
 }
 function drop(el) {
   el.dead = true;
@@ -293,7 +403,10 @@ function projectFigure(name, alt) {
   img.alt = alt || name;
   findItem(name).then(item => {
     if (item?.kind !== "image") { drop(fig); return; }
-    if (item.width && item.height) Object.assign(img, { width: item.width, height: item.height });  // its room kept while it loads
+    if (item.width && item.height) {  // its room kept while it loads, its shape known for its frame
+      Object.assign(img, { width: item.width, height: item.height });
+      know(fig, item.width, item.height);
+    }
     img.src = itemUrl(item.id);
   });
   return fig;
@@ -340,7 +453,7 @@ const WX = {
   moon: '<path d="M19.5 14.6A8 8 0 1 1 9.4 4.5a6.4 6.4 0 0 0 10.1 10.1z" fill="var(--moon-sky, #e8e4c9)"/>',
   moonpartly: '<path d="M14.5 10.4A5.6 5.6 0 1 1 7.6 3.5a4.5 4.5 0 0 0 6.9 6.9z" fill="var(--moon-sky, #e8e4c9)"/><path d="M8 19h9.5a3.5 3.5 0 0 0 .4-6.98A5 5 0 0 0 8.3 11.6 3.7 3.7 0 0 0 8 19z" fill="var(--muted)"/>',
 };
-export function wxIcon(condition = "", night = false) {
+function wxIcon(condition = "", night = false) {
   const c = condition.toLowerCase();
   let key = /thunder|storm/.test(c) ? "storm" : /snow|sleet|ice/.test(c) ? "snow" : /rain|shower|drizzle/.test(c) ? "rain"
     : /fog|mist|haze/.test(c) ? "fog" : /partly|mostly sunny|few|scattered|mainly clear/.test(c) ? "partly" : /cloud|overcast/.test(c) ? "cloud" : "sun";
@@ -357,7 +470,7 @@ function shortTime(local = "") {
   return day && month && time ? `${day.slice(0, 3)} ${Number(d)} ${month.slice(0, 3)}, ${time}` : local;
 }
 // Now on top, then five readings; the air's reading tinted when it is poor; the days below, when asked for
-export function weatherCard(a) {
+function weatherCard(a) {
   const c = a.current || {}, air = a.air_quality || {};
   const n = v => nf0.format(v);
   const readings = [
@@ -430,8 +543,8 @@ function pageHero(name) {
     if (named) { title.textContent = named; title.title = item.name; }
   }).catch(() => {});
   const hero = h("div", { class: "page-hero" }, shot, h("div", { class: "bar" }, fileTile(item.name), h("div", { class: "what" }, title, small),
-    btn("button", "play", "Open", { type: "button", onclick: open }, true),
-    btn("a", "download", "Download", { href: itemUrl(item.id), download: item.name })));
+    h("div", { class: "acts" }, btn("button", "play", "Open", { type: "button", onclick: open }, true),  // one group: they wrap together
+      btn("a", "download", "Download", { href: itemUrl(item.id), download: item.name }))));
   if (!known) findItem(name).then(found => { if (!found && state.items) goneCard(hero, small); });
   return hero;
 }

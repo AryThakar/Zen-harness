@@ -198,10 +198,11 @@ def path(name):
 _CHARTS = ("line", "area", "bar", "scatter", "histogram", "pie", "forecast")
 
 def chart(type, x, y=None, series=None, title=None, x_label=None, y_label=None, forecast_x=None, forecast=None,
-          low=None, high=None):
+          low=None, high=None, good=None):
     """A chart the page draws live in the app's theme: chart('line', x=[...], y=[...], title='...'), or several
     lines or bars with series=[{{'name': 'A', 'y': [...]}}, ...]. A forecast: chart('forecast', x=past periods,
-    y=their values, forecast_x=the periods ahead, forecast=the predictions, low=..., high=... - its 80% range).
+    y=their values, forecast_x=the periods ahead, forecast=the predictions, low=..., high=... - its 80% range), and
+    good='up' or 'down': which way is good for this number (sales up, costs down) - the app colours the forecast by it.
     Saved as charts/<title>.chart.json; returns its path - place it in your reply with ![caption](that path). Data
     only: the app chooses the colours."""
     import re as _re
@@ -215,7 +216,11 @@ def chart(type, x, y=None, series=None, title=None, x_label=None, y_label=None, 
             raise ValueError("a forecast needs x and y (the history) and forecast_x and forecast (what is ahead)")
         if (low is None) != (high is None):
             raise ValueError("give low and high together (the range), or neither")
+        if good not in (None, "up", "down"):
+            raise ValueError("good is 'up' (more is better: sales) or 'down' (less is better: costs), or left out")
         spec.update(y=tolist(y), forecast_x=tolist(forecast_x), forecast=tolist(forecast))
+        if good:
+            spec["good"] = good
         if low is not None:
             spec.update(low=tolist(low), high=tolist(high))
         for name in ("forecast", "low", "high"):

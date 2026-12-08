@@ -5,8 +5,6 @@ validation, restarts, stop, the step budget, and messages sent while a turn work
 import threading
 import time
 
-import pytest
-
 from harness.agents.main import Main
 from harness.model import Reply, ScriptedModel, call
 from harness.rag.embed import HashEmbedder

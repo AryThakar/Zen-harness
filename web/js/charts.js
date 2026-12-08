@@ -14,7 +14,18 @@ export function rgba(color, alpha) {
 }
 const SERIES = () => [1, 2, 3, 4, 5, 6].map(i => css(`--s${i}`));
 const DATA = () => css("--data");
-const AHEAD = () => css("--ok");  // what a forecast says is ahead: its line and its range, in green
+// What a forecast says is ahead, its colour: the model says which way is good for the number (good: "up" for sales,
+// "down" for costs) and the app reads which way the forecast heads from the last actual value - the good way green,
+// the bad way red, flat (under 2%) or not said the headings' neutral lavender. The meaning is the model's, the colours
+// stay the app's (agreed 2026-12-07; direction alone colours costs going up green)
+const FLAT = 0.02;
+function aheadVar(a) {
+  const last = Number((a.y || []).at(-1)), end = Number((a.forecast || []).at(-1));
+  if (!["up", "down"].includes(a.good) || !Number.isFinite(last) || !Number.isFinite(end)) return "--head";
+  const change = (end - last) / (Math.abs(last) || 1);
+  if (Math.abs(change) < FLAT) return "--head";
+  return (change > 0) === (a.good === "up") ? "--ok" : "--red";
+}
 // an area under a line: its colour at the top, fading to nothing at the bottom
 const fade = (color, top) => ({ chart }) => {
   const { ctx, chartArea } = chart;
@@ -192,15 +203,16 @@ function barsCard(title, items, fmt, sub) {
 function forecastCard(a) {
   const fmt = formatter(a.unit), hx = a.x || [], hy = a.y || [], fx = a.forecast_x || [], fy = a.forecast || [];
   const n = hx.length, pad = k => Array(Math.max(0, k)).fill(null);
-  // what happened in the data colour, with its dots and an area under it; what is ahead and its range in green
+  // what happened in the data colour, with its dots and an area under it; what is ahead and its range in its colour
+  const ahead = aheadVar(a);
   const legend = h("div", { class: "legend", html:
-    `<span><i style="background:var(--data)"></i>Actual</span><span><i class="dash" style="color:var(--ok)"></i>Forecast</span>` +
-    `<span><i style="background:color-mix(in srgb,var(--ok) 30%,transparent)"></i>80% range</span>` });
+    `<span><i style="background:var(--data)"></i>Actual</span><span><i class="dash" style="color:var(${ahead})"></i>Forecast</span>` +
+    `<span><i style="background:color-mix(in srgb,var(${ahead}) 30%,transparent)"></i>80% range</span>` });
   const { el, body } = card(a.title || "Forecast", `${plural(fx.length, a.x_label || "period")} ahead`, legend);
   const host = plotHost();
   body.append(host);
   plot(host, () => {
-    const c = DATA(), g = AHEAD();
+    const c = DATA(), g = css(ahead);
     return { type: "line", label: a.title, data: { labels: xLabels([...hx, ...fx].map(String)), datasets: [
       { label: "Low", data: [...pad(n), ...(a.low || [])], borderWidth: 0, pointRadius: 0, fill: false, hideInTooltip: true },
       { label: "Range", data: [...pad(n), ...(a.high || [])], borderWidth: 0, pointRadius: 0, fill: "-1", backgroundColor: rgba(g, .2), hideInTooltip: true },

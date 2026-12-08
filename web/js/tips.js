@@ -4,8 +4,9 @@
 // is on it, its title moves to data-tip, so the browser has nothing of its own to show. One tooltip for the page,
 // placed above the element (below when there is no room), after a short pause; gone on a click, a key or a scroll.
 
-let tip = null, on = null, timer = 0;
+let tip = null, on = null, timer = 0, watch = 0;
 const PAUSE = 380;  // ms on an element before its hint shows - a pointer passing over shows nothing
+const FRAMES = "iframe, embed, object";
 
 export function wireTips() {
   tip = document.createElement("div");
@@ -14,6 +15,10 @@ export function wireTips() {
   document.body.append(tip);
   document.addEventListener("pointerover", e => {
     if (e.pointerType && e.pointerType !== "mouse") return;  // touch: no hover
+    // a page inside a frame (a game, a PDF, a video) is another document: the pointer in it is never seen here, so a
+    // hint shown over it would stay while the user plays (2026-12-08: "samurai.html" over the game). Its title stays
+    // its name for a screen reader; no hint, and any hint showing goes
+    if (e.target.closest?.(FRAMES)) return hide();
     const el = e.target.closest?.("[title], [data-tip]");
     if (!el || el === on) return;
     const said = el.getAttribute("title");
@@ -26,13 +31,25 @@ export function wireTips() {
       }
     }
     hide();
-    if (!el.dataset.tip) return;
+    if (!el.dataset.tip || big(el)) return;
     on = el;
     timer = setTimeout(() => show(el), PAUSE);
   });
   document.addEventListener("pointerout", e => { if (on && !on.contains(e.relatedTarget)) hide(); });
   for (const name of ["pointerdown", "keydown", "wheel", "scroll"]) document.addEventListener(name, hide, true);
+  addEventListener("blur", hide);  // a click into a frame, another window: this page no longer has the pointer's events
 }
+
+// A hint is for a control or a name. Over a big area - a diagram, a picture, a page's preview - it would lie on what the
+// user is reading for as long as the pointer rests there (the pointer's shape says it opens); its words stay its name
+const BIG = 60000;  // px²: about 400 x 150
+const MEDIA = "img, svg, canvas, video, iframe";
+const big = el => {
+  const r = el.getBoundingClientRect();
+  if (r.width * r.height > BIG) return true;
+  // what holds a picture, a diagram or a page's preview is that thing, at any size (a small window draws a diagram small)
+  return [...el.querySelectorAll(MEDIA)].some(m => { const b = m.getBoundingClientRect(); return b.width > 120 && b.height > 80; });
+};
 
 // A hint that only repeats words already in full view says nothing (a project's name over its own name): it shows
 // only when they are cut short
@@ -61,10 +78,15 @@ function show(el) {
   const top = r.top - ht - 8 >= 6 ? r.top - ht - 8 : r.bottom + 8;
   tip.style.left = `${Math.round(Math.min(Math.max(6, r.left + r.width / 2 - w / 2), innerWidth - w - 6))}px`;
   tip.style.top = `${Math.round(top)}px`;
+  // what it names can go while it shows - a Stop button when the answer ends, a card redrawn - with the pointer still:
+  // the hint goes with it, not at the pointer's next move
+  clearInterval(watch);
+  watch = setInterval(() => { if (!on || !on.isConnected || !on.getClientRects().length) hide(); }, 250);
 }
 
 function hide() {
   clearTimeout(timer);
+  clearInterval(watch);
   on = null;
   tip?.classList.remove("on");
 }

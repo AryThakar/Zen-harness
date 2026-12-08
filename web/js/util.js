@@ -225,11 +225,24 @@ const STRIKE = { tokenizer: { del(src) {
   const m = /^~~(?=[^\s~])([\s\S]*?[^\s~])~~(?!~)/.exec(src);
   if (m) return { type: "del", raw: m[0], text: m[1], tokens: this.lexer.inlineTokens(m[1]) };
 } } };
+// Markup written in an answer's words shows as written (2026-12-08: "wrap it in a <div>" lost its <div>, and a <script>
+// line vanished whole): only simple inline styling renders - and the app's own source tags. A Markdown file the user
+// opens keeps its HTML (a README's centred logo), sanitised as ever. Returning false: Marked's own rendering.
+const INLINE_TAG = /^(?:<\/?(?:b|i|u|s|em|strong|sub|sup|kbd|mark|small|del|ins)>|<br\s*\/?>|<span class="cite">|<\/span>)$/i;
+let rawHtml = true;
+const AS_TEXT = { renderer: { html({ text, block }) {
+  if (rawHtml || INLINE_TAG.test(text.trim())) return false;
+  // a tag in a sentence shows as code; markup on lines of its own is code - shown as a code card (html, with Copy)
+  const t = text.replace(/\n+$/, "");
+  return block ? `<pre><code class="language-html">${escapeHtml(t)}</code></pre>` : `<code>${escapeHtml(t)}</code>`;
+} } };
 let mathOn = false, filesOn = false;
-export function markdown(text) {
+// html: false for an answer (its markup as text); a file's own Markdown keeps it
+export function markdown(text, { html = true } = {}) {
   if (window.marked && window.DOMPurify) {
     if (window.katex && !mathOn) { marked.use(MATH); mathOn = true; }
-    if (!filesOn) { marked.use(PROJECT_FILES, STRIKE); filesOn = true; }
+    if (!filesOn) { marked.use(PROJECT_FILES, STRIKE, AS_TEXT); filesOn = true; }
+    rawHtml = html;
     return DOMPurify.sanitize(marked.parse(text, { gfm: true, breaks: true }));
   }
   return escapeHtml(text).replace(/\n/g, "<br>");

@@ -131,7 +131,8 @@ _add(Tool("run_python", (
     "for you). Print what you need to see - only printed output comes back. For a chart in the "
     "app's theme: import zen; path = zen.chart('line', x=[...], y=[...], title='...') - line, area, bar, scatter, "
     "histogram or pie; a forecast is zen.chart('forecast', x=..., y=..., forecast_x=..., forecast=..., low=..., "
-    "high=...) - then place that path in your reply. Pass code, or file= a .py file to run; input= for a program "
+    "high=..., good='up' or 'down' - which way is good for the number: sales up, costs down; the app colours it) - then "
+    "place that path in your reply. Pass code, or file= a .py file to run; input= for a program "
     "that reads typed input. Programs run without a terminal: input() gets the lines given in input= (in the app the "
     "user types lines into a file's console); single key presses, curses and screen redraws aren't available - "
     "something that needs them works as an .html page."),

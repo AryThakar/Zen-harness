@@ -9,7 +9,7 @@ const CONTEXT = 3;        // unchanged lines kept around a change
 const MAX_CELLS = 2e7;    // the diff's work (lines x changes): past this, too many changes to show line by line
 
 // The steps from a to b: [kind, line in a, line in b] - kind "=" (both), "-" (a only), "+" (b only); null: too many
-export function diffLines(a, b) {
+function diffLines(a, b) {
   let pre = 0, suf = 0;
   while (pre < a.length && pre < b.length && a[pre] === b[pre]) pre++;
   while (suf < a.length - pre && suf < b.length - pre && a[a.length - 1 - suf] === b[b.length - 1 - suf]) suf++;

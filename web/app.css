@@ -17,6 +17,7 @@
   --hover: rgba(255,255,255,.06); --active: rgba(255,255,255,.1);
   --thumb: rgba(255,255,255,.14); --thumb-hover: rgba(255,255,255,.28);
   --code: #161616; --red: #ff6b6b; --warn: #e0a43a;
+  --danger: #d93036;  /* a button that deletes or replaces: white words on it read (4.6:1; --red's lighter tone gave 2.8) */
   --s1: #7aa2f7; --s2: #e0af68; --s3: #73daca; --s4: #f7768e; --s5: #bb9af7; --s6: #7dcfff; --data: #ececec;
   --syn-k: #c678dd; --syn-f: #61afef; --syn-s: #98c379; --syn-n: #d19a66; --syn-c: #7f848e;  /* One Dark */
   --accent: #ececec; --accent-strong: #f2f2f2; --accent-wash: rgba(255,255,255,.08);
@@ -52,10 +53,12 @@
 :root[data-theme="light"] {
   --bg: #e6e6e6; --bg-base: #ececec; --side: #dddddd; --side-base: #e3e3e3;
   --surface: #f6f6f6; --bubble: #f6f6f6; --composer: #f8f8f8;
-  --ink: #0d0d0d; --muted: #5d5d5d; --soft: #8f8f8f; --line: rgba(0,0,0,.09);
+  /* the greys of small words read on every light ground, the side bar's included (4.6:1 at least - the soft grey was
+     2.4-3:1, measured 2026-12-08); ink, muted and soft keep their order */
+  --ink: #0d0d0d; --muted: #4d4d4d; --soft: #606060; --line: rgba(0,0,0,.09);
   --hover: rgba(0,0,0,.045); --active: rgba(0,0,0,.075);
   --thumb: rgba(0,0,0,.16); --thumb-hover: rgba(0,0,0,.32);
-  --code: #f1f1f2; --red: #d64545;
+  --code: #f1f1f2; --red: #d64545; --danger: #c62f2f;
   --s1: #5a51c7; --s2: #e07b26; --s3: #1f9e74; --s4: #d9468f; --s5: #1f8fcf; --s6: #d64545; --data: #5a51c7;
   --syn-k: #a626a4; --syn-f: #4078f2; --syn-s: #50a14f; --syn-n: #986801; --syn-c: #a0a1a7;  /* One Light */
   --accent: #5a51c7; --accent-strong: #5a47e0; --accent-wash: #efedfd;
@@ -109,7 +112,8 @@ body.collapsed .side { margin-left: -260px; }
 .logo { display: flex; align-items: center; gap: 8px; font-size: 20px; font-weight: 600; letter-spacing: -.02em;
   line-height: 1; --dials: "ROND" 100, "GRAD" 0; }
 .logo svg { width: 20px; height: 20px; transform: translateY(-1.5px); }
-.icon-btn { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 10px; color: var(--muted); }
+.icon-btn { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 10px; color: var(--muted); }
+/* flex: none - never squeezed in a tight row (2026-12-08: beside a long chat title the sidebar button shrank to 20 px) */
 .icon-btn:hover { background: var(--hover); color: var(--ink); }
 .row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border-radius: 10px; line-height: 20px;
   text-align: left; font-size: 14px; font-weight: var(--w-ui); color: var(--ink); white-space: nowrap; overflow: hidden;
@@ -462,14 +466,14 @@ details.fold pre.code { margin-top: 8px; border-radius: 10px; background: var(--
 .opt.chosen { border-color: transparent; background: var(--accent-strong); color: var(--on-accent); }
 .opt.allow { border-color: transparent; background: var(--send); color: var(--on-send); }
 .opt.allow:hover, .opt.chosen:hover { background: var(--send); opacity: .88; }
-.opt.delete:hover { background: var(--red); filter: brightness(1.1); }
+.opt.delete:hover { background: var(--danger); filter: brightness(1.1); }
 .opt, .btn-s, .starter, .round, .icon-btn, .row { transition: background .15s, border-color .15s, box-shadow .15s, color .15s, opacity .15s, transform .1s; }
 .opt:active, .btn-s:active, .starter:active, .round:active { transform: scale(.97); }
 button:focus { outline: none; }
 /* keyboard focus: a soft ring, visible but not a frame */
 button:focus-visible, .opt:focus-visible, a:focus-visible, [tabindex]:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--ink) 45%, transparent); outline-offset: 2px; }
-.opt.delete { border-color: transparent; background: var(--red); color: #fff; }
+.opt.delete { border-color: transparent; background: var(--danger); color: #fff; }
 
 /* ---------------------------------------------------------------- the files panel */
 .scrim { position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,.4); opacity: 0; pointer-events: none; transition: opacity .2s; }
@@ -670,6 +674,10 @@ body.viewing .fileview { width: var(--fv-w, min(50vw, 780px)); border-left-color
 .fv-head.two-rows .fv-modes, .fv-head.two-rows .fv-actions { order: 5; }
 .fv-head.two-rows .fv-modes { margin-left: 38px; }
 .fv-head.two-rows .fv-modes[hidden] + .fv-actions { margin-left: 38px; }  /* no Preview/Source (code): the actions lead row two */
+/* in the Windows app the window's own buttons sit beside row one only: row two has the bar's whole width (2026-12-08:
+   it kept their 146 px too, and Edit fell to a third row) */
+:root[data-window="zen"] .fv-inner .fv-head.two-rows { padding-right: 14px; }
+:root[data-window="zen"] .fv-head.two-rows #fvClose { margin-right: 132px; }
 /* the edge you drag: a line and a grip appear under the pointer; while dragging nothing animates, and the
    HTML preview's frame lets the pointer through so the drag doesn't stall over it */
 .fileview { position: relative; }
@@ -766,8 +774,9 @@ body.fv-full .fv-wide .a { transform: rotate(180deg); }
 .fv-status span:not(:last-child) { flex: none; }
 
 /* the sandbox: Edit / Save / Run in the panel's head; editing in a plain editor; a run's output below */
+.fv-modes, .fv-actions { flex: none; }  /* never squeezed: the name gives way, or the bar takes two rows */
 .fv-actions { display: flex; gap: 4px; }
-.fv-actions button { padding: 5px 11px; border-radius: 9px; font-size: 12.5px; font-weight: 500; color: var(--muted);
+.fv-actions button { white-space: nowrap; padding: 5px 11px; border-radius: 9px; font-size: 12.5px; font-weight: 500; color: var(--muted);
   box-shadow: inset 0 0 0 1px var(--line); }
 .fv-actions button:hover:not(:disabled) { color: var(--ink); background: var(--hover); }
 .fv-actions button:disabled { opacity: .45; cursor: default; }
@@ -1026,7 +1035,7 @@ body.landed .side, body.landed .main { animation: none; }
    (dark's values above are the black-and-white tone; light restores the coloured bars and video) */
 :root[data-theme="light"] {
   --on-accent: #ffffff; --step-ok: var(--ok);
-  --bar-a: var(--moon-a); --bar-b: var(--accent-strong); --rain: var(--s5);
+  --bar-a: var(--moon-a); --bar-b: var(--accent-strong); --rain: #17699c;  /* rain's chance in words reads on the light card (5.5:1; --s5 gave 3.3) */
   --video: radial-gradient(circle at 30% 30%, #6d5fe0, #241d5c 70%);
 }
 
@@ -1253,8 +1262,8 @@ body.picking .side, body.picking .main, body.picking .fileview { visibility: hid
 .dialog-actions button:hover { background: var(--hover); }
 .dialog-actions .primary { background: var(--send); color: var(--on-send); box-shadow: none; }
 .dialog-actions .primary:hover { background: var(--send); opacity: .88; }
-.dialog-actions .danger { background: var(--red); color: #fff; box-shadow: none; }
-.dialog-actions .danger:hover { background: var(--red); filter: brightness(1.1); }
+.dialog-actions .danger { background: var(--danger); color: #fff; box-shadow: none; }
+.dialog-actions .danger:hover { background: var(--danger); filter: brightness(1.1); }
 .toasts { position: fixed; left: 50%; bottom: 110px; z-index: 60; transform: translateX(-50%); display: grid; gap: 8px; justify-items: center; }
 .toast { padding: 9px 16px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); font-size: 14px; animation: rise .2s ease-out; }
 .toast.err { box-shadow: inset 2px 0 0 var(--red), var(--shadow); }
@@ -1494,6 +1503,9 @@ img.fav { object-fit: contain; }
 .answer h3 { --dials: "ROND" 100, "GRAD" 60, "opsz" 22; }
 .answer .sub-line { color: var(--soft); margin: -2px 0 14px; font-size: 14.5px; }
 .answer::after { content: ""; display: block; clear: both; }
+/* each paragraph runs the way its own words do - Arabic or Hebrew from the right, its full stop at its end - and lines
+   up on its own start (2026-12-08: right-to-left lines ran left to right) */
+.answer :is(p, li, h1, h2, h3, h4, blockquote, figcaption), .user > p { unicode-bidi: plaintext; text-align: start; }
 :root:not([data-theme="light"]) .code-block { box-shadow: 0 0 0 1px rgba(255, 255, 255, .09); }
 
 
@@ -1501,33 +1513,50 @@ img.fav { object-fit: contain; }
 .answer figure { margin: 0; }
 .answer figure.pic { max-width: 360px; margin: 6px 0 16px; }
 .answer figure.pic img { display: block; width: 100%; height: auto; max-width: none; border-radius: 16px; background: var(--hover); }
-.answer figure.at-side { float: right; width: 36%; max-width: 240px; margin: 4px 0 12px 22px; }
+.answer figure.at-side { float: right; clear: right; width: 36%; max-width: 240px; margin: 4px 0 12px 22px; }
+/* clear: a second picture beside the words goes under the first, not beside it (2026-12-08: two in a row left the words a
+   column a third of the answer wide) */
 /* a picture's frame follows its own shape (--shape, answer.js) within bounds that keep the answer tidy - cropped only
    past them, never a wide photo into a tall frame (2026-12-08: the bike lost its front and back) */
 .answer figure.at-side img { aspect-ratio: clamp(.75, var(--shape, .8), 1.6); object-fit: cover; }
+/* past the bounds a frame would hide more than a fifth: whole instead - a tall poster beside the words narrower, a
+   panorama across the answer as a strip its own shape (answer.js moves one meant for beside the words across) */
+.answer figure.at-side.poster { width: calc(400px * var(--shape)); }  /* the frame as wide as the picture: no gap beside the words */
+.answer figure.at-side.poster img { aspect-ratio: var(--shape); width: 100%; }
 .answer figure.at-side.by-title { margin-top: -3px; }  /* its top level with the title's capitals */
 .answer figure.at-wide { max-width: none; clear: both; }
 .answer figure.at-wide img { aspect-ratio: clamp(1.2, var(--shape, 2), 2.4); object-fit: cover; border-radius: 18px; }
 /* a tall picture across the answer: whole, its height held, in the middle - not cut to a strip */
 .answer figure.at-wide.tall img { aspect-ratio: auto; width: auto; max-width: 100%; max-height: 480px; margin: 0 auto; }
+.answer figure.at-wide.pano img { aspect-ratio: var(--shape); }
+.answer figure.at-wide:is(.tall, .small) figcaption { text-align: center; }  /* under a picture in the middle, in the middle */
+/* a small picture: never drawn past twice its pixels - a blur the width of the answer says nothing */
+.answer figure.small:is(.at-wide, .at-mid) img { max-width: min(100%, calc(var(--natw) * 2)); margin-inline: auto; }
 .answer figcaption { font-size: 12.5px; color: var(--soft); margin-top: 6px; line-height: 1.4; }
-.answer .gal { display: grid; grid-template-columns: 2fr 1fr 1fr; grid-auto-rows: 160px; gap: 6px; margin: 6px 0 16px; clear: both; }
-.answer .gal figure.pic { position: relative; overflow: hidden; margin: 0; max-width: none; border-radius: 14px; background: var(--hover); }
-.answer .gal figure:first-child { grid-row: span 2; }
+/* a gallery: the magazine mosaic when its pictures suit it - little of any cut off (answer.js decides); else justified
+   rows (answer.js sets each picture's share of the row and its tile's shape), a row one height, each picture whole
+   unless its shape is extreme */
+.answer .gal { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 16px; clear: both; }
+.answer .gal figure.pic { position: relative; overflow: hidden; flex: none; margin: 0; max-width: none; aspect-ratio: var(--tile, 1.5);
+  border-radius: 14px; background: var(--hover); }
 .answer .gal figure.pic img { width: 100%; height: 100%; object-fit: cover; border-radius: 0; }
+.answer .gal.mosaic { display: grid; grid-template-columns: 2fr 1fr 1fr; grid-auto-rows: 160px; }
+.answer .gal.mosaic figure.pic { width: auto !important; aspect-ratio: auto; }
+.answer .gal.mosaic figure:first-child { grid-row: span 2; }
+.answer .gal.mosaic[data-n="2"] { grid-template-columns: 1fr 1fr; grid-auto-rows: 220px; }
+.answer .gal.mosaic[data-n="2"] figure:first-child { grid-row: auto; }
+.answer .gal.mosaic[data-n="3"] { grid-template-columns: 2fr 1fr; }
+.answer .gal.mosaic[data-n="4"] figure:last-child { grid-column: span 2; }
 .answer .gal figcaption { position: absolute; inset: auto 0 0 0; margin: 0; padding: 22px 10px 7px; color: #fff; font-size: 12px;
   background: linear-gradient(transparent, rgba(0, 0, 0, .65)); }
-.answer .gal[data-n="2"] { grid-template-columns: 1fr 1fr; grid-auto-rows: 220px; }
-.answer .gal[data-n="2"] figure:first-child, .answer .gal[data-n="many"] figure:first-child { grid-row: auto; }
-.answer .gal[data-n="3"] { grid-template-columns: 2fr 1fr; }
-.answer .gal[data-n="4"] figure:last-child { grid-column: span 2; }
-.answer .gal[data-n="many"] { grid-template-columns: repeat(3, 1fr); grid-auto-rows: 140px; }
 /* a list whose items start with a picture: stops, each picture small beside its words */
 .answer ul.stops, .answer ol.stops { list-style: none; padding: 0; display: grid; gap: 14px; margin: 4px 0 16px; clear: both; }
 .answer li.stop { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 14px; align-items: start; margin: 0 0 10px; }
 .answer .stops li.stop { margin: 0; }
 .answer li.stop figure.stop-pic { margin: 0; max-width: none; }
-.answer li.stop figure.stop-pic img { width: 116px; height: 86px; object-fit: cover; border-radius: 12px; }
+/* its frame follows the picture's shape within bounds (a portrait stands taller); very wide or tall: whole, on its ground */
+.answer li.stop figure.stop-pic img { width: 116px; height: auto; aspect-ratio: clamp(.8, var(--shape, 1.35), 1.6); object-fit: cover; border-radius: 12px; }
+.answer li.stop figure.stop-pic:is(.pano, .poster) img { aspect-ratio: 1.35; object-fit: contain; }
 .answer li.stop figcaption { display: none; }
 .answer .stop-words > :last-child { margin-bottom: 0; }
 .answer td figure.pic { max-width: 72px; margin: 0; }
@@ -1603,6 +1632,13 @@ img.fav { object-fit: contain; }
 /* a diagram the answer places: the drawing and its code - no heading of its own, no card around it */
 .answer .diagram-spot { clear: both; margin: 8px 0 18px; }
 .answer .diagram-spot .diagram { margin-top: 0; }
+.diagram-frame { position: relative; }
+.diagram-larger { position: absolute; top: 4px; right: 4px; width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center;
+  color: var(--muted); background: var(--surface); box-shadow: 0 0 0 1px var(--line); opacity: 0; transition: opacity .15s; }
+.diagram-larger svg.i { width: 16px; height: 16px; }
+.diagram-frame:hover .diagram-larger, .diagram-larger:focus-visible { opacity: 1; }
+.diagram-larger:hover { color: var(--ink); }
+.diagram-frame:has(.diagram-fail) .diagram-larger, .diagram-frame:has(p.muted) .diagram-larger { display: none; }
 
 /* a chart the answer places: no box, a size down */
 .answer .chart-spot { clear: both; }
@@ -1622,14 +1658,34 @@ img.fav { object-fit: contain; }
 .page-hero .shot.none svg.i { width: 30px; height: 30px; color: var(--soft); stroke-width: 1.6; }
 .page-hero .bar { display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 14px; }
 .page-hero .bar .ficon { width: 24px; height: 30px; }
-.page-hero .what, .file-row .what { flex: 1; min-width: 0; }
+/* the name keeps room to be read (2026-12-08: in a chat narrowed by the file panel, Run, Open and Download left "tip…"
+   and "Pytho / n · 67 / B" over three lines) */
+.page-hero .what, .file-row .what { flex: 1 1 64px; min-width: 0; }
+.answer .file-row { container-type: inline-size; }
+/* the buttons keep their words while they fit beside the name (shortened, …); past that Open and Download turn to icons -
+   their names in their hints - and only past that do the buttons take a line of their own. Measured from the words'
+   widths: with Run beside them they need about 346 px, without it about 273 */
+@container (max-width: 345px) {
+  .file-row:has(.btn-s.on) .acts .btn-s:not(.on) { display: grid; place-items: center; width: 34px; height: 32px; padding: 0; }
+  .file-row:has(.btn-s.on) .acts .btn-s:not(.on) .btn-lbl { display: none; }
+  .file-row:has(.btn-s.on) .acts .btn-s:not(.on) .btn-ic { display: grid; }
+}
+@container (max-width: 272px) {
+  .file-row .acts .btn-s:not(.on) { display: grid; place-items: center; width: 34px; height: 32px; padding: 0; }
+  .file-row .acts .btn-s:not(.on) .btn-lbl { display: none; }
+  .file-row .acts .btn-s:not(.on) .btn-ic { display: grid; }
+}
+.file-row .acts .btn-s:not(.on) .btn-ic svg.i { width: 17px; height: 17px; }
+
+.page-hero .bar, .file-row .file-top { flex-wrap: wrap; row-gap: 10px; }
+.page-hero .what small, .file-row .what small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* the name and its line, set close (the answer's 1.75 spacing left them loose beside the icon - 2026-12-07) */
 .page-hero .what b, .file-row .what b { display: block; font-size: 14.5px; font-weight: 550; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .page-hero .what small, .file-row .what small { display: block; margin-top: 3px; color: var(--soft); font-size: 12.5px; line-height: 1.35; }
 .answer .file-row { clear: both; border-radius: 14px; box-shadow: var(--shadow); background: var(--surface); margin: 6px 0 14px; padding: 10px 12px; }
 .file-row .file-top { display: flex; align-items: center; gap: 12px; }
 .file-row .ficon { width: 28px; height: 34px; }
-.file-row .acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.file-row .acts, .page-hero .acts { display: flex; gap: 6px; flex-wrap: wrap; }
 .file-row .below:empty { display: none; }
 .file-row .below { margin-top: 10px; }
 .page-hero .btn-s.on, .file-row .btn-s.on { display: inline-flex; align-items: center; gap: 6px; padding-left: 10px; background: var(--send);
@@ -1664,7 +1720,7 @@ img.fav { object-fit: contain; }
 
 @media (max-width: 640px) {
   .answer figure.at-side { width: 40%; margin-left: 14px; }
-  .answer .gal { grid-auto-rows: 110px; }
+  .answer .gal.mosaic { grid-auto-rows: 110px; }
   .answer .vrow { grid-template-columns: 1fr; gap: 10px; }
   .wxc-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }

@@ -21,7 +21,7 @@ function place(animate) {
   V.stage.classList.toggle("zoomed", V.s > V.fit * 1.02);
   V.el.querySelector(".pct").textContent = `${Math.round(V.s * 100)}%`;
 }
-export function fitView(animate) {
+function fitView(animate) {
   const r = V.stage.getBoundingClientRect();
   V.s = V.fit;
   V.x = (r.width - V.w * V.s) / 2;
@@ -35,7 +35,7 @@ function zoomAt(s, cx, cy, animate) {
   V.s = s;
   place(animate);
 }
-export function zoomBy(k) { const r = V.stage.getBoundingClientRect(); zoomAt(V.s * k, r.width / 2, r.height / 2, true); }
+function zoomBy(k) { const r = V.stage.getBoundingClientRect(); zoomAt(V.s * k, r.width / 2, r.height / 2, true); }
 
 // media (a video): { embed } for a web video's player, or { src, name } for a video file; title for both
 export async function openViewer(source, kind, media = {}) {
@@ -115,7 +115,7 @@ export async function openViewer(source, kind, media = {}) {
   V.el.querySelector(".v-close").focus({ preventScroll: true });
 }
 
-export function closeViewer(now = false) {
+function closeViewer(now = false) {
   parts();
   if (V.el.hidden) return;
   document.removeEventListener("keydown", keys, true);

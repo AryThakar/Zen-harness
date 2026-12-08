@@ -426,6 +426,20 @@ def test_a_forecast_chart_keeps_its_history_forecast_and_range(ws):
     assert short.status == "failed" and "forecast_x has 2 periods but forecast has 1" in short.result["errors"]
 
 
+def test_a_forecast_is_coloured_by_which_way_is_good_and_which_way_it_heads(ws):
+    # the model says which way is good for the number; the app reads the direction and colours it (2026-12-07)
+    from harness.tools import chart_image
+    out = run_python(ws, "import zen\nprint(zen.chart('forecast', x=[1, 2], y=[100, 110], forecast_x=[3], forecast=[130], "
+                         "title='Costs', good='down'))")
+    spec = chart_image.spec_of(ws, out.result["output"].strip())
+    assert spec["good"] == "down" and chart_image.ahead_colour(spec) == chart_image.BAD  # costs heading up: red
+    assert chart_image.ahead_colour({**spec, "good": "up"}) == chart_image.GOOD  # sales heading up: green
+    assert chart_image.ahead_colour({**spec, "forecast": [111]}) == chart_image.DATA  # under 2%: flat, neutral
+    assert chart_image.ahead_colour({k: v for k, v in spec.items() if k != "good"}) == chart_image.DATA  # not said
+    wrong = run_python(ws, "import zen\nzen.chart('forecast', x=[1], y=[1], forecast_x=[2], forecast=[2], good='more')")
+    assert wrong.status == "failed" and "good is 'up'" in wrong.result["errors"]
+
+
 # ---------------------------------------------------------------- versions (2026-12-06)
 def test_each_file_keeps_its_own_versions_and_the_same_bytes_keep_none(ws):
     for path in ("a/b.csv", "a b.csv"):  # one version folder name before: each wiped the other's on delete

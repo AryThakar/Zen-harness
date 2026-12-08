@@ -11,7 +11,7 @@ import { cap, errorText, h, host, plural, svg } from "./util.js";
 // loaded once at start (GET /assistant/tools), so the page keeps no list of its own.
 const TOOLS = {};
 export async function loadTools() { try { Object.assign(TOOLS, await api("/tools")); } catch {} }
-export function stepLabel(name, done, input) {
+function stepLabel(name, done, input) {
   const t = TOOLS[name], pair = t && [t.doing, t.done];
   const label = (pair || [name.replace(/_/g, " "), name.replace(/_/g, " ")])[done ? 1 : 0];
   // the file it is about, by name ("Read titanic.csv", not "Read a file" four times over); the place of the weather
@@ -50,7 +50,7 @@ const ing = v => IRREGULAR[v] || (v.endsWith("ie") ? `${v.slice(0, -2)}ying`
   : /^[^aeiou]*[aeiou][bdgmnprt]$/.test(v) && v.length <= 4 ? `${v}${v.at(-1)}ing` : `${v}ing`);
 const gerund = v => v.includes("-") ? v.replace(/[a-z]+$/, ing) : ing(v);  // double-check: double-checking
 const DANGLING = /\s+(?:the|a|an|to|and|or|of|in|on|for|with|that|this|if|whether|from|by|at|as|it|its|my|our|your|first|second|next|last|latest|new|other|both|each|some|all|more)$/i;
-export function intent(thinking) {
+function intent(thinking) {
   let found = null;
   for (const m of thinking.replace(/[*_`#>|"“”]+/g, "").matchAll(INTENT)) found = m;
   if (!found) return "";

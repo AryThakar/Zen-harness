@@ -637,7 +637,7 @@ function assistantView() {
     frame = 0;
     if (!b) return;
     const live = streaming && b === block;
-    b.el.innerHTML = markdown(readyText(b.text, live).replace(SOURCE_TAG, (_, s) => `<span class="cite">${s.replace(/[<>&"]/g, "")}</span>`))
+    b.el.innerHTML = markdown(readyText(b.text, live).replace(SOURCE_TAG, (_, s) => `<span class="cite">${s.replace(/[<>&"]/g, "")}</span>`), { html: false })
       .replace(/(<img\b[^>]*?)\bsrc="(https?:[^"]+)"/g, '$1data-web="$2"')  // a picture or video from the web (answer.js)
       .replace(/(<img\b[^>]*?)\bsrc="(?!data:|\/)([^"]+)"/g, '$1data-item="$2"');  // a file of the workspace, by its path
     polish(b.el);

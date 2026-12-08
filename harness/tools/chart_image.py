@@ -21,7 +21,7 @@ from .workspace import Workspace
 
 log = logging.getLogger(__name__)
 SUFFIX = ".chart.json"
-DRAWING = 3  # raised when the drawing changes: every cached picture is drawn again (3: a forecast, one series)
+DRAWING = 4  # raised when the drawing changes: every cached picture is drawn again (4: a forecast's colour by what is good)
 
 SERIES = ["#5a51c7", "#e07b26", "#1f9e74", "#d9468f", "#1f8fcf", "#d64545"]
 DATA, SOFT, INK, LINE = "#5a51c7", "#8f8f8f", "#1d1d1f", "#e3e3e8"
@@ -188,16 +188,32 @@ def _pie(ax, a):
     ax.axis("equal")
 
 
+GOOD, BAD = "#1a9f63", "#d64545"  # the light theme's --ok and --red: a forecast heading the good way, the bad way
+
+
+def ahead_colour(a: dict) -> str:
+    """A forecast's colour, as the page draws it (web/js/charts.js aheadVar): the good way green, the bad way red,
+    flat (under 2%) or with no ``good`` the data colour."""
+    hy, fy = a.get("y") or [], a.get("forecast") or []
+    if a.get("good") not in ("up", "down") or not hy or not fy or not all(isinstance(v, (int, float)) for v in (hy[-1], fy[-1])):
+        return DATA
+    change = (fy[-1] - hy[-1]) / (abs(hy[-1]) or 1)
+    if abs(change) < 0.02:
+        return DATA
+    return GOOD if (change > 0) == (a["good"] == "up") else BAD
+
+
 def _forecast(ax, a):
     hx, hy, fx = a.get("x") or [], _values(a.get("y") or []), a.get("forecast_x") or []
+    tone = ahead_colour(a)
     ax.plot(range(len(hx)), hy, color=SOFT, linewidth=1.6, label="actual")
     if fx:
         ahead = range(len(hx), len(hx) + len(fx))
         joined = ([len(hx) - 1] if hx else []) + list(ahead)
-        ax.plot(joined, (hy[-1:] if hx else []) + _values(a.get("forecast") or []), color=DATA, linestyle="--",
+        ax.plot(joined, (hy[-1:] if hx else []) + _values(a.get("forecast") or []), color=tone, linestyle="--",
                 linewidth=2, label="forecast")
         if a.get("low") and a.get("high"):
-            ax.fill_between(ahead, _values(a["low"]), _values(a["high"]), color=DATA, alpha=0.15, linewidth=0,
+            ax.fill_between(ahead, _values(a["low"]), _values(a["high"]), color=tone, alpha=0.15, linewidth=0,
                             label="80% range")
     _labels(ax, [*hx, *fx])
 

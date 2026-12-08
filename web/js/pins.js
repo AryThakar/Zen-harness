@@ -10,7 +10,7 @@ export const hooks = { open: () => {}, ensureChat: async () => state.chat, chang
 export const pinned = () => state.chat?.pins || [];
 export const isPinned = id => pinned().includes(id);
 
-export async function setPins(ids) {
+async function setPins(ids) {
   const chat = await hooks.ensureChat();  // a new chat is made for its first pin
   if (!chat) return;
   try {

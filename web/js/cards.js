@@ -39,9 +39,10 @@ async function drawMermaid(box, code, failed) {
         edgeLabelBackground: css("--surface") } });
     await mermaid.parse(code);  // first: a failed render leaves Mermaid's error picture in the page
     const { svg: drawing } = await mermaid.render(`mmd-${++seq}`, code);
-    box.innerHTML = drawing;  // strict mode sanitises it
+    box.innerHTML = drawing;  // strict mode sanitises it - whole, fitted to the answer's width; larger with a click
     readableNodes(box);
-    if (!diagrams.some(d => d.box === box)) diagrams.push({ box, code });
+    const kept = diagrams.find(d => d.box === box);
+    if (kept) kept.code = code; else diagrams.push({ box, code });  // a theme change draws it again as it is now
     drawnLate();
   } catch (e) {
     const why = String(e?.message || e || "").split("\n").filter(Boolean).slice(0, 3).join("\n");
@@ -80,10 +81,15 @@ export function redrawDiagrams() {
 // A diagram an answer placed: the drawing and its code - no heading of its own (the answer's heading says what it is),
 // no card around it; its code opens by itself when it can't be drawn
 export function diagramParts(source) {
-  const box = h("div", { class: "diagram zoomable", title: "Click to open larger" }, h("p", { class: "muted" }, "Drawing…"));
+  // no hint of its own: it would lie over the drawing - its corner's button says it opens larger
+  const box = h("div", { class: "diagram zoomable" }, h("p", { class: "muted" }, "Drawing…"));
   const code = h("details", { class: "fold" }, h("summary", {}, "Mermaid code"), h("pre", { class: "code" }, source));
+  // a wide diagram fitted to the answer draws its words small: its corner's button says it opens larger (the click on
+  // the drawing does the same) - 2026-12-08, horizontal kept as it takes less room
+  const larger = h("button", { class: "diagram-larger", type: "button", title: "Open larger", "aria-label": "Open the diagram larger",
+    html: svg("expand"), onclick: e => { e.stopPropagation(); box.click(); } });
   drawMermaid(box, source, () => code.setAttribute("open", ""));
-  return h("div", { class: "diagram-spot" }, box, code);
+  return h("div", { class: "diagram-spot" }, h("div", { class: "diagram-frame" }, box, larger), code);
 }
 
 // A finished answer: ```mermaid is drawn, other code blocks get colours and a copy button. What the answer places -

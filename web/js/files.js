@@ -77,7 +77,7 @@ function zenHead(store) {
     `clear:()=>{for(const k in d)delete d[k];keep()},key:i=>Object.keys(d)[i]??null,get length(){return Object.keys(d).length}};` +
     `try{Object.defineProperty(window,"localStorage",{value:s,configurable:true})}catch(e){}})()</script>`;
 }
-export function pageOf(text, store = null) {
+function pageOf(text, store = null) {
   const head = zenHead(store);
   if (/<head[\s>]/i.test(text)) return text.replace(/<head(\s[^>]*)?>/i, m => m + head);
   if (/<html[\s>]/i.test(text)) return text.replace(/<html(\s[^>]*)?>/i, m => `${m}<head>${head}</head>`);
@@ -89,7 +89,7 @@ const DESIGN_W = 720;
 
 // An HTML file running in the sealed frame, with a full-screen button (the file panel); store: whose page storage
 // it keeps (zenHead)
-export function htmlFrame(text, title, store = null) {
+function htmlFrame(text, title, store = null) {
   const frame = h("iframe", { class: "html-view", sandbox: "allow-scripts allow-modals allow-pointer-lock",
     srcdoc: SEALED + pageOf(text, store), title: title || "HTML preview" });
   const full = h("button", { class: "frame-full", type: "button", title: "Full screen", "aria-label": `Show ${title || "the page"} full screen`,
@@ -397,6 +397,7 @@ const NAME_MIN = 140;
 function fitHead() {
   const head = document.querySelector(".fv-head");
   if (!head || !fileOpen()) return;
+  head.classList.remove("two-rows");  // measured as one row, whichever it shows now (two rows move the window's room)
   const cs = getComputedStyle(head), gap = parseFloat(cs.columnGap) || 0;
   const shown = [...head.children].filter(el => !el.hidden && getComputedStyle(el).display !== "none");
   const beside = shown.filter(el => !el.classList.contains("fv-title")).reduce((sum, el) => sum + el.getBoundingClientRect().width, 0);
@@ -801,7 +802,7 @@ const closeSide = () => document.body.classList.remove("side-open");
 // stored before it did is read from its key
 export const madeKind = f => f.kind === "chart" ? "file"
   : f.kind || (f.id.startsWith("data_") ? "table" : f.id.startsWith("image_") ? "image" : "file");
-export const isWorking = name => /^work\//i.test(name || "");
+const isWorking = name => /^work\//i.test(name || "");
 const itemsOf = kind => state.items.filter(i => i.kind === kind && !isWorking(i.name));
 
 // The search box: the model's own find (names, what is in them, meaning), so the user finds what Zen would
@@ -971,7 +972,7 @@ const same = async (a, b) => {
   try { return await digest(a) === await digest(b); }
   catch { return a.file.name === b.file.name && a.file.lastModified === b.file.lastModified; }  // no hashing here: its name and date
 };
-export async function addFiles(files) {
+async function addFiles(files) {
   if (!state.ws || !files.length) return;
   closeDrawer();
   const again = [];
