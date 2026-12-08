@@ -174,6 +174,17 @@ def test_the_console_runs_a_program_the_user_types_into(setup):
     assert "Hello, Ary" in w.entry("hello.py")["meta"]["console"]["session"]  # kept, so Zen can read it
 
 
+def test_an_error_names_its_own_line_in_a_file_saved_on_windows(setup):
+    """A file with Windows line ends ("\\r\\n") keeps its line numbers: Windows' text mode once wrote them "\\r\\r\\n",
+    and an error on line 3 was shown on line 5 (and Ask Zen to fix sent that line)."""
+    client, parts, models, ws, chat = setup
+    base = f"/assistant/workspaces/{ws['id']}"
+    upload(client, ws, "bill.py", b"bill = ['420', '310']\r\n\r\ntotal = sum(bill)\r\nprint(total)\r\n", "text/x-python")
+    session = client.post(f"{base}/items/bill.py/console").json()["session"]
+    err = "".join(d["text"] for name, d in events(client, f"{base}/console/{session}") if name == "err")
+    assert 'File "bill.py", line 3' in err and "total = sum(bill)" in err and "TypeError" in err
+
+
 def test_a_page_that_reloads_finds_the_programs_still_running(setup):
     client, parts, models, ws, chat = setup
     base = f"/assistant/workspaces/{ws['id']}"

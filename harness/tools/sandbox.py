@@ -393,7 +393,10 @@ def _prepare(ws: Workspace, code: str, name: str | None, run_dir: Path, work: st
         ws=str(ws.root.resolve()), script=script, name=name or "script.py", tracked=tracked, protected=protected,
         mpl=str(MPL_CACHE.resolve()), written=str((run_dir / "written.json").resolve()), palette=PALETTE,
         figures=work), encoding="utf-8")
-    (run_dir / "script.py").write_text(code, encoding="utf-8")
+    # as it is (newline=""): a file saved on Windows has "\r\n", which Windows' text mode would write as "\r\r\n" - two
+    # line ends to Python, every line number doubled (2026-12-08: an error on line 6 was shown on line 11, and Ask Zen
+    # to fix sent that line)
+    (run_dir / "script.py").write_text(code, encoding="utf-8", newline="")
     # -B: no bytecode written - -I (isolated) ignores PYTHONDONTWRITEBYTECODE, and a library without its cache (the
     # Windows app ships none) would try to write one beside itself on every import, refused by the guard each time
     return [sys.executable, "-I", "-B", "-X", "utf8", str((run_dir / "_cell.py").resolve())]

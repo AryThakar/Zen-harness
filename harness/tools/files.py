@@ -432,7 +432,7 @@ def _node_check(code: str, module: bool) -> tuple[str, int | None] | None:
         return None
     with tempfile.TemporaryDirectory() as tmp:
         file = Path(tmp) / ("page.mjs" if module else "page.js")
-        file.write_text(code, encoding="utf-8")
+        file.write_text(code, encoding="utf-8", newline="")  # as it is: "\r\n" kept one line end (sandbox._prepare)
         try:
             done = subprocess.run([node, "--check", str(file)], capture_output=True, text=True, timeout=10)
         except (OSError, subprocess.TimeoutExpired):
