@@ -71,31 +71,44 @@ if (zenWindow) {
   document.addEventListener("fullscreenchange", () => root.classList.toggle("win-full", !!document.fullscreenElement));
 }
 
-/* ═══ The intro: once a session, its sound keeping the animation's clock; a click or a key skips it ═══ */
+/* ═══ The intro: once a session, its picture and its sound started together; a click or a key skips it ═══ */
+// The animation waits on its first frame (black) for the sound to be decoded and the font loaded - at most HOLD_MS -
+// then both start in the same frame. A sound not ready by then (or a window that may not play it) leaves the intro silent
+// rather than late: 2026-12-08, in the Windows app the sound sometimes trailed the picture, or the picture ran ahead.
+const HOLD_MS = 900;
 function playIntro() {
   const intro = $(".intro");
   let seen = false;
   try { seen = sessionStorage.getItem("zen.intro") === "1"; sessionStorage.setItem("zen.intro", "1"); } catch {}
   if (!intro || seen || matchMedia("(prefers-reduced-motion: reduce)").matches) { intro?.remove(); document.body.classList.add("landed"); return; }
   intro.hidden = false;
-  let sound = null;
-  (async () => {
+  let sound = null, gone = false;
+  const ready = (async () => {  // the sound, decoded and able to play; null if it can't
     try {
       const context = new AudioContext();
-      const buffer = await context.decodeAudioData(await (await fetch("/static/sounds/startup.ogg")).arrayBuffer());
+      const [buffer] = await Promise.all([
+        fetch("/static/sounds/startup.ogg").then(r => r.arrayBuffer()).then(data => context.decodeAudioData(data)),
+        document.fonts?.ready]);
       await context.resume().catch(() => {});
-      const [veil] = intro.getAnimations();
-      const offset = (veil?.currentTime ?? Infinity) / 1000;
-      if (!intro.isConnected || context.state !== "running" || !(offset < buffer.duration)) { await context.close(); return; }
-      const source = context.createBufferSource(), gain = context.createGain();
-      source.buffer = buffer;
-      source.connect(gain).connect(context.destination);
-      source.onended = () => context.close();
-      source.start(0, offset);
-      sound = { context, gain };
+      if (context.state === "running") return { context, buffer };
+      await context.close();
     } catch { /* a silent intro is still an intro */ }
+    return null;
   })();
-  const done = () => { intro.remove(); removeEventListener("pointerdown", skip, true); removeEventListener("keydown", skip, true); };
+  const late = new Promise(done => setTimeout(() => done("late"), HOLD_MS));
+  Promise.race([ready, late]).then(got => requestAnimationFrame(() => {
+    if (gone) { if (got && got !== "late") got.context.close().catch(() => {}); return; }  // skipped while it waited
+    if (got && got !== "late") {
+      const source = got.context.createBufferSource(), gain = got.context.createGain();
+      source.buffer = got.buffer;
+      source.connect(gain).connect(got.context.destination);
+      source.onended = () => got.context.close();
+      source.start();
+      sound = { context: got.context, gain };
+    } else ready.then(r => r?.context.close().catch(() => {}));  // too late to be in time: the picture goes on alone
+    intro.classList.remove("hold");  // the same frame as the sound's start
+  }));
+  const done = () => { gone = true; intro.remove(); removeEventListener("pointerdown", skip, true); removeEventListener("keydown", skip, true); };
   const skip = () => {
     document.body.classList.add("landed");
     if (sound) { sound.gain.gain.setTargetAtTime(0, sound.context.currentTime, .04); setTimeout(() => sound.context.close().catch(() => {}), 300); }

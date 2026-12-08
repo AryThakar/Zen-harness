@@ -469,7 +469,12 @@ button:focus-visible, .opt:focus-visible, a:focus-visible, [tabindex]:focus-visi
   transform: translateX(calc(100% + 64px)); transition: transform .25s ease; } /* past its shadow too */
 body.drawer-open .scrim { opacity: 1; pointer-events: auto; }
 body.drawer-open .drawer { transform: none; }
-.drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 10px 8px 18px; }
+.drawer-head { display: flex; align-items: flex-start; justify-content: space-between; padding: 14px 10px 8px 18px; }
+/* its close: the top bar's frosted pill, as one round button - an app button, never taken for the window's own close
+   beside it in Zen-harness.exe - its centre on the bar's line, 28 px down (the window buttons' too) */
+#drawerClose { width: 40px; height: 40px; margin-top: -6px; flex: none; border-radius: 50%; color: var(--ink);
+  background: var(--matte-grain), var(--matte); box-shadow: inset 0 0 0 1px var(--matte-edge), var(--matte-shadow); }
+#drawerClose:hover { background: color-mix(in srgb, var(--ink) 9%, var(--matte)); }
 .drawer-head h2 { margin: 0; font-size: 17px; font-weight: 600; }
 .drawer-head small { display: block; font-size: 12.5px; color: var(--soft); }
 .drawer-body { flex: 1; overflow: auto; padding: 0 10px 16px; }
@@ -568,10 +573,11 @@ kbd.key { display: inline-grid; place-items: center; min-width: 18px; height: 18
   -webkit-backdrop-filter: blur(12px) saturate(1.1); backdrop-filter: blur(12px) saturate(1.1); opacity: 0; transition: opacity .25s ease; }
 .viewer[hidden] { display: none; }
 .viewer.show { opacity: 1; }
-.viewer-top { position: relative; z-index: 2; display: flex; align-items: center; gap: 12px; padding: 14px 16px 8px 22px; }
+.viewer-top { position: relative; z-index: 2; display: flex; align-items: center; gap: 12px; padding: 8px 16px 8px 22px; }  /* its buttons' centre on the bar's line, 28 px down */
 .viewer-title { flex: 1; min-width: 0; font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .9; }
 .v-btn { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; flex: none; color: var(--veil-ink);
-  background: var(--veil-btn); text-decoration: none; transition: background .15s, transform .1s; }
+  background: var(--veil-btn); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--veil-ink) 16%, transparent);
+  text-decoration: none; transition: background .15s, transform .1s; }
 .v-btn:hover { background: var(--veil-btn-hover); }
 .v-btn:active { transform: scale(.94); }
 .v-btn svg.i { width: 19px; height: 19px; }
@@ -961,6 +967,9 @@ body.empty .jump { opacity: 0; pointer-events: none; }  /* nothing to jump to on
 .intro { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center;
   padding: 24px; background: #000; color: #f5f5f7;
   opacity: 0; visibility: hidden; pointer-events: none; animation: intro-veil 2.9s cubic-bezier(.25, .1, .25, 1) backwards; }
+/* held on its first frame (black) until its sound and font are ready, so the picture and the sound start together
+   (app.js playIntro; never more than a moment) */
+.intro.hold, .intro.hold * { animation-play-state: paused !important; }
 @keyframes intro-veil { 0%, 83% { opacity: 1; visibility: visible; pointer-events: auto; }
   100% { opacity: 0; visibility: hidden; pointer-events: none; } }
 :root[data-theme="light"] .intro { background: #fff; color: #1d1d1f; }
