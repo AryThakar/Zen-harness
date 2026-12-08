@@ -1133,7 +1133,9 @@ body.landed .side, body.landed .main { animation: none; }
 body.picking .projects { display: block; }
 body.picking .side, body.picking .main, body.picking .fileview { visibility: hidden; }
 /* an app home: the brand, a heading with its action, the projects as cards */
-.projects-inner { max-width: 1000px; margin: 0 auto; padding: 26px 32px 72px; }
+/* the page uses the window's width, with an edge that grows with it (24-56px); only on very wide screens does it stop
+   growing and centre (a 1000px cap left ~180px empty at each side of a 1300px window) */
+.projects-inner { max-width: 1800px; margin: 0 auto; padding: 26px clamp(24px, 4vw, 56px) 72px; }
 /* the brand is the app's one logo (.logo: the moon, the word and their glow) - only its place here is its own
    (2026-12-07: a copy of the logo's type without its glow made the home page's look different from the chats') */
 .projects-brand { margin-bottom: 9vh; width: max-content; }
