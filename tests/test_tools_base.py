@@ -489,3 +489,9 @@ def test_deleting_a_project_removes_the_users_read_only_files_too(tmp_path):
     ws = Workspace(store.folder(w["id"]))
     ws.put("mine.csv", b"a\n1\n", by="user")  # read-only on disk
     assert store.delete_workspace(w["id"]) and not store.folder(w["id"]).exists()
+
+
+def test_a_size_reads_as_people_say_it():
+    """A small download isn't offered as "0.0 MB" (2026-12-08: a 1 KB file was)."""
+    from harness.tools.core import file_size
+    assert [file_size(n) for n in (512, 1100, 5 * 2 ** 20)] == ["512 bytes", "1.1 KB", "5.0 MB"]

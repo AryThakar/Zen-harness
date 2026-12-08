@@ -39,7 +39,7 @@ import httpx
 from harness.config import settings
 
 from . import net, webpage
-from .core import PAGE_CHARS, ToolError, failed, model_picture, needs_approval, ok, page, paging_note, tool
+from .core import PAGE_CHARS, ToolError, failed, file_size, model_picture, needs_approval, ok, page, paging_note, tool
 from .workspace import Workspace
 
 PICTURE_BYTES = 10 * 1024 * 1024
@@ -165,7 +165,7 @@ def download(url: str, save_as: str | None = None, *, http: httpx.Client | None 
     url = _address(url)
     looked = webpage.look(url, http=http, resolve=resolve)
     name = save_as or looked["name"]
-    size = f"{looked['bytes'] / 2 ** 20:.1f} MB" if looked.get("bytes") else "size unknown"
+    size = file_size(looked["bytes"]) if looked.get("bytes") else "size unknown"
     return needs_approval("download", f"Download {looked['name']} ({size}) from {looked['host']} into the workspace "
                                       f"as {name}?", url=looked["url"], name=name, bytes=looked.get("bytes"))
 

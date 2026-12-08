@@ -135,6 +135,15 @@ def paging_note(where: dict, how: str = "call again with start={next}") -> str |
     return f"Showing characters {a:,}-{b:,} of {where['chars']:,}{more}."
 
 
+def file_size(n: int) -> str:
+    """A size as people read it: 512 bytes, 1.2 KB, 3.4 MB (2026-12-08: a 1 KB download was offered as "0.0 MB")."""
+    if n < 1024:
+        return f"{n} bytes"
+    if n < 2 ** 20:
+        return f"{n / 1024:.1f} KB"
+    return f"{n / 2 ** 20:.1f} MB"
+
+
 def jsonable(v):
     """A JSON-safe copy: no NaN or infinity, no numpy or pandas types, dates as ISO text."""
     if isinstance(v, dict):

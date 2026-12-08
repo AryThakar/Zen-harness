@@ -42,7 +42,7 @@ from harness.rag.indexer import indexer_for
 from harness.rag.ingest import remove as unindex
 from harness.tools import console, image_gen, registry
 from harness.tools import files as files_tool
-from harness.tools.core import ToolError, jsonable
+from harness.tools.core import ToolError, file_size, jsonable
 from harness.tools.filetypes import IMAGE, suffix
 from harness.tools.workspace import AGENT_FILE, WORK, kind_of
 
@@ -368,7 +368,7 @@ def card_v1(card: dict) -> dict:
     elif action == "download":
         approval = {"action": "download", "name": ", ".join(i["approval"].get("name", "") for i in items),
                     "host": approval.get("host"), "url": approval.get("url"),
-                    **({"size": f"{approval['bytes'] / 2 ** 20:.1f} MB"} if approval.get("bytes") else {})}
+                    **({"size": file_size(approval["bytes"])} if approval.get("bytes") else {})}
     return {"question": card.get("summary", ""), "options": [ALLOW, DONT], "approval": approval,
             "call_id": first["call_id"]}
 
