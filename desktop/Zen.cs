@@ -51,6 +51,7 @@ static class Zen
         families = LoadZenType();
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+        StopLeftovers();
         if (Answers(Up, 3000))  // already running: one more window
         {
             var another = OwnWindow();
@@ -137,6 +138,7 @@ static class Zen
         proc.OutputDataReceived += keep;
         proc.ErrorDataReceived += keep;
         proc.Start();
+        if (Job != IntPtr.Zero) AssignProcessToJobObject(Job, proc.Handle);  // before it starts anything of its own
         proc.BeginOutputReadLine();
         proc.BeginErrorReadLine();
         started.Add(proc);
@@ -249,6 +251,90 @@ static class Zen
 
     // The servers and everything they started (a script the sandbox runs, the browser tool's node)
     static void StopAll() { foreach (var p in started) Stop(p); }
+
+    // What this launcher starts lasts only as long as it does, however it ends - closed, crashed, or closed by Windows
+    // after it stopped responding, when the finally in Main never runs: a job object ends its processes (and theirs)
+    // when its last handle goes, this launcher's. (2026-12-08: Windows closed a frozen window, its server lived on, and
+    // each later click found it answering - no splash, one more window, and the code from before the update.)
+    static readonly IntPtr Job = NewJob();
+
+    static IntPtr NewJob()
+    {
+        var job = CreateJobObject(IntPtr.Zero, null);
+        if (job == IntPtr.Zero) return job;
+        var limits = new JobLimits();
+        limits.Basic.LimitFlags = 0x2000;  // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        int size = Marshal.SizeOf(typeof(JobLimits));
+        var buffer = Marshal.AllocHGlobal(size);
+        try
+        {
+            Marshal.StructureToPtr(limits, buffer, false);
+            if (SetInformationJobObject(job, 9, buffer, (uint)size)) return job;  // JobObjectExtendedLimitInformation
+        }
+        finally { Marshal.FreeHGlobal(buffer); }
+        CloseHandle(job);
+        return IntPtr.Zero;
+    }
+
+    // With no launcher running, whatever runs on this install's Python is left over - a server (and its scripts) from
+    // a launcher that ended before the job above, maybe on code an update has replaced since, holding the port: it is
+    // stopped, and Zen starts as at a first click. A server run some other way (another folder's Python) is left alone.
+    static void StopLeftovers()
+    {
+        var me = Process.GetCurrentProcess();
+        foreach (var p in Process.GetProcessesByName(me.ProcessName))
+            if (p.Id != me.Id) return;  // a launcher runs: those are its
+        var python = Path.GetFullPath(Python());
+        bool any = false;
+        foreach (var p in Process.GetProcessesByName("python"))
+        {
+            if (!string.Equals(ImagePath(p), python, StringComparison.OrdinalIgnoreCase)) continue;
+            Stop(p);
+            any = true;
+        }
+        var end = DateTime.Now.AddSeconds(10);
+        while (any && DateTime.Now < end && Answers(Up, 1000)) Thread.Sleep(200);  // until the port is free
+    }
+
+    // A process's program, asked of Windows (Process.MainModule can't read a 64-bit process from a 32-bit one)
+    static string ImagePath(Process p)
+    {
+        var handle = OpenProcess(0x1000, false, p.Id);  // PROCESS_QUERY_LIMITED_INFORMATION
+        if (handle == IntPtr.Zero) return null;
+        try
+        {
+            var path = new StringBuilder(1024);
+            int size = path.Capacity;
+            return QueryFullProcessImageName(handle, 0, path, ref size) ? path.ToString() : null;
+        }
+        finally { CloseHandle(handle); }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct BasicLimits
+    {
+        public long PerProcessUserTimeLimit, PerJobUserTimeLimit;
+        public uint LimitFlags;
+        public UIntPtr MinimumWorkingSetSize, MaximumWorkingSetSize;
+        public uint ActiveProcessLimit;
+        public UIntPtr Affinity;
+        public uint PriorityClass, SchedulingClass;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct JobLimits  // JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+    {
+        public BasicLimits Basic;
+        public ulong ReadOperations, WriteOperations, OtherOperations, ReadBytes, WriteBytes, OtherBytes;  // IO_COUNTERS
+        public UIntPtr ProcessMemoryLimit, JobMemoryLimit, PeakProcessMemoryUsed, PeakJobMemoryUsed;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateJobObject(IntPtr attributes, string name);
+    [DllImport("kernel32.dll")] static extern bool SetInformationJobObject(IntPtr job, int infoClass, IntPtr info, uint size);
+    [DllImport("kernel32.dll")] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+    [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(int access, bool inherit, int pid);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder path, ref int size);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
 
     static void Stop(Process p)
     {
