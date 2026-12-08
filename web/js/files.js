@@ -458,7 +458,7 @@ function versionsPane(item) {
   const cur = (state.items || []).find(i => i.id === item.id) || item;  // as the list has it now (after a save, a restore)
   list.append(h("div", { class: "ver-row ver-now", role: "presentation" },
     h("span", { class: "ver-when" }, "Now ", h("span", { class: "muted" }, cur.updated_at ? `· since ${when(cur.updated_at)}` : "")),
-    cur.bytes != null ? h("span", { class: "muted" }, fileSize(cur.bytes)) : null, h("span", { class: "ver-tag" }, "Current")));
+    h("span", { class: "muted" }, cur.bytes != null ? fileSize(cur.bytes) : ""), h("span", { class: "ver-tag" }, "Current")));  // three cells, as every row
   for (const v of fv.versions) {
     const row = h("div", { class: "ver-row", role: "option", tabindex: "0", "data-v": v.version },
       h("span", { class: "ver-when" }, h("span", { class: "muted" }, "until "), when(v.saved)), h("span", { class: "muted" }, fileSize(v.bytes)),

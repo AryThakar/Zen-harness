@@ -77,6 +77,10 @@ body { font: 15px/1.5 var(--font); font-weight: var(--w-body); color: var(--ink)
   display: flex; overflow: hidden;
   -webkit-font-smoothing: antialiased; }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+/* a button holding just an icon has no padding: the browser's 6px at each side was otherwise left in, and an icon wider
+   than what remained sat off centre (2026-12-08: the waiting message's ✕, 1px right; checked on six screens: no
+   button changes size) */
+button:has(> svg):not(:has(> :not(svg))) { padding: 0; }
 /* icons: one weight at every size - the small ones a touch heavier (further down) so they read the same */
 svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round;
   stroke-linejoin: round; flex: none; }
@@ -697,14 +701,20 @@ body.fv-full .fv-inner { width: 100%; }
 /* Versions: the list, then the one picked as it was */
 .versions-pane { display: flex; flex-direction: column; min-height: 100%; }
 .ver-list { display: flex; flex-direction: column; padding: 8px; gap: 2px; border-bottom: 1px solid var(--line); max-height: 40%; overflow-y: auto; flex: none; }
-.ver-row { display: flex; align-items: center; gap: 12px; padding: 6px 8px 6px 12px; border-radius: 10px; cursor: pointer; font-size: 13px; }
+/* three columns, the same in every row: when, its size (to the right), and one end cell - Restore, Current or Same as
+   now in one shape and width (2026-12-08: each end its own width, so the sizes and buttons zigzagged) */
+.ver-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 100px; align-items: center; column-gap: 14px;
+  padding: 6px 8px 6px 12px; border-radius: 10px; cursor: pointer; font-size: 13px; }
+.ver-row > :nth-child(2) { justify-self: end; font-variant-numeric: tabular-nums; }
+.ver-row .btn-s, .ver-tag { justify-self: stretch; height: 30px; display: grid; place-items: center; padding: 0 8px;
+  border-radius: 10px; font-size: 12.5px; white-space: nowrap; }
 .ver-row:hover { background: var(--hover); }
 .ver-row.on { background: var(--hover); box-shadow: inset 2px 0 0 var(--accent); }
-.ver-when { flex: 1; min-width: 0; }
+.ver-when { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* the file as it is now, above its earlier versions: a heading row, not one to pick or restore */
 .ver-row.ver-now { cursor: default; }
 .ver-row.ver-now:hover { background: none; }
-.ver-tag { flex: none; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; color: var(--soft); box-shadow: inset 0 0 0 1px var(--line); }
+.ver-tag { color: var(--soft); box-shadow: inset 0 0 0 1px var(--line); }
 .ver-view { flex: 1; min-height: 0; overflow: auto; background: var(--editor); transition: opacity .15s; }  /* the editor's, to the foot */
 .ver-view.reading { opacity: .55; }
 .ver-bar { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
