@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """run_python: the universal tool. The model's code runs in a separate Python process, in the workspace's folder, so
 it opens files by their paths (pd.read_csv('sales.csv')), with the data libraries installed (INSTALLED).
 

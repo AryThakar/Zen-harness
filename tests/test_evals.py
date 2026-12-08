@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """The evals' own graders and statistics - tested without the model, so a grader error can't pass for a model error
 (four did before: zen-v2/04-lean-plan.md, section 7)."""
 

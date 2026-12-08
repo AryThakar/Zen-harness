@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """The permission layer: the one place between the agent and every tool.
 
     approvals  delete, download and changing a file the user brought return "needs approval"; the agent's human

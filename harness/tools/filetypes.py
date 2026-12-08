@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """What kind of file a name is - one definition for every part of the app (uploads, downloads, links read, the
 file panel, the file tools, scripts' outputs, the reader, the search index).
 

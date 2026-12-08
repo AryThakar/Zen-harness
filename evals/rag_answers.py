@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """RAG answers eval: the real agent (its graph, tools, prompt, window and pinned files' view) answering over documents
 on the real model, graded by code:
 

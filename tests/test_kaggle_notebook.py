@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """The Kaggle notebook (kaggle/zen-qwen4-server.ipynb): every cell is Python that compiles, and its router - one
 address for both models - sends /embed/... to the search model and the rest to Qwen, the password and Qwen's streamed
 answers passing through. The router's own code is taken from the notebook and run here between two stand-in servers."""

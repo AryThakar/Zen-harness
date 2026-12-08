@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """The workspace: one folder of real files, where a file's path is its only name - for the user, the agent, a
 script (its working folder) and the search index.
 

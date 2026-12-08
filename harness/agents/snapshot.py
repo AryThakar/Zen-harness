@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """The snapshot: what the files the user pinned to the chat, or sent with this message (uploaded, or pointed at with
 @), hold for the message being answered - retrieved fresh each turn and attached to that turn only (v1's design,
 docs/history/REBUILD_PLAN.md 2.2, scaled to the one 168k slot).

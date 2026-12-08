@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """Decision eval: does the agent make the right call at each hard moment of a turn?
 
 Each case is one moment of a conversation, sent as the app sends it - the live system prompt (main.system_prompt, with

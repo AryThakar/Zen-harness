@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """Pins, @ and the snapshot: what pinned files and files sent with a message hold for it - with their coordinates -
 attached to that turn only."""
 

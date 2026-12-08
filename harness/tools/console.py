@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """The console: a Python file of the workspace run with the user at the keyboard (v1's console, REBUILD_PLAN 2.12) - a
 game, a menu, a quiz. The program's output streams to the page as it is written; each line the user types goes to
 its input(). The same sandbox as a run (sandbox.start: the audit hook, the clean environment, no internet), started by

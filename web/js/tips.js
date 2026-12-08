@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: Apache-2.0
 // Hints in the app's own style. Every element with a title shows it as the app's tooltip, not the browser's plain box
 // (2026-12-06: "PCI-Express-Base-Specification-Revision-6.0.pdf (page 1210)" in a grey system box): while the pointer
 // is on it, its title moves to data-tip, so the browser has nothing of its own to show. One tooltip for the page,

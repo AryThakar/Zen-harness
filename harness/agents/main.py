@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """The agent: one model that talks with the user and does the work - a LangGraph graph per turn, an inbox per chat.
 
 The graph (a ReAct loop with a human step and an output check):

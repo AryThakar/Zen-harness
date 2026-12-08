@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """The page's third-party libraries, kept in web/vendor/ instead of loaded from public CDNs at run time.
 
     .venv/Scripts/python.exe -I scripts/vendor_web.py

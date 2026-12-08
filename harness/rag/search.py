@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """search_knowledge: retrieval-augmented generation over everything Zen has seen.
 
     in      files (documents, code, pictures, tables and charts in the workspace) · chats (earlier turns - this chat's

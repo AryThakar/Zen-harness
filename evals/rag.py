@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """Retrieval eval: does search_knowledge find the right document - and the right page of a PDF?
 
     documents  twelve short policy documents and 24 labelled questions, one right document each

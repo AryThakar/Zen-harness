@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """The tools as the model sees them: one spec per tool (name, description, JSON schema) and how it runs.
 
 The descriptions are the agent-computer interface (Anthropic, "Building effective agents"): measured on Qwen 4, a

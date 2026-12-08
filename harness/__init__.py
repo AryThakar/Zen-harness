@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """Zen-harness v2: one agent on one self-hosted model, with retrieval, a Python sandbox and the web.
 
     model/    the one model endpoint (Qwen 4 + EmbeddingGemma on Kaggle) through the OpenAI SDK

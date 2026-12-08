@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """The event bus: what the page sees live, per chat - the agent publishes, the page's event stream subscribes.
 
     message   a message stored (the user's, a reply, a tool's result, a message sent while the turn ran)

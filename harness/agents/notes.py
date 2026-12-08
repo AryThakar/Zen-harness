@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """What the app adds to the user's messages, so the model never has to ask for it - and the prompt cache still holds.
 
 Nothing here goes in the system prompt (v1 measured it: a minute that changed early in the prompt made llama.cpp read

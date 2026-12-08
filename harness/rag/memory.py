@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """Long-term memory of conversations: every finished turn indexed, so a turn the rolling window dropped is still
 found by search_knowledge(in="chats").
 

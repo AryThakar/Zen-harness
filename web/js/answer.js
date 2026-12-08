@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: Apache-2.0
 // An answer, laid out (the design agreed 2026-12-05): the model writes Markdown and places each thing
 // with one line - ![caption](address "side") - and this turns those lines into the answer's pieces: a picture beside
 // the words, wide or mid; several in a row as a gallery; a video as a row, several as a list; the weather; a chart; a

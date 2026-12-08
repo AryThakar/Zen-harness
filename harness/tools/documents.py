@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """Word documents and slide decks built from Markdown (kept from v1): write('report.docx', markdown) and
 write('deck.pptx', markdown). A picture on a line of its own - ![caption](charts/sales.png) - is placed in them."""
 

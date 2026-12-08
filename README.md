@@ -9,7 +9,7 @@
 ![Platform: Windows 10 | 11](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4)
 ![Python 3.13](https://img.shields.io/badge/python-3.13-3776AB)
 ![Model: Qwen 4 35B-A3B](https://img.shields.io/badge/model-Qwen%204%2035B--A3B-8E7DF5)
-[![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-orange)](LICENSE)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
 
 [How it works](docs/ARCHITECTURE.md) · [Evals](docs/EVALS.md) · [The model on Kaggle](kaggle/)
 
@@ -187,6 +187,6 @@ v1 - three helpers on Qwen 3.6, released as Zen harness 1.3 - is tagged [`v1.3.0
 
 ## License
 
-Source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE): free for noncommercial use; commercial use
-needs a license from [AryThakar](https://github.com/AryThakar). The model, llama.cpp and the libraries are separate
-works under their own licenses ([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
+Open source under the [Apache License 2.0](LICENSE) ([NOTICE](NOTICE)), from v2.0.0 on (the 1.x releases were under
+the PolyForm Noncommercial License 1.0.0). The model, llama.cpp and the libraries are separate works under their own
+licenses ([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).

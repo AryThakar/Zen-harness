@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """Evals on the real model: python -m evals.run decisions|analysis|rag|rag_answers|speed|all [--repeats N]
 
     decisions    one hard moment of a turn, sent as the app sends it - one model call, its decision graded by code

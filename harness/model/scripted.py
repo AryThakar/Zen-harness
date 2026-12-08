@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """A scripted model for tests: the same interface as ModelClient, with replies given in advance - so the agents,
 the protocol and the tools are tested without the model (CI has none)."""
 

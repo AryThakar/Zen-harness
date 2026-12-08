@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """The web tools, on v1's web engine (webpage.py: public addresses only - every redirect checked again, so a page
 can't make Zen read this computer's own services; site adapters for GitHub, YouTube and wikis; a real browser for
 pages drawn by JavaScript; reads of one site paced; pages cached an hour).

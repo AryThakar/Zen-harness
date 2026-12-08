@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """The prompts. Measured on Qwen 4 (zen-v2/03 and 04): placing what was made in the reply (18 of 19), asking when data
 reads two ways (5 of 5), and the analysis guide (12 of 12 analyses, with 20% fewer steps and a third of the failed
 runs - measured as the background worker's guide, now main's). Change a line only with an eval run to show it holds.

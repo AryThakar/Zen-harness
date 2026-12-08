@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """The workspace, the file tools, the sandbox and RAG - no model, no network."""
 
 import io

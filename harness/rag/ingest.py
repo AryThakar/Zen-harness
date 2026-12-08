@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """Ingestion: the search index kept the same as the workspace, and pages read on the web added to it.
 
 One sync for every way a file arrives or changes (an upload, a download, a write, a script's output): a new or

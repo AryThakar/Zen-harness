@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """Text out of documents: PDF, Word (.docx), PowerPoint (.pptx), plain text and Markdown - the one
 reader for uploads, the read tool and web links to documents.
 

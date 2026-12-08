@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """The page's third-party libraries (web/vendor, from scripts/vendor_web.py): each file as it was checked out of its npm
 package, nothing loaded from a CDN, and module scripts served as scripts."""
 

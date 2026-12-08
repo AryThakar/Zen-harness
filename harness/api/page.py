@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """The app's API (/assistant/...): what the page, the desktop launcher and the tests use - the one API.
 
 The page (web/js/*.js) began as v1's - a working app's page, ported whole (zen-v2/07) - so this module speaks the

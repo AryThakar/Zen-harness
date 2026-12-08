@@ -7,7 +7,7 @@ name = "zen-harness"
 version = "2.0.0"
 description = "Zen-harness v2: one agent on one self-hosted model (Qwen 4 on Kaggle), with retrieval, a Python sandbox and the web."
 readme = "README.md"
-license = { file = "LICENSE" }  # PolyForm Noncommercial 1.0.0
+license = { file = "LICENSE" }  # Apache-2.0
 authors = [{ name = "AryThakar" }]
 requires-python = ">=3.11"
 dependencies = [

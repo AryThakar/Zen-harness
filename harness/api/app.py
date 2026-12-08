@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """The app: the parts wired together, the safety middleware, and the page with its API (api/page.py).
 
     uvicorn harness.api.app:app          then open http://127.0.0.1:8000

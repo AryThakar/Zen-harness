@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """The model: one endpoint (Kaggle), one client per chat's stop button (OpenAI SDK), thinking levels chosen by the user."""
 
 from .client import (Cancelled, ContextTooLong, ModelClient, ModelError, ModelUnavailable, Reply, ToolCall, Usage,

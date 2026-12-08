@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """The page's API (api/page.py): v1's /assistant contract on v2's agent - a chat replayed as the page draws it, a live
 turn as v1's server events, questions and approvals answered from the message box, steering, and the items."""
 

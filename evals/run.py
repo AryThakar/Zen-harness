@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """python -m evals.run decisions|analysis|rag|rag_answers|speed|all [--repeats N] [--level low|high|max]
 
 Runs on the model the app is connected to (or ZEN_CODE in the environment) and writes evals/results/<suite>-<when>.md.

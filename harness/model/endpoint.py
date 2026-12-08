@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """The one model endpoint: the Kaggle notebook's address and password.
 
 The notebook prints a Zen code - both in one line (``zen1.`` + base64 of "address\\npassword"), so it copies whole.

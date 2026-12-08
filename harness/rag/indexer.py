@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """The indexer: one background thread per workspace keeps the search index in step with the files.
 
 Why a thread of its own: indexing a document means embedding every passage on the search model - a 300-page PDF is

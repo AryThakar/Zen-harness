@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """The file tools: read, write, edit, delete. (download is a web tool: web.py.)
 
     read    one reader for everything: a file's text a page at a time (code with line numbers, a document with its

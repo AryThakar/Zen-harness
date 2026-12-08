@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """generate_image: an image from a description, saved in the workspace (v1's tool, kept as it was measured).
 
 Ported from the Zen Rust image tool (native_tools/image_generation.rs). The image comes from

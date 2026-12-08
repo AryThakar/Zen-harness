@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: Apache-2.0
 // The work behind a reply, in the reply's own order: each run of tool steps is a short list where it happened,
 // between the model's words (nothing moves later), each step with what it found (search results, pages read, code). The reply's head, on top, says how the turn is and for how long, and
 // shows or hides the work; when the turn is done each step folds to its line, and a click opens it again.

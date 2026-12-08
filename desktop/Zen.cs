@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: Apache-2.0
 // Zen-harness.exe: starts Zen harness on this computer and opens it in a window of its own.
 //
 // The folder it sits in (desktop/build.py makes it):

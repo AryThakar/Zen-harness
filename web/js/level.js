@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: Apache-2.0
 // The thinking level as the app's own menu (2026-12-06: the browser's own select looked foreign beside the message box):
 // a small button with the level and a chevron; its menu opens above it and says what each level does. The native select
 // stays, hidden, as the value the rest of the page reads (app.js level()) - a pick sets it and sends its change event.

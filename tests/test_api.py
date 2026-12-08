@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """The app's one API (/assistant/...), with a scripted model: a message in and its reply, files, pins, the file panel's
 routes, the console, the status, and the safety checks. (The page's own translations - a chat replayed, a live turn's
 events, questions and approvals - are in test_page.py.)"""

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """The small tools: weather (Open-Meteo) and image generation (Pollinations) - v1's tests, with fake services."""
 
 from __future__ import annotations

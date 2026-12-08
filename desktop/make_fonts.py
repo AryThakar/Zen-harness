@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """Zen's type for the launcher's own windows (desktop/Zen.cs): Google Sans Flex as Zen's page sets it (web/app.css:
 rounded, its dark-page grade), made into two fixed fonts Windows can load - Zen Sans, regular and semibold - in
 desktop/fonts. build.py puts them inside the exe. Run again only when the font changes:

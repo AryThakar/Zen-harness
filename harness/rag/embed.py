@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """Embeddings for search by meaning: EmbeddingGemma 2 on the Kaggle notebook (its router's /embed), text and pictures
 in one 768-dimension space - so a typed question can find a picture.
 

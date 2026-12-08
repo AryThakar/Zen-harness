@@ -64,6 +64,5 @@ the change. [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) explains every guard 
 
 ## License
 
-Zen harness is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE). By contributing, you agree
-that your contribution is licensed under those same terms, and that AryThakar may also license it, as part of
-Zen harness, under other terms, including for commercial use.
+Zen harness is licensed under the [Apache License 2.0](LICENSE). Unless you say otherwise, a contribution you
+submit is licensed under those same terms (section 5 of the license).

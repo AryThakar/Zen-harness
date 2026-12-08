@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: Apache-2.0
 // What a reply shows besides its words: its diagrams drawn, its code blocks finished, its sources under it, tables in
 // "How this answer ran". What an answer places is laid out in answer.js; charts are drawn in charts.js.
 

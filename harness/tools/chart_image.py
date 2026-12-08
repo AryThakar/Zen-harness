@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """Charts as files: a chart a script made with zen.chart() (sandbox.py) is a chart file - charts/<its title>.chart.json,
 the data and how to draw it: line, area, bar, scatter, histogram, pie, or forecast (history, the forecast and its 80%
 range). The page draws it live (Chart.js: animated, values on hover); where a picture is needed - a Word document or a

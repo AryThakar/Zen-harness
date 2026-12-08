@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """The reply checks the app makes live: it puts right what it can check exactly, in the reply (repair: a made-up
 picture address, a link to a missing file, work whose test failed) - no rewrite, and the words are never judged."""
 

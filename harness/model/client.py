@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """The model client: Qwen 4 on the Kaggle notebook's llama-server, through the official OpenAI Python SDK.
 
 One agent on the server's one slot (``id_slot`` 0): its prompt cache is never shared with another conversation's.

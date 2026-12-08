@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """Context engineering: what each model call sees, and how a long conversation fits a slot.
 
 Sizes are counted, never guessed: the server renders the prompt with the model's own template and tokenizes it

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """Analysis eval: the agent, end to end, on the analyses v1 had nine expert tools for - now plain Python.
 
 Each job seeds data with a truth built in (a real difference, a trend with a December peak, a driver of churn, a

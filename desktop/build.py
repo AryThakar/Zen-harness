@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """Builds the Windows folder Zen-harness.exe runs from, and its zip - offline, from this computer:
 
     .venv/Scripts/python.exe desktop/build.py            (then dist/Zen-harness/Zen-harness.exe)
@@ -15,7 +15,7 @@
                         with, nothing downloaded. The code sandbox runs its scripts with this Python too.
         zen/            harness/, web/ and kaggle/ (the notebook that runs Zen's model on Kaggle)
         samples/        the sample tables, to try Zen on
-        README.md, LICENSE, THIRD_PARTY_NOTICES.md
+        README.md, LICENSE, NOTICE, THIRD_PARTY_NOTICES.md
         tools/          node.exe and Playwright MCP: the browser Zen reads blocked pages with and tries its games in
                         (Edge itself is Windows' own)
 
@@ -124,7 +124,7 @@ def copy_code() -> None:
     for part in ("harness", "web", "kaggle"):
         shutil.copytree(REPO / part, DIST / "zen" / part, ignore=ignore)
     shutil.copytree(REPO / "data" / "samples", DIST / "samples", ignore=ignore)
-    for doc in ("README.md", "LICENSE", "THIRD_PARTY_NOTICES.md"):
+    for doc in ("README.md", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"):
         shutil.copy2(REPO / doc, DIST / doc)
 
 

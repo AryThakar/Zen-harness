@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """Output validation, reshaped 2026-12-06: the app puts right what it can check exactly, in the reply itself, with no
 second model call - and it never judges the words.
 

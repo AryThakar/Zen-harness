@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: Apache-2.0
 // What changed between two versions of a file, as git shows it: removed lines red, added lines green, each with its
 // line number before and after; long unchanged stretches fold to a line that opens them. The line diff is Myers' (the
 // fewest lines removed and added), on what lies between the common start and end.

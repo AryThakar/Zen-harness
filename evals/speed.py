@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """Speed eval: how fast the one slot writes and reads as the prompt grows - the measurement behind the window's cap
 (agents/context.py WINDOW = 90,000).
 

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """What every tool returns, the paging rule, and how errors become results.
 
 Two rules every tool follows (05-limits-tools-thinking.md, R1 and R2):

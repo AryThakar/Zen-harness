@@ -1,7 +1,7 @@
 # Third-party notices
 
 Zen harness's own source code is copyright AryThakar and licensed under the
-[PolyForm Noncommercial License 1.0.0](LICENSE). It builds on the work below, which remains under its
+[Apache License 2.0](LICENSE). It builds on the work below, which remains under its
 authors' licenses and is not affected by Zen harness's license.
 
 ## In this repository

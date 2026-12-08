@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """The agent, end to end with a scripted model: the ReAct loop, the human step (interrupt / resume), output
 validation, restarts, stop, the step budget, and messages sent while a turn works (steering)."""
 

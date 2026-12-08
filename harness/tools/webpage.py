@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """The web engine under web.py's tools (web_search, web_fetch, download): searching, and reading one address safely.
 
 search      titles, links and snippets from public search engines via the ddgs package (no key), each engine on

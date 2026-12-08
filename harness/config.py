@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: Apache-2.0
 """Settings, from the environment and the project's .env file (git-ignored: keys stay out of the repository).
 
 The model's address and password are not here: they come from the Zen code the Kaggle notebook prints, saved in the
