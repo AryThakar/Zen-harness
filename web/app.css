@@ -1459,6 +1459,9 @@ img.fav { object-fit: contain; }
    (cards.js) */
 :root { --head: #e5dffd; }
 :root[data-theme="light"] { --head: #3b3079; }
+/* the thinking level's tick keeps the lime the headings had before the moon: a choice made, not a heading */
+:root { --tick: #bef264; }
+:root[data-theme="light"] { --tick: #4d7c0f; }
 .answer h1, .answer h2, .answer h3 { color: var(--head); }
 .answer h1.title { font-size: 26px; line-height: 1.25; margin: 0 0 6px; letter-spacing: -.02em; }
 /* the headings in the font's display cut: its optical size for big text, a lighter weight, a little tighter (chosen
@@ -1664,7 +1667,7 @@ img.fav { object-fit: contain; }
 .level-menu .lv-text { flex: 1; display: grid; gap: 1px; }
 .level-menu .lv-text b { font-weight: 550; font-size: 13.5px; }
 .level-menu .lv-text small { font-size: 12px; color: var(--soft); }
-.level-menu .lv-check svg { width: 16px; height: 16px; display: block; fill: none; stroke: var(--head); stroke-width: 2.2;
+.level-menu .lv-check svg { width: 16px; height: 16px; display: block; fill: none; stroke: var(--tick); stroke-width: 2.2;
   stroke-linecap: round; stroke-linejoin: round; }
 .level-menu .menu-item.on { background: var(--hover); }
 html.theme-swap *, html.theme-swap *::before, html.theme-swap *::after { transition: none !important; }
