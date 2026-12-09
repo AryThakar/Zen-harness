@@ -6,6 +6,7 @@
 
 **One agent, one self-hosted model, and a harness that makes its work safe, grounded and visible.**
 
+[![CI](https://github.com/AryThakar/Zen-harness/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/AryThakar/Zen-harness/actions/workflows/ci.yml)
 ![Platform: Windows 10 | 11](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4)
 ![Python 3.13](https://img.shields.io/badge/python-3.13-3776AB)
 ![Model: Qwen 4 35B-A3B](https://img.shields.io/badge/model-Qwen%204%2035B--A3B-8E7DF5)

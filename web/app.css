@@ -1571,8 +1571,9 @@ img.fav { object-fit: contain; }
 .answer .vpic img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 0; }
 .answer .vpic .play { position: absolute; inset: 0; margin: auto; width: 48px; height: 48px; border-radius: 50%; display: grid;
   place-items: center; color: #fff; background: rgba(20, 20, 20, .45); backdrop-filter: blur(8px);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .28); transition: transform .15s; }
-.answer .vpic:hover .play { transform: scale(1.08); }
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .28); transition: box-shadow .15s, background .15s; }
+/* on hover its ring brightens - the button keeps its size (2026-12-09: it grew, and the user didn't want it to) */
+.answer .vpic:hover .play { box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .8); background: rgba(20, 20, 20, .6); }
 .answer .vpic .play svg { width: 26px; height: 26px; fill: currentColor; }
 .answer .vpic .play svg path { stroke: currentColor; stroke-width: 2.4; stroke-linejoin: round; }
 .answer .vinfo { min-width: 0; padding-right: 8px; }
@@ -1617,6 +1618,10 @@ img.fav { object-fit: contain; }
 .answer .wxc { margin: 8px 0 16px; clear: both; }
 .wxc-top { display: flex; align-items: center; gap: 14px; }
 .wxc-ic svg { width: 40px; height: 40px; display: block; }
+/* the night's moon (answer.js WX): cream on the dark page, a soft lavender on the light one - cream on light grey all
+   but vanished (2026-12-09) */
+:root { --moon-sky: #e8e4c9; }
+:root[data-theme="light"] { --moon-sky: #7a72b8; }
 .wxc-t { font-size: 40px; font-weight: 500; letter-spacing: -.03em; line-height: 1; }
 .wxc-c b { display: block; font-size: 15px; font-weight: 600; }
 .wxc-c b::first-letter { text-transform: uppercase; }
