@@ -51,10 +51,13 @@ const big = el => {
   return [...el.querySelectorAll(MEDIA)].some(m => { const b = m.getBoundingClientRect(); return b.width > 120 && b.height > 80; });
 };
 
-// A hint that only repeats words already in full view says nothing (a project's name over its own name): it shows
-// only when they are cut short
-const repeats = el => el.dataset.tip.trim() === el.textContent.trim()
-  && el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight;
+// A hint that only repeats words already in full view says nothing (a project's name over its own name; a number tile's
+// note under its number): it shows only when they are cut short - the element's own text or a part of it that hides
+// what overflows (a note of 3 lines at most)
+const cut = n => n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1;
+const hides = n => getComputedStyle(n).overflow !== "visible";
+const repeats = el => el.textContent.includes(el.dataset.tip.trim())
+  && !cut(el) && ![...el.querySelectorAll("*")].some(n => hides(n) && cut(n));
 
 // The element as drawn: its box, and any part of it reaching outside that box - a file chip's remove button on its
 // corner - so the hint never covers a piece of what it names (2026-12-08: a picture's name lay over the top of its ✕)
@@ -71,6 +74,8 @@ function drawn(el) {
 function show(el) {
   if (!el.isConnected || on !== el || repeats(el)) return;
   tip.textContent = el.dataset.tip;
+  // a heading line above it, as a chart's hover card has: a number tile's number over its note
+  if (el.dataset.tipHead) tip.prepend(Object.assign(document.createElement("b"), { textContent: el.dataset.tipHead }));
   tip.style.left = "0px";
   tip.style.top = "0px";
   tip.classList.add("on");

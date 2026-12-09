@@ -150,7 +150,11 @@ function marks(root) {
   }
 }
 
-// ```stats: one tile a line - "74% | women survived" (or "women survived: 74%")
+// ```stats: one tile a line - "74% | women survived" (or "women survived: 74%"). Whatever comes - how many, how long a
+// number or a note - the tiles stay even: rows filled evenly (6 as 3 + 3, not 4 + 2), every number on one line at the
+// top (a long one a size smaller), a note of 3 lines at most; one cut short shows whole in the hover card, under its
+// number (tips.js). 2026-12-09: numbers sat at different heights, rows ran ragged, a long note stretched its row
+const across = n => n <= 4 ? n : [4, 3].reduce((best, c) => (c - n % c) % c < (best - n % best) % best ? c : best);
 function tiles(root, open) {
   const blocks = [...root.querySelectorAll("pre > code")].filter(code => code.classList.contains("language-stats")
     || (!/language-/.test(code.className) && code.textContent.trim().split("\n").length >= 2 && statsLike(code.textContent.split("\n"))));
@@ -161,9 +165,11 @@ function tiles(root, open) {
       let label = rest.filter(Boolean).join(" · ");
       const named = !rest.length && /^(.+?):\s+(.+)$/.exec(line);
       if (named) [label, value] = [named[1], named[2]];
-      return h("div", { class: "stat" }, h("b", {}, value.replace(/\*\*/g, "")), label ? h("span", { title: label }, label) : null);
+      value = value.replace(/\*\*/g, "");
+      return h("div", { class: "stat", title: label || null, "data-tip-head": label ? value : null },
+        h("b", { style: `--chars: ${[...value].length}` }, value), label ? h("span", {}, label) : null);
     });
-    code.parentElement.replaceWith(h("div", { class: "stats" }, items));
+    code.parentElement.replaceWith(h("div", { class: "stats", style: `--across: ${across(items.length)}` }, items));
   }
 }
 

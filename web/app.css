@@ -1590,13 +1590,20 @@ img.fav { object-fit: contain; }
 .answer .vli .vm { margin: 1px 0 0; font-size: 12px; }
 .answer .vli .vinfo p { font-size: 13px; margin-top: 2px; }
 
-/* stat tiles (```stats): the headline numbers, one line each, the same height */
-.answer .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin: 6px 0 16px; clear: both; }
-.answer .stat { display: flex; flex-direction: column; justify-content: center; min-height: 72px; padding: 12px 14px; border-radius: 18px;
-  background: var(--surface); box-shadow: var(--shadow); min-width: 0; }
-/* the value whole too: a range wraps at its dash rather than lose its end (2026-12-06: "$43,016 – $..." hid the top) */
-.answer .stat b { font-size: 22px; font-weight: 600; line-height: 1.15; color: var(--ink); text-wrap: balance; }
-.answer .stat span { font-size: 12.5px; line-height: 1.35; color: var(--soft); margin-top: 3px; }  /* all of it, never cut */
+/* stat tiles (```stats): even whatever comes. --across tiles a row (answer.js: 6 as 3 + 3), fewer where each would be
+   under 130px wide (a narrow window, the file panel open); every row as tall as its tallest tile */
+.answer .stats { display: grid; gap: 8px; margin: 6px 0 16px; clear: both;
+  grid-template-columns: repeat(auto-fit, minmax(max(130px, calc((100% - (var(--across, 4) - 1) * 8px) / var(--across, 4))), 1fr)); }
+.answer .stat { display: flex; flex-direction: column; justify-content: flex-start; min-width: 0; padding: 12px 14px 13px;
+  border-radius: 14px; container-type: inline-size;
+  background: color-mix(in srgb, var(--ink) 5%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent); }
+/* the number at the top, on one line: a long one a size smaller (18 -> 13px, by its length); only past that it wraps -
+   never cut (2026-12-06: "$43,016 – $..." hid the top) */
+.answer .stat b { font-size: clamp(13px, calc(100cqi / (var(--chars, 6) * .56)), 18px); font-weight: 500; line-height: 1.25;
+  color: var(--ink); overflow-wrap: anywhere; --dials: "ROND" 100, "GRAD" 0; }
+/* the note: 3 lines at most, so one long note can't stretch its row; cut short, it shows whole on hover (tips.js) */
+.answer .stat span { font-size: 12.5px; line-height: 1.45; color: var(--soft); margin-top: 5px;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 
 /* a tip ("> **Tip:** ..."), and a quote from a document with its page */
 .answer blockquote.tip { border: 0; border-radius: 14px; padding: 10px 14px; margin: 4px 0 14px; background: var(--hover); color: var(--ink); font-size: 14.5px; }
@@ -1740,6 +1747,7 @@ img.fav { object-fit: contain; }
 :root[data-theme="light"] { --tip-bg: rgba(255, 255, 255, .98); --tip-ink: #1d1d1f;
   --tip-shadow: 0 0 0 1px rgba(0, 0, 0, .08), 0 2px 6px rgba(0, 0, 0, .1); }
 .zen-tip.on { opacity: 1; transform: none; }
+.zen-tip b { display: block; margin-bottom: 2px; font-weight: 600; }  /* its heading line (data-tip-head) */
 .level select.level-native { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .level-btn { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 8px 0 11px; border-radius: 10px;
   color: var(--ink); font: inherit; font-size: 12.5px; box-shadow: 0 0 0 1px var(--line); cursor: pointer; }
