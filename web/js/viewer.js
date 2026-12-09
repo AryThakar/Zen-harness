@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // The viewer: a picture, a diagram, a chart or a video, full size over the chat (which blurs behind it). It grows
-// from where the thing sat; scroll zooms where the pointer is, drag moves it, a click zooms in and back,
+// from where the thing sat; the wheel or a touchpad's pinch zooms where the pointer is, drag or two fingers move it,
+// a click zooms in and back,
 // a click beside it closes; x, Esc, or the download button at the top right. A video plays at 16:9 with its
 // own controls and a full-screen button, and doesn't zoom.
 
-import { h, svg } from "./util.js";
+import { h, pinchScale, svg, wheelKind } from "./util.js";
 
 const V = { el: null, stage: null, item: null, s: 1, x: 0, y: 0, fit: 1, w: 0, h: 0, from: null, charts: [], url: null };
 const parts = () => {
@@ -178,11 +179,18 @@ export function wireViewer() {
     V.item.querySelector("iframe, video")?.requestFullscreen?.()?.catch(() => {});
     setTimeout(() => { if (!document.fullscreenElement) theater(true); }, 300);
   });
+  // the mouse wheel zooms where the pointer is; on a touchpad a pinch zooms at the fingers' pace and two fingers move
+  // it, as a drag does (once it is larger than the view)
   V.stage.addEventListener("wheel", e => {
     if (playing()) return;
     e.preventDefault();
-    const r = V.stage.getBoundingClientRect();
-    zoomAt(V.s * Math.exp(-e.deltaY * .0016), e.clientX - r.left, e.clientY - r.top, false);
+    const r = V.stage.getBoundingClientRect(), kind = wheelKind(e);
+    if (kind === "move") {
+      if (V.s <= V.fit * 1.02) return;
+      V.x -= e.deltaX; V.y -= e.deltaY;
+      return place(false);
+    }
+    zoomAt(V.s * (kind === "pinch" ? pinchScale(e) : Math.exp(-e.deltaY * .0016)), e.clientX - r.left, e.clientY - r.top, false);
   }, { passive: false });
   const down = new Map();
   let start = null, moved = false, pinch = null;

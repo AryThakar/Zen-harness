@@ -797,10 +797,11 @@ class ZenWindow : Form
             var web = view.CoreWebView2;
             web.Settings.IsNonClientRegionSupportEnabled = true;  // app-region: drag
             web.Settings.IsStatusBarEnabled = false;
-            // an app, not a web page: Ctrl + wheel, a touchpad's pinch and Ctrl +/- never zoom the whole window; the page
-            // zooms what it zooms itself (a PDF, a picture) - those events still reach it
+            // an app, not a web page: Ctrl + wheel and Ctrl +/- never zoom the whole window. A touchpad's pinch reaches the
+            // page (as Ctrl + wheel), which zooms what zooms itself - a PDF, a picture - and refuses it anywhere else
+            // (app.js). (2026-12-09: with pinch zoom off, WebView2 dropped a touchpad's pinch before the page saw it.)
             web.Settings.IsZoomControlEnabled = false;
-            web.Settings.IsPinchZoomEnabled = false;
+            web.Settings.IsPinchZoomEnabled = true;
             web.Settings.IsPasswordAutosaveEnabled = false;
             web.Settings.IsGeneralAutofillEnabled = false;
             web.DocumentTitleChanged += (s, e) => Text = web.DocumentTitle;
@@ -873,23 +874,40 @@ class ZenWindow : Form
     protected override void OnActivated(EventArgs e) { base.OnActivated(e); Tell(); }
     protected override void OnDeactivate(EventArgs e) { base.OnDeactivate(e); Tell(); }
 
-    // A page's full screen (a video, a game, the viewer's button): the whole screen, then back as it was
+    // A page's full screen (a video, a game, a PDF): the whole screen, then back as it was - each in one move, as Chromium
+    // does it: the frame's styles off (or back) and the new size together; the page inside is laid out once, at the end
+    // (Windows sizes the window once more itself as the styles change - measured). (2026-12-09: WinForms'
+    // FormBorderStyle sized the window three times each way - a frame's width bigger, back, then the screen - and the
+    // page jumped each time.)
+    int styleBeforeFull;
     void FullScreen(bool on)
     {
         if (on == full) return;
-        full = on;
+        SuspendLayout();
+        try { SwitchFullScreen(on); }
+        finally { ResumeLayout(true); }
+    }
+
+    void SwitchFullScreen(bool on)
+    {
+        const int STYLE = -16, FRAME = 0x00C00000 | 0x00040000;  // GWL_STYLE; WS_CAPTION, WS_THICKFRAME
+        const int MOVE = 0x0020 | 0x0004 | 0x0200;  // SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOOWNERZORDER
         if (on)
         {
-            beforeFull = WindowState;
-            if (IsZoomed(Handle)) ShowWindow(Handle, 9);
+            beforeFull = IsZoomed(Handle) ? FormWindowState.Maximized : FormWindowState.Normal;
+            if (beforeFull == FormWindowState.Maximized) ShowWindow(Handle, 9);  // SW_RESTORE: its normal place, to come back to
             normal = Bounds;
-            FormBorderStyle = FormBorderStyle.None;
-            Bounds = Screen.FromControl(this).Bounds;
+            styleBeforeFull = GetWindowLong(Handle, STYLE);
+            full = true;  // WM_NCCALCSIZE below leaves a full window as Windows sizes it
+            SetWindowLong(Handle, STYLE, styleBeforeFull & ~FRAME);
+            var screen = Screen.FromHandle(Handle).Bounds;
+            SetWindowPos(Handle, IntPtr.Zero, screen.X, screen.Y, screen.Width, screen.Height, MOVE);
         }
         else
         {
-            FormBorderStyle = FormBorderStyle.Sizable;
-            Bounds = normal;
+            full = false;
+            SetWindowLong(Handle, STYLE, styleBeforeFull);
+            SetWindowPos(Handle, IntPtr.Zero, normal.X, normal.Y, normal.Width, normal.Height, MOVE);
             if (beforeFull == FormWindowState.Maximized) ShowWindow(Handle, 3);
         }
     }
@@ -990,5 +1008,7 @@ class ZenWindow : Form
     [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int command);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, int flags);
+    [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr hwnd, int index);
+    [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr hwnd, int index, int value);
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 }

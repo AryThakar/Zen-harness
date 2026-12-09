@@ -66,6 +66,18 @@ export const css = name => getComputedStyle(document.documentElement).getPropert
 export const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 export const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
+// What a wheel event is (Chromium on Windows): "pinch" - a touchpad's pinch, which the browser sends as Ctrl + wheel in
+// small steps (under 50; its wheelDelta says 120 all the same - measured); "step" - a mouse wheel's notch (100 or more,
+// wheelDelta a multiple of 120, nothing sideways), Ctrl + a notch too; "move" - a touchpad's two fingers (small steps,
+// often sideways). (2026-12-09: a touchpad's moves zoomed a picture, and its pinch hardly did.)
+export function wheelKind(e) {
+  if (e.deltaMode !== 0) return "step";
+  if (e.ctrlKey || e.metaKey) return Math.abs(e.deltaY) < 50 ? "pinch" : "step";
+  return e.deltaX === 0 && !!e.wheelDeltaY && Math.abs(e.wheelDeltaY) % 120 === 0 ? "step" : "move";
+}
+// A pinch's steps as the browser means them - the fingers' scale is e^(-deltaY/100) - with a quick flick kept in bounds
+export const pinchScale = e => Math.exp(-Math.max(-50, Math.min(50, e.deltaY)) / 100);
+
 /* ═══ Numbers, dates, text ══════════════════════════════════════════════ */
 export const nf0 = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
 export const nf2 = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });

@@ -1134,6 +1134,11 @@ $("#searchClose").addEventListener("click", closeSearch);
 $("#leaveBtn").addEventListener("click", leaveProject);
 $("#newProjectBtn").addEventListener("click", newProject);
 
+// A touchpad's pinch comes as Ctrl + wheel: what zooms itself (a picture in the viewer, a PDF) takes it; anywhere else it
+// zooms nothing - not the whole app (Zen-harness.exe lets pinches reach the page, so the PDF and the viewer get them).
+// Only the first wheel event of a scroll waits for this; the rest scroll as before.
+document.addEventListener("wheel", e => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+
 // Esc, from the top layer down (the viewer and a question in the box take theirs first)
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape" || e.defaultPrevented) return;

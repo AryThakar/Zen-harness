@@ -76,6 +76,7 @@
 * { box-sizing: border-box; font-variation-settings: var(--dials, normal) !important; }
 [hidden] { display: none !important; }  /* hidden wins over any display a class gives */  /* the font shorthand would reset it */
 html, body { height: 100%; margin: 0; }
+html { touch-action: pan-x pan-y; }  /* two fingers on a touch screen never zoom the whole app (the viewer zooms itself) */
 body { font: 15px/1.5 var(--font); font-weight: var(--w-body); color: var(--ink); background: var(--grain) fixed, var(--bg-base);
   display: flex; overflow: hidden;
   -webkit-font-smoothing: antialiased; }

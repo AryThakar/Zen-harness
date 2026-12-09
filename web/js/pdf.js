@@ -4,8 +4,11 @@
 // pages' colours. In the dark theme the pages are dark too, following the app as it changes; the sun and moon switch
 // them to their own colours and back. Pages are drawn as they come into view and let go far from it, so a 1,923-page
 // specification opens at once, at a source tag's page. Where PDF.js can't load (offline), the browser's viewer stands in.
+// A change of size (full screen, the panel's width, a zoom) stretches the pages at once and keeps the place in view; they
+// are drawn sharp again a moment later, each new drawing swapped in only when it is done (2026-12-09: full screen and
+// back left the pages blank for a moment, and the view jumped to the top of the page).
 
-import { h, svg } from "./util.js";
+import { h, pinchScale, svg, wheelKind } from "./util.js";
 
 const BASE = "/static/vendor/pdfjs";  // pdfjs-dist 4.10.38, kept in web/vendor (scripts/vendor_web.py)
 const KEPT = 24;  // pages kept drawn: the ones further from the page in view are let go
@@ -97,7 +100,7 @@ export function pdfView(url, { page = null, name = "PDF", onPage = () => {} } = 
     drawn.delete(n);
   };
   const draw = async n => {
-    if (drawn.has(n) || !doc) return;
+    if ((drawn.has(n) && !drawn.get(n).stale) || !doc) return;
     const mine = { scale };
     drawn.set(n, mine);
     try {
@@ -110,15 +113,14 @@ export function pdfView(url, { page = null, name = "PDF", onPage = () => {} } = 
       box.el.style.height = `${Math.floor(vp.height)}px`;
       const ratio = devicePixelRatio || 1;
       const canvas = h("canvas", { width: Math.floor(vp.width * ratio), height: Math.floor(vp.height * ratio) });
-      canvas.style.width = `${Math.floor(vp.width)}px`;
-      canvas.style.height = `${Math.floor(vp.height)}px`;
-      const text = h("div", { class: "textLayer" });
-      text.style.setProperty("--scale-factor", vp.scale);
-      text.style.setProperty("--total-scale-factor", vp.scale);
-      box.el.replaceChildren(canvas, text);
+      canvas.style.width = canvas.style.height = "100%";
       mine.task = p.render({ canvasContext: canvas.getContext("2d"), viewport: vp, transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : null });
       await mine.task.promise;
       if (drawn.get(n) !== mine) return;
+      const text = h("div", { class: "textLayer" });
+      text.style.setProperty("--scale-factor", vp.scale);
+      text.style.setProperty("--total-scale-factor", vp.scale);
+      box.el.replaceChildren(canvas, text);  // the old drawing stayed in view till now
       try { await new lib.TextLayer({ textContentSource: p.streamTextContent(), container: text, viewport: vp }).render(); } catch {}  // only for selecting text
     } catch (e) {
       if (e?.name !== "RenderingCancelledException" && drawn.get(n) === mine) drawn.delete(n);
@@ -144,6 +146,20 @@ export function pdfView(url, { page = null, name = "PDF", onPage = () => {} } = 
     pages.scrollTop = boxes[n - 1].el.offsetTop - 12;
     look();
   };
+  // the drawn pages again at the size they have now: each keeps its old drawing (stretched) until the new one is done
+  let sharp = 0;
+  const refresh = () => {
+    sharp = scale;
+    for (const d of drawn.values()) { d.task?.cancel(); d.stale = true; }
+    look();
+  };
+  // a new size at once: the pages' boxes and their drawings stretched, the point in the middle of the view kept there
+  const resize = () => {
+    const y = pages.clientHeight / 2, top = pages.scrollTop + y, box = boxes[pageAt(top)].el;
+    const down = (top - box.offsetTop) / box.offsetHeight;
+    sizeBoxes();
+    pages.scrollTop = box.offsetTop + down * box.offsetHeight - y;
+  };
   // A zoom that keeps the point under the pointer (or the middle of the view) where it is. The pages stretch at once -
   // a pinch sends many small steps - and are drawn again, sharp, when it rests.
   let settle = 0;
@@ -156,29 +172,24 @@ export function pdfView(url, { page = null, name = "PDF", onPage = () => {} } = 
     factor = to;
     fit = false;
     sizeBoxes();
-    for (const c of pages.querySelectorAll(".pdf-page canvas")) { c.style.width = "100%"; c.style.height = "100%"; }
     pages.scrollTop = box.offsetTop + down * box.offsetHeight - y;
     pages.scrollLeft = across * pages.scrollWidth - x;
     clearTimeout(settle);
-    settle = setTimeout(() => { [...drawn.keys()].forEach(forget); look(); }, 160);
+    settle = setTimeout(refresh, 160);
   };
-  const redraw = keep => {
-    [...drawn.keys()].forEach(forget);
-    sizeBoxes();
-    go(keep);
-  };
-  const fitAgain = () => { fit = true; redraw(current); };
+  const fitAgain = () => { fit = true; resize(); refresh(); };
   zoomLabel.addEventListener("click", fitAgain);
   at.addEventListener("keydown", e => { if (e.key === "Enter") { go(Number(at.value)); at.blur(); } });
   at.addEventListener("blur", () => { at.value = current; });
   pages.addEventListener("scroll", () => { if (!frame) frame = requestAnimationFrame(look); }, { passive: true });
-  // A pinch on a laptop's touchpad reaches the page as Ctrl + wheel: over the PDF it zooms the PDF, not the app (as Ctrl +
-  // the mouse wheel does); a step of the wheel is about 20%, a pinch's many small steps a few % each
+  // A pinch on a laptop's touchpad reaches the page as Ctrl + wheel: over the PDF it zooms the PDF, not the app, at the
+  // fingers' pace (as Ctrl + the mouse wheel does, about 20% a step); two fingers alone scroll it, as the browser does
   pages.addEventListener("wheel", e => {
     if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault();
-    const r = pages.getBoundingClientRect(), step = Math.max(-40, Math.min(40, e.deltaY));
-    zoom(Math.exp(-step * .006), e.clientX - r.left, e.clientY - r.top);
+    const r = pages.getBoundingClientRect();
+    const by = wheelKind(e) === "pinch" ? pinchScale(e) : Math.exp(-Math.max(-40, Math.min(40, e.deltaY)) * .006);
+    zoom(by, e.clientX - r.left, e.clientY - r.top);
   }, { passive: false });
   pages.addEventListener("keydown", e => {
     if (e.key === "PageDown" || e.key === "PageUp") { e.preventDefault(); go(current + (e.key === "PageDown" ? 1 : -1)); }
@@ -190,9 +201,10 @@ export function pdfView(url, { page = null, name = "PDF", onPage = () => {} } = 
   });
   let resized = 0;
   new ResizeObserver(() => {
-    if (!base || !fit) return;
+    if (!base || !fit || !boxes.length) return;
+    if (Math.abs(width() / base.width - scale) > .001) resize();
     clearTimeout(resized);
-    resized = setTimeout(() => { if (Math.abs(width() / base.width - scale) > .01) redraw(current); }, 150);
+    resized = setTimeout(() => { if (Math.abs(sharp - scale) > .01) refresh(); }, 150);
   }).observe(pages);
 
   (async () => {
@@ -203,7 +215,7 @@ export function pdfView(url, { page = null, name = "PDF", onPage = () => {} } = 
       total.textContent = `/ ${doc.numPages}`;
       boxes = Array.from({ length: doc.numPages }, (_, i) => ({ el: h("div", { class: "pdf-page", "data-page": i + 1 }), size: null }));
       pages.replaceChildren(...boxes.map(b => b.el));
-      requestAnimationFrame(() => { sizeBoxes(); go(page || 1); });
+      requestAnimationFrame(() => { sizeBoxes(); sharp = scale; go(page || 1); });
     } catch {
       wrap.replaceWith(fallback(url, page, name));  // offline, or a file PDF.js can't read: the browser's viewer
     }

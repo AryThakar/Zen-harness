@@ -70,7 +70,9 @@ function zenHead(store) {
     `border-radius:8px;border:2px solid transparent;background-clip:padding-box}` +
     `html,body{margin:0}body{background:var(--zen-bg);color:var(--zen-ink);` +
     `font:16px/1.5 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}img,video{max-width:100%;height:auto}` +
-    `button,input,select,textarea{font:inherit}</style>` +
+    `button,input,select,textarea{font:inherit}html{touch-action:pan-x pan-y}</style>` +
+    // a pinch over the page (Ctrl + wheel, or two fingers on a touch screen) doesn't zoom the whole app around it
+    `<script>addEventListener("wheel",e=>{if(e.ctrlKey)e.preventDefault()},{passive:false})</script>` +
     `<script>(()=>{try{localStorage.length;return}catch(e){}const d=Object.assign(Object.create(null),` +
     `${saved.replace(/</g, "\\u003c")}),keep=()=>parent.postMessage({zenStore:{...d}},"*"),` +
     `s={getItem:k=>k in d?d[k]:null,setItem:(k,v)=>{d[k]=String(v);keep()},removeItem:k=>{delete d[k];keep()},` +
