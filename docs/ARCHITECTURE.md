@@ -28,7 +28,7 @@ harness/
   api/      app.py (the parts wired, the safety middleware), page.py (the one API, /assistant: the page, the launcher, the tests)
 web/        the page
 evals/      decisions, analysis, rag, rag_answers, speed - on the real model, with Wilson intervals
-tests/      217 tests, no model needed (scripted models, fake web services, real Python in the sandbox)
+tests/      236 tests, no model needed (scripted models, fake web services, real Python in the sandbox)
 ```
 
 ## 3. A turn
@@ -147,7 +147,8 @@ is not tried again in that chat. Page text is data, never instructions.
   a time limit that kills the process tree, a clean environment (no keys). The user's files and `agent.md` are
   read-only twice over: the hook refuses Python's own writers, and the files are read-only on disk for native ones
   (DuckDB, Polars, OpenCV - code the hook can't see). Overlapping runs of two chats tell their files apart by the
-  hook's record.
+  hook's record. Its limit, said plainly: this is process isolation for one user's own assistant, not a security
+  boundary - the hook sees what Python does, so native code (ctypes, a compiled library) could still reach the network.
 - **Versions**: every change to a file - a tool's, the user's edit, a script's - keeps the copy before it (the last
   10, one folder per file); the same bytes again keep none. Restoring is the user's, from the file viewer.
 - **After a reply** (validation - put right in place, never a rewrite, the words never judged): a link to a file that

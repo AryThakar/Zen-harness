@@ -36,7 +36,7 @@ def to_reply(step, messages: list[dict], n: int) -> Reply:
 
 
 class ScriptedModel:
-    def __init__(self, steps: list[Step] | None = None, slot_tokens: int = 84_224,
+    def __init__(self, steps: list[Step] | None = None, slot_tokens: int = 168_448,
                  cancel: threading.Event | None = None):
         self.steps = list(steps or [])
         self.requests: list[dict] = []  # what each call was sent

@@ -29,7 +29,7 @@ def chunk(delta=None, finish=None, **extra):
 class Fake:
     """llama-server's endpoints, answered from a script; every request kept."""
 
-    def __init__(self, stream=b"", status=200, n_ctx=84_224, headers=None):
+    def __init__(self, stream=b"", status=200, n_ctx=168_448, headers=None):
         self.stream, self.status, self.n_ctx, self.headers = stream, status, n_ctx, headers or {}
         self.seen: list[tuple[str, dict]] = []
 
@@ -98,7 +98,7 @@ def test_a_stream_gives_thinking_text_calls_progress_and_timings():
     sent = next(body for path, body, _ in fake.seen if path == "/v1/chat/completions")
     assert sent["id_slot"] == 1 and sent["return_progress"] is True and sent["top_k"] == 20
     assert sent["chat_template_kwargs"] == {"enable_thinking": True, "reasoning_effort": "xhigh"}
-    assert sent["max_tokens"] == 84_224 - 1_000 - 256  # all the room the slot has left
+    assert sent["max_tokens"] == 168_448 - 1_000 - 256  # all the room the slot has left
     assert sent["messages"] == [{"role": "user", "content": "hi"}]  # stored-only keys are not sent
     assert all(auth == "Bearer secret" for _, _, auth in fake.seen)
 
@@ -135,11 +135,11 @@ def test_an_unreachable_notebook_is_said_plainly(status, body, headers, kind):
 
 def test_a_prompt_too_long_for_the_slot_says_how_long():
     body = json.dumps({"error": {"code": 400, "type": "exceed_context_size_error", "message": "too long",
-                                 "n_prompt_tokens": 90_000, "n_ctx": 84_224}}).encode()
+                                 "n_prompt_tokens": 90_000, "n_ctx": 168_448}}).encode()
     with pytest.raises(ContextTooLong) as caught:
         client(Fake(body, status=400, headers={"content-type": "application/json"})).complete(
             [{"role": "user", "content": "q"}])
-    assert (caught.value.prompt_tokens, caught.value.slot_tokens) == (90_000, 84_224)
+    assert (caught.value.prompt_tokens, caught.value.slot_tokens) == (90_000, 168_448)
 
 
 def test_no_server_at_all_is_unavailable():
@@ -164,7 +164,7 @@ def test_tokens_are_counted_by_the_server_with_the_template_and_tools():
     applied = next(body for path, body, _ in fake.seen if path == "/apply-template")
     assert applied["tools"] == [{"type": "function"}]
     assert applied["chat_template_kwargs"]["reasoning_effort"] == "high"
-    assert client(fake).slot_tokens == 84_224
+    assert client(fake).slot_tokens == 168_448
 
 
 def test_a_picture_is_estimated_as_560_tokens_not_its_base64_text():

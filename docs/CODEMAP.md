@@ -1,4 +1,4 @@
-# Zen-harness v2: code map (2026-12-06)
+# Zen-harness v2: code map (2026-12-09)
 
 A working map of the whole codebase, read file by file: what each part does, the approach behind it, what an
 interviewer would ask about, and what the review found - each finding with what became of it.
@@ -31,13 +31,13 @@ interviewer would ask about, and what the review found - each finding with what 
 
 | Part | Lines |
 |---|---|
-| Backend `harness/` | 9,359 - tools 4,628 · agents 1,499 · rag 1,373 · api 1,040 · model 561 · store 195 · config 63 |
-| Frontend `web/` | 6,808 - JS 4,889 · CSS 1,703 · HTML 216 (+ `web/vendor/`: 7 libraries, 6.1 MB, from npm) |
-| Desktop launcher | 1,173 (C# + build scripts) |
-| Kaggle notebook | 330 (code cells) |
-| Tests / evals | 3,253 (229 tests) / 1,047 |
+| Backend `harness/` | 9,478 - tools 4,695 · agents 1,513 · rag 1,373 · api 1,061 · model 578 · store 195 · config 51 |
+| Frontend `web/` | 7,273 - JS 5,242 · CSS 1,815 · HTML 216 (+ `web/vendor/`: 7 libraries, 6.1 MB, from npm) |
+| Desktop launcher | 1,289 (C# + build scripts) |
+| Kaggle notebook | 331 (code cells) |
+| Tests / evals | 3,346 (236 tests) / 1,047 |
 
-Physical lines, comments included (the code is heavily commented: "measured on ..." notes); counted 2026-12-07.
+Physical lines, comments included (the code is heavily commented: "measured on ..." notes); counted 2026-12-09.
 
 ## 3. Layer by layer
 
@@ -62,7 +62,7 @@ Physical lines, comments included (the code is heavily commented: "measured on .
   (each step's time, tokens, cache; each tool; the checks) - the page's "How this answer ran" and the evals read it.
   A new chat is named by the same cached prompt plus one line, without thinking.
 - `context.py` - **context engineering**: the window's cap is min(90k, slot − 16,384) - speed falls as the prompt
-  grows (48 tok/s short, 27 at 68k). After a turn: its thinking goes, tool results shrink to 3,000 characters, long
+  grows (the speed eval: 38 tok/s at 4k, 24 at 90k). After a turn: its thinking goes, tool results shrink to 3,000 characters, long
   arguments to 400 - once, so only the turn just ended is re-read. Past the cap, the oldest whole turns drop to 75%
   of it, **sticky**, so the prompt's start - and the server's cache - holds for many turns. Binary search over exact
   counts. `agent.md` is frozen in the system prompt until a cut (a change rides on the next message instead).
@@ -91,6 +91,8 @@ Physical lines, comments included (the code is heavily commented: "measured on .
   redirect re-checked), per-site pacing, an hour's cache, refusal memory, main-text extraction, GitHub / YouTube /
   MediaWiki adapters, a real browser when needed. `browser.py` - a generic **MCP client** (Playwright MCP over stdio).
 - `weather.py`, `image_gen.py`, `chart_image.py`, `console.py` (a Python file run with the user at the keyboard).
+- `filetypes.py` - what kind of file a name is (table, document, picture, page, code), one definition for every part
+  of the app: uploads, downloads, the reader, the index, the file panel.
 
 ### RAG (`harness/rag`, 1,373)
 - `extract.py` - PDF, Word, PowerPoint, text, Markdown → blocks with page and heading. `chunking.py` - ~250-word
@@ -124,14 +126,22 @@ calls, the event stream, the message waiting to join. `answer.js` - the answer's
 this answer ran". `files.js` - the drawer and the file panel (editor, grid, PDF.js, a **sealed frame** for
 model-written pages: sandboxed iframe without same-origin, a CSP with no network; the open file following changes;
 Versions; the console's dock and the pills of programs out of sight). `diff.js` - a line diff (Myers) and its view.
-`console.js` - a program with the user at the keyboard, and the list of consoles open. `viewer.js`, `ask.js`,
-`pins.js`, `mention.js`, `pdf.js`, `level.js`, `tips.js`.
+`console.js` - a program with the user at the keyboard, and the list of consoles open. `charts.js` - the chart files
+`zen.chart()` makes, drawn in the answer (Chart.js) and larger in the viewer. `viewer.js`, `ask.js`, `pins.js`,
+`mention.js`, `pdf.js`, `level.js`, `tips.js` (the app's own hover card: a hint shows only when what it names is cut
+short).
+
+### Evals (`evals/`, 1,047)
+`run.py` runs a suite (`decisions`, `analysis`, `rag`, `rag_answers`, `speed`, `all`) on the real model; `common.py`
+holds what they share - the endpoint, 95% Wilson intervals, number matching for graders, the report stamped with the
+prompt's version. Every grader is code (no model grades a model) and has tests of its own (`tests/test_evals.py`).
 
 ### Kaggle notebook (332) · Desktop launcher (1,168)
 - The notebook: llama.cpp release builds, Qwen 4 on the two T4s (one slot of 168,448 tokens), EmbeddingGemma on the
   second GPU, a small router for both behind one Cloudflare quick tunnel, every request password-checked.
-- The launcher: a C# WinForms app with WebView2 that starts the server and opens a window; `build.py` packages a
-  portable folder.
+- The launcher: a C# WinForms app with WebView2 that starts the server and opens a window; its server runs in a
+  Windows job object, so it ends with the window however the window ends; full screen in one move, as Chromium does
+  it. `build.py` packages a portable folder; `make_fonts.py` makes the launcher's own fonts from the page's.
 
 ## 4. What an interviewer will dig into (the strong parts)
 
@@ -217,12 +227,42 @@ How they were found: a headless browser driven over the DevTools protocol did ea
 clicking cards, choosing files - and each check read its verdict from the server's data. 11 of 11 pass; the rest of
 that pass's failures were the checking script's own.
 
+### Found by the second app test, a UI stress test and the 360 test's rehearsal - done 2026-12-08/09
+18. ~~**The server outlived a frozen window**~~ - when Windows closed a hung window, the launcher's cleanup never ran,
+    and every later start found the old server still answering (with the old code). Now a job object ends it with the
+    launcher, and a start stops a leftover first (tested by force-killing the launcher).
+19. ~~**Line numbers doubled in the console**~~ - a script saved with Windows line ends was written in text mode
+    ("
+"), so an error on line 6 was reported on line 11, and "Ask Zen to fix" sent the wrong line.
+20. ~~**A 1 KB download offered as "0.0 MB"**~~ - one size helper for the card and the question.
+21. ~~**A laptop's touchpad couldn't zoom the PDF or a picture**~~ - WebView2 dropped pinches (measured: 0 events);
+    now they reach the page, and two fingers move a zoomed picture. **Full screen jittered** (three resizes each way) -
+    now one.
+22. ~~**Diagrams changed shape while drawn**~~ (a slim line, a bare square, the drawing) - now the chart's box from
+    the first line until the drawing replaces it.
+23. ~~**Number tiles ran uneven**~~ - numbers at different heights, 6 tiles as 4 + 2, a long note stretching its row.
+    Now rows fill evenly, numbers sit on one line at the top, a note stops at 3 lines and shows whole on hover.
+24. From the UI stress test (17 answer shapes at 7 window setups): whole pictures, galleries that fit, readable
+    diagrams, light-theme contrast, forecasts coloured by what is good for that number.
+
 ### Verified
 - The tools and the agent on the real model: the eval run of 2026-12-06 ([EVALS.md](EVALS.md)), every report tied to
   prompt version `p-fb159d38f9`. v1's search re-ranking figure (its script not here) is not quoted; v2 measures its
   own: hybrid vs keywords on the same index.
 
 ### Not yet verified
-- About 1,700 lines of small page widgets (`viewer`, `ask`, `pins`, `mention`, `console`, `pdf`, parts of `files` and
-  `util`) and `app.css` were mapped by structure, not read line by line. No JavaScript tests exist - the page is
-  checked by hand in the app.
+- The prompt now (`p-a94c9f5b89`) adds a few lines to the one the evals ran on (`p-fb159d38f9`); its re-run on the
+  real model is next.
+- No JavaScript unit tests: the page is checked in a real browser instead - a headless-browser stress test (17 answer
+  shapes at 7 window setups, with a layout checker) and recorded real runs replayed in the app, both outside the repo.
+
+## 6. Known limits (say them before they're asked)
+- **One user, one machine.** One model slot, one agent; chats and projects are a single person's. Scaling to many
+  users would need a model server per user or batching, and a real database - not the design goal.
+- **The model lives on a free Kaggle notebook**: a session lasts hours, and each one has a new tunnel address (a new
+  Zen code to paste). Speed is two T4s': 38 tokens/s on a short prompt, 24 at the 90k cap.
+- **The sandbox is isolation, not a boundary** (see `sandbox.py`): an audit hook sees what Python does, not native
+  code; the user's files are also read-only on disk.
+- **Windows only** for the packaged app (WebView2 launcher); the server and page are plain Python and HTML.
+- **Evals are small** (35 + 18 + 21 cases, with Wilson intervals to say so) and synthetic where the truth must be
+  known; they measure the agent's decisions and analyses, not open-ended chat quality.

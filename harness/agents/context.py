@@ -3,9 +3,10 @@
 
 Sizes are counted, never guessed: the server renders the prompt with the model's own template and tokenizes it
 (model.count_tokens). The cap is the smaller of WINDOW and the slot less the reply's room (16,384) - a reply is never
-squeezed; the prompt is. WINDOW, not the whole slot: writing slows as the prompt grows (measured on Qwen 4: 48 tokens/s
-on a short prompt, 39.4 at 16k, 27.4 at 68k), and a full re-read after a cut costs about a second per 1,000 tokens -
-so on the one 168k slot the prompt stops at 90k, and everything past it goes to the reply's room (thinking at Max).
+squeezed; the prompt is. WINDOW, not the whole slot: writing slows as the prompt grows (the speed eval, 2026-12-06:
+38 tokens/s at 4k, 28 at 64k, 24 at 90k - evals/results/speed-20261206-2144.md), and a full re-read after a cut costs
+about a second per 1,000 tokens - so on the one 168k slot the prompt stops at 90k, and everything past it goes to the
+reply's room (thinking at Max).
 
 After the turn, its bulk goes - once, when the next turn starts (v1 measured why: a 15-turn chat carried two whole
 games and a 747-line program, 57k of its 64k tokens, and every cut then re-read 41k tokens, 58 s for one step):

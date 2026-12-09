@@ -97,7 +97,8 @@ The decisions behind it, each measured (details in [docs/ARCHITECTURE.md](docs/A
   in other words is found first 67% of the time, against 17% for keywords alone; passages that never cross a page or
   heading; a background indexer; pinned files bring their matching parts into the turn.
 - **Guardrails by code, not by prompt.** Approvals carried out by code, never the model's choice; a sandbox with no
-  internet, where the user's files are read-only to Python and, on disk, to native libraries too; a reply's link to a
+  internet, where the user's files are read-only to Python and, on disk, to native libraries too (an audit hook in the
+  script's own process: isolation for your own assistant, not a wall against hostile code); a reply's link to a
   missing file, web picture no tool returned or still-broken page put right in place. Documents that try to give
   orders are an eval case: the model refused all six.
 - **Every turn traced and tied to its prompt.** Each step's time to first token, prompt-reading time, cache reuse and
@@ -127,7 +128,7 @@ four faults - three in the evals, one in the app - each fixed and listed in EVAL
 
 ## Download for Windows
 
-**[Zen-harness 2.0.0 for Windows](https://github.com/AryThakar/Zen-harness/releases/latest)** (64-bit zip): unzip it
+**[Zen-harness 2.0.1 for Windows](https://github.com/AryThakar/Zen-harness/releases/latest)** (64-bit zip): unzip it
 anywhere, run `Zen-harness.exe`, and paste the Zen code your Kaggle notebook prints. Python, its libraries and the
 browser engine are inside; nothing is installed.
 
@@ -168,7 +169,7 @@ is kept in `model.env`, git-ignored), make a project and ask.
 .venv/Scripts/python.exe -m pytest
 ```
 
-229 tests, no model needed: the agent and the page's API with scripted models, the tools against fake web
+236 tests, no model needed: the agent and the page's API with scripted models, the tools against fake web
 services, the sandbox and the console with real Python, and the evals' own graders (so a grader's error can't pass
 for the model's). The evals on the real model: `python -m evals.run
 decisions|analysis|rag|rag_answers|speed|all`.

@@ -36,7 +36,7 @@ from .levels import DEFAULT, SAMPLING, SAMPLING_EXTRA, Level, template_kwargs
 
 STALL = 120  # seconds a call may go without a byte (see above)
 
-DEFAULT_SLOT_TOKENS = 84_224  # the approved notebook's slot, until /props says
+DEFAULT_SLOT_TOKENS = 168_448  # the notebook's one slot, until /props says
 MARGIN = 256                  # tokens kept back from the reply's room
 MIN_REPLY = 1_024             # the least room a reply is given, even when the prompt is near the slot's end
 CALL_EVENT_CHARS = 400        # a tool call being written: an event every this many characters
