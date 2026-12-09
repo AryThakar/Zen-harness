@@ -76,12 +76,13 @@ export function arrange(root, kept, { weathers = [], live = false, open = false 
   };
   tiles(root, open);
   // A diagram is drawn as soon as its code is whole - its closing ``` came - while the answer goes on; it is built once
-  // and the same drawing comes back on every repaint. Only one still being written shows a quiet line, not its code.
-  // (2026-12-08: every diagram waited for the whole answer to end)
+  // and the same drawing comes back on every repaint. One still being written shows the box a chart waits in, not its
+  // code - and that box stays until the drawing takes its place (2026-12-08: every diagram waited for the whole answer
+  // to end; 2026-12-09: it went from a slim line to a bare square to the drawing)
   const mermaids = [...root.querySelectorAll("pre > code.language-mermaid")];
   mermaids.forEach((code, i) => {
     if (live && open && i === mermaids.length - 1) {
-      code.parentElement.replaceWith(h("div", { class: "piece-wait" }, "Drawing a diagram…"));
+      code.parentElement.replaceWith(h("div", { class: "piece-wait draw-wait" }, "Drawing a diagram…"));
       return;
     }
     const source = code.textContent;
@@ -506,7 +507,7 @@ function weatherCard(a) {
 // Drawn once the answer is done, where it will stay: a chart's canvas moved on every repaint of a streaming answer lost
 // its size and stayed blank (measured 2026-12-06: the Titanic charts) - until then, its place and a quiet line
 function chartSpot(name) {
-  const spot = h("div", { class: "chart-spot" }, h("div", { class: "piece-wait chart-wait" }, "Drawing the chart…"));
+  const spot = h("div", { class: "chart-spot" }, h("div", { class: "piece-wait draw-wait" }, "Drawing the chart…"));
   spot.draw = () => {
     if (spot.drawn) return;
     spot.drawn = true;

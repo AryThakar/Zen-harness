@@ -1624,14 +1624,17 @@ img.fav { object-fit: contain; }
 :root[data-theme="light"] .wxc-grid .warn b { color: #a86a10; }
 .wxc .wx-days { margin-top: 10px; }
 
-/* while an answer streams: its code in a box already, and a quiet line where a diagram or chart will be drawn */
+/* while an answer streams: its code in a box already, and a box where a chart or diagram will be drawn - the same box
+   from its first line until the drawing takes its place */
 .answer > pre { margin: 4px 0 16px; padding: 12px 14px; border-radius: 14px; background: var(--code); box-shadow: 0 0 0 1px var(--line);
   overflow-x: auto; font-size: 13px; }
 .answer .piece-wait { clear: both; margin: 8px 0 16px; padding: 12px 14px; border-radius: 14px; background: var(--hover); color: var(--soft);
   font-size: 13px; }
-.answer .chart-wait { min-height: 150px; display: grid; place-items: center; }
+.answer .draw-wait { min-height: 150px; display: grid; place-items: center; }
+.diagram > .draw-wait { justify-self: stretch; align-self: stretch; margin: 0; }
+.diagram-spot:has(.draw-wait) > .fold { display: none; }  /* its code under it once drawn (or open, if it can't be) */
 /* a diagram the answer places: the drawing and its code - no heading of its own, no card around it */
-.answer .diagram-spot { clear: both; margin: 8px 0 18px; }
+.answer .diagram-spot { clear: both; margin: 8px 0 16px; }
 .answer .diagram-spot .diagram { margin-top: 0; }
 .diagram-frame { position: relative; }
 .diagram-larger { position: absolute; top: 4px; right: 4px; width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center;
@@ -1639,7 +1642,7 @@ img.fav { object-fit: contain; }
 .diagram-larger svg.i { width: 16px; height: 16px; }
 .diagram-frame:hover .diagram-larger, .diagram-larger:focus-visible { opacity: 1; }
 .diagram-larger:hover { color: var(--ink); }
-.diagram-frame:has(.diagram-fail) .diagram-larger, .diagram-frame:has(p.muted) .diagram-larger { display: none; }
+.diagram-frame:has(.diagram-fail) .diagram-larger, .diagram-frame:has(.draw-wait) .diagram-larger { display: none; }
 
 /* a chart the answer places: no box, a size down */
 .answer .chart-spot { clear: both; }

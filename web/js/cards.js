@@ -81,8 +81,9 @@ export function redrawDiagrams() {
 // A diagram an answer placed: the drawing and its code - no heading of its own (the answer's heading says what it is),
 // no card around it; its code opens by itself when it can't be drawn
 export function diagramParts(source) {
-  // no hint of its own: it would lie over the drawing - its corner's button says it opens larger
-  const box = h("div", { class: "diagram zoomable" }, h("p", { class: "muted" }, "Drawing…"));
+  // no hint of its own: it would lie over the drawing - its corner's button says it opens larger. Until it is drawn:
+  // the box it waited in while its code was written (answer.js), so nothing changes shape before the drawing comes
+  const box = h("div", { class: "diagram zoomable" }, h("div", { class: "piece-wait draw-wait" }, "Drawing a diagram…"));
   const code = h("details", { class: "fold" }, h("summary", {}, "Mermaid code"), h("pre", { class: "code" }, source));
   // a wide diagram fitted to the answer draws its words small: its corner's button says it opens larger (the click on
   // the drawing does the same) - 2026-12-08, horizontal kept as it takes less room
