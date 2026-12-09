@@ -15,7 +15,7 @@
 
 <a href="docs/demo.mp4"><img src="docs/images/teaser.webp" width="880" alt="Zen at work: an analysis whose charts draw themselves, a dashboard opening, a poster made, a game played"></a>
 
-<sub><a href="docs/demo.mp4">The 80-second film</a> · <a href="https://github.com/AryThakar/Zen-harness/releases/latest">Download for Windows</a></sub>
+<sub><a href="docs/demo.mp4">The 90-second film</a> · <a href="https://github.com/AryThakar/Zen-harness/releases/latest">Download for Windows</a></sub>
 
 </div>
 
@@ -67,7 +67,7 @@ The app in use, in its dark theme.
 | | | |
 |---|---|---|
 | ![A café's year of sales: four key numbers, revenue a day by season and category, and the regression behind it](docs/images/data.webp) **Ask your data** - what drives a year of sales, in real statistics, and a forecast with its range | ![A second message waiting above the box while the analysis runs: "Joins at the next step"](docs/images/steering.webp) **Write while it works** - your message waits, then joins the job before its next step | ![An answer about a 522-page handbook, its source tag opening the PDF at the page beside it](docs/images/documents.webp) **Answers say the page** - a source tag opens the PDF there |
-| ![A dashboard page Zen wrote, open beside the chat: key numbers, monthly revenue, the share by category](docs/images/dashboard.webp) **Builds pages** - a live dashboard from the analysis, in Zen's colours | ![Fox Run, a game Zen wrote, played full screen](docs/images/game.webp) **Builds games** - written, tried in a headless browser, played | ![A web research answer: the trends, latte-art pictures, a video and the sites it read](docs/images/research.webp) **Researches the web** - pictures, a video and the sources it read |
+| ![A dashboard page Zen wrote, open beside the chat: key numbers, monthly revenue, the share by category](docs/images/dashboard.webp) **Builds pages** - a live dashboard from the analysis, in Zen's colours | ![Samurai, a duel game Qwen 4 wrote in a real Zen chat, mid-fight](docs/images/game.webp) **Builds games** - written, tried in a headless browser, played | ![A web research answer: the trends, latte-art pictures, a video and the sites it read](docs/images/research.webp) **Researches the web** - pictures, a video and the sources it read |
 | ![A winter menu poster made from a description, shown in the chat](docs/images/poster.webp) **Makes pictures** - from a description | ![A program that failed, Zen's fix and the file changed beside it, the console ready to run it again](docs/images/fix.webp) **Fixes its own code** - "Ask Zen to fix" on a failed run, the file changing as you watch | ![A permission card: delete old_menu.md? Allow or Don't allow](docs/images/approval.webp) **Asks before acting** - a delete waits for your click |
 
 ## How it works
