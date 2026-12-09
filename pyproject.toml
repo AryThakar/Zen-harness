@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "zen-harness"
-version = "2.0.0"
+version = "2.0.1"
 description = "Zen-harness v2: one agent on one self-hosted model (Qwen 4 on Kaggle), with retrieval, a Python sandbox and the web."
 readme = "README.md"
 license = { file = "LICENSE" }  # Apache-2.0

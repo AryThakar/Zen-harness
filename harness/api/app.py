@@ -169,7 +169,7 @@ def create_app(parts: Parts | None = None, hub: ModelHub | None = None) -> FastA
             app.state.parts, app.state.hub = parts, hub
         yield
 
-    app = FastAPI(title=f"{settings.assistant_name} v2", version="2.0.0", lifespan=lifespan,
+    app = FastAPI(title=f"{settings.assistant_name} v2", version="2.0.1", lifespan=lifespan,
                   description="One agent on one self-hosted model, with retrieval, a Python sandbox and the web.")
     app.add_middleware(SameSiteOnly)
     app.add_middleware(OwnAddressOnly, testing=testing)
