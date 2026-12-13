@@ -114,7 +114,7 @@ function playIntro() {
   try { seen = sessionStorage.getItem("zen.intro") === "1"; sessionStorage.setItem("zen.intro", "1"); } catch {}
   if (!intro || seen || matchMedia("(prefers-reduced-motion: reduce)").matches) { intro?.remove(); document.body.classList.add("landed"); return; }
   intro.hidden = false;
-  let sound = null, gone = false;
+  let sound = null, gone = false, shift = [];
   const ready = (async () => {  // the sound, decoded and able to play; null if it can't
     try {
       const context = new AudioContext();
@@ -139,10 +139,14 @@ function playIntro() {
       sound = { context: got.context, gain };
     } else ready.then(r => r?.context.close().catch(() => {}));  // too late to be in time: the picture goes on alone
     intro.classList.remove("hold");  // the same frame as the sound's start
+    // and the page, whichever is under it, shifts up into place as the intro fades (its last 0.67 s, app.css)
+    shift = [...document.querySelectorAll(".side, .main, .projects")].map(el => el.animate([{ transform: "translateY(16px)" }, { transform: "none" }],
+      { delay: 2530, duration: 670, easing: "cubic-bezier(.2, .7, .2, 1)", fill: "backwards" }));
   }));
   const done = () => { gone = true; intro.remove(); removeEventListener("pointerdown", skip, true); removeEventListener("keydown", skip, true); };
   const skip = () => {
     document.body.classList.add("landed");
+    shift.forEach(a => a.cancel());
     if (sound) { sound.gain.gain.setTargetAtTime(0, sound.context.currentTime, .04); setTimeout(() => sound.context.close().catch(() => {}), 300); }
     done();
   };

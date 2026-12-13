@@ -37,7 +37,7 @@
   <button class="win-btn" id="winMin" type="button" tabindex="-1" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 10 10"><path d="M.2 5h9.6"/></svg></button>
   <button class="win-btn" id="winMax" type="button" tabindex="-1" title="Maximize" aria-label="Maximize">
     <svg class="to-max" viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" rx="1.8"/></svg>
-    <svg class="to-restore" viewBox="0 0 10 10"><rect x=".5" y="2.5" width="7" height="7" rx="1.2"/><path d="M2.5 2.5v-.7A1.3 1.3 0 0 1 3.8.5h4.4a1.3 1.3 0 0 1 1.3 1.3v4.4a1.3 1.3 0 0 1-1.3 1.3h-.7"/></svg></button>
+    <svg class="to-restore" viewBox="0 0 10 10"><rect x=".3" y="3.1" width="6.6" height="6.6" rx="1.6"/><path d="M3.5.4h4.2a2 2 0 0 1 2 2v4.1"/></svg></button>
   <button class="win-btn win-close" id="winClose" type="button" tabindex="-1" title="Close" aria-label="Close"><svg viewBox="0 0 10 10"><path d="M.8.8l8.4 8.4M9.2.8L.8 9.2"/></svg></button>
 </div>
 <!-- closing that window asks first (app.js). A dialog of its own, in the browser's top layer: over a game in full screen
@@ -61,10 +61,14 @@
 </svg>
 
 <div class="intro hold" aria-hidden="true">
-  <div class="intro-lockup">
-    <svg class="intro-mark"><use href="#crescent"/></svg>
-    <span class="intro-word"><span class="intro-title">Zen</span></span>
-  </div>
+  <div class="intro-lockup"><div class="intro-row">
+    <!-- #mark's crescent as two pieces that only move: a round window, and behind it the moon's colour with the shade cut
+         out of it, which slides until the cut leaves the crescent (app.css) -->
+    <span class="intro-moon"><span class="intro-glow"><i></i></span><span class="intro-disc"><span class="intro-lit">
+      <svg viewBox="-12 -12 48 48"><linearGradient id="moonlight" href="#moon" gradientUnits="userSpaceOnUse" x1="3.666" y1="3.666" x2="21" y2="21"/>
+        <path fill="url(#moonlight)" fill-rule="evenodd" d="M-12-12h48v48h-48ZM.204 8.604a8.4 8.4 0 1 0 16.8 0a8.4 8.4 0 1 0-16.8 0Z"/></svg></span></span></span>
+    <span class="intro-word"><span>Z</span><span>e</span><span>n</span></span>
+  </div></div>
 </div>
 
 <!-- ======================================================== sidebar: the project's chats -->
