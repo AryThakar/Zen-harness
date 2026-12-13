@@ -137,6 +137,7 @@ export const fileOpen = () => document.body.classList.contains("viewing");
 const editable = item => item?.kind === "file" && ["code", "text", "md", "html"].includes(shape(item));
 const runnable = item => item?.kind === "file" && ext(item.name) === "py";
 const dirty = () => fv.editing && fv.draft !== fv.text;
+export const unsaved = () => dirty() ? fv.item.name : null;  // the open file's name, while it has edits not saved
 const keepOrDrop = async () => !dirty() || await confirmDialog("Discard your changes?", `${fv.item.name} has changes that aren't saved.`, "Discard");
 
 // A file of the project by the name an answer gave it: its path, its name, or a name it had before a move

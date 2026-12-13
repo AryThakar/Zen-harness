@@ -42,6 +42,7 @@ static class Zen
     static readonly string Data = Path.Combine(Root, "data");
     static readonly string Logs = Path.Combine(Data, "logs");
     static readonly List<Process> started = new List<Process>();
+    public static bool RunsHere { get { return started.Count > 0; } }  // this launcher's own server: it ends with it
 
     [STAThread]
     static int Main()
@@ -760,9 +761,12 @@ class ZenWindow : Form
     FormWindowState shownAs, beforeFull;
     Rectangle normal;
     bool full;
+    bool sure;  // quitting was asked about, and meant
+    readonly System.Windows.Forms.Timer unanswered = new System.Windows.Forms.Timer { Interval = 2500 };
 
     public ZenWindow(string app, string data)
     {
+        unanswered.Tick += (s, e) => { unanswered.Stop(); sure = true; Close(); };
         this.app = app;
         placeFile = Path.Combine(data, "window.txt");
         folder = Path.Combine(data, "webview");
@@ -832,6 +836,8 @@ class ZenWindow : Form
         if (said == "minimize") ShowWindow(Handle, 6);  // SW_MINIMIZE
         else if (said == "maximize") ShowWindow(Handle, IsZoomed(Handle) ? 9 : 3);  // SW_RESTORE, SW_MAXIMIZE
         else if (said == "close") Close();
+        else if (said == "asking") unanswered.Stop();  // the page has the question up: its answer is waited for
+        else if (said == "quit") { sure = true; Close(); }
         else if (said.StartsWith("theme:")) Theme(said.Substring(6));
         else if (said.StartsWith("size:") && WindowState == FormWindowState.Normal)
         {
@@ -933,13 +939,31 @@ class ZenWindow : Form
         Bounds = new Rectangle(area.Left + (area.Width - w) / 2, area.Top + (area.Height - h) / 2, w, h);
     }
 
+    // Closed by the user - the page's button, Alt + F4, the taskbar: the page asks "Quit Zen?" first, so a slip doesn't
+    // end a running answer. Never in the way: a page that doesn't say it is asking within 2.5 s (frozen, crashed, not
+    // loaded) is closed without it, and so is a window Windows itself ends (shutting down, Task Manager).
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
+        if (!sure && e.CloseReason == CloseReason.UserClosing && loaded.Task.IsCompleted && Ask())
+        {
+            e.Cancel = true;
+            return;
+        }
         if (full) FullScreen(false);
         var r = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
         try { File.WriteAllText(placeFile, r.X + " " + r.Y + " " + r.Width + " " + r.Height + " " + (WindowState == FormWindowState.Maximized ? "max" : "normal")); }
         catch (Exception) { }
         base.OnFormClosing(e);
+    }
+
+    bool Ask()
+    {
+        try { view.CoreWebView2.PostWebMessageAsString("quit?:" + (Zen.RunsHere ? 1 : 0)); }
+        catch (Exception) { return false; }
+        if (WindowState == FormWindowState.Minimized) ShowWindow(Handle, 9);  // SW_RESTORE: closed from the taskbar
+        Activate();
+        unanswered.Start();
+        return true;
     }
 
     protected override void OnHandleCreated(EventArgs e)

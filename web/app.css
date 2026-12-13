@@ -1459,14 +1459,22 @@ img.fav { object-fit: contain; }
 :root[data-window="zen"] :is(button, a, input, textarea, select, label, summary, iframe, [role="button"], [contenteditable]) {
   app-region: no-drag; }
 :root.win-full .winbar { display: none; }
-.win-btn { width: 46px; height: 56px; display: grid; place-items: center; color: var(--ink); pointer-events: auto;
-  transition: background .1s, color .1s; }
-.win-btn svg { width: 10px; height: 10px; overflow: visible; fill: none; stroke: currentColor; stroke-width: 1; }
-.win-btn:hover { background: var(--hover); }
-.win-btn:active { background: var(--active); }
-.win-close:hover { background: #c42b1c; color: #fff; }
-.win-close:active { background: #b3281b; color: #fff; }
-.win-btn:focus-visible { outline-offset: -3px; }
+/* each a quiet glyph that a soft rounded square comes up behind (chosen 2026-12-13 over Windows' full-height blocks);
+   what takes the click is more than the square: the bar's height, and for the close button out to the window's corner */
+.win-btn { width: 30px; height: 56px; display: grid; place-items: center; color: var(--muted); pointer-events: auto;
+  transition: color .12s; }
+.win-btn::before { content: ""; grid-area: 1 / 1; width: 28px; height: 28px; border-radius: 8px; transition: background .12s; }
+.win-btn svg { grid-area: 1 / 1; width: 11px; height: 11px; overflow: visible; fill: none; stroke: currentColor; stroke-width: 1.1;
+  stroke-linecap: round; }
+.win-btn:hover { color: var(--ink); }
+.win-btn:hover::before { background: var(--active); }
+.win-btn:active::before { background: color-mix(in srgb, var(--ink) 20%, transparent); }
+.win-close { width: 40px; padding-right: 10px; }
+.win-close:is(:hover, :active) { color: #fff; }
+.win-close:hover::before { background: #c42b1c; }
+.win-close:active::before { background: #a82418; }
+.win-btn:focus-visible { outline: 0; }
+.win-btn:focus-visible::before { box-shadow: 0 0 0 2px var(--ink); }
 :root.win-inactive .win-btn:not(:hover) { color: var(--soft); }
 .win-btn .to-restore, :root.win-max .win-btn .to-max { display: none; }
 :root.win-max .win-btn .to-restore { display: block; }
@@ -1475,12 +1483,16 @@ img.fav { object-fit: contain; }
 .win-edge[data-edge="top"] { left: 10px; right: 10px; cursor: ns-resize; }
 .win-edge[data-edge="topright"] { right: 0; width: 10px; cursor: nesw-resize; }
 :root.win-max .win-edge { display: none; }
-/* what sits at the top right moves over for the buttons (138 px) */
-:root[data-window="zen"] .top { padding-right: 152px; }
+/* what sits at the top right moves over for the buttons (100 px) */
+:root[data-window="zen"] .top { padding-right: 114px; }
 :root[data-window="zen"] body.viewing .top { padding-right: 14px; }
-:root[data-window="zen"] .fv-head, :root[data-window="zen"] .fv-inner .fv-head { padding-right: 146px; }
-:root[data-window="zen"] .drawer-head { padding-right: 148px; }
-:root[data-window="zen"] .viewer-top { padding-right: 154px; }
+:root[data-window="zen"] .fv-head, :root[data-window="zen"] .fv-inner .fv-head { padding-right: 108px; }
+:root[data-window="zen"] .drawer-head { padding-right: 110px; }
+:root[data-window="zen"] .viewer-top { padding-right: 116px; }
+/* "Quit Zen?": the app's dialog, in the top layer (index.html) */
+.quit { width: min(420px, calc(100% - 32px)); max-width: none; margin: auto; padding: 0; border: 0; background: none; color: var(--ink); }
+.quit::backdrop { background: rgba(0,0,0,.45); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); animation: fade .18s ease-out; }
+.quit .dialog { width: 100%; }
 
 /* ---------------------------------------------------------------- answers, laid out (the design agreed 2026-12-05):
    the model places each piece with one line and answer.js lays it out - headings in the moon's white, pictures beside

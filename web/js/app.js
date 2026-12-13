@@ -7,7 +7,8 @@ import { closeAsk, decision, openAsk } from "./ask.js";
 import { arrange, openFence, readyText } from "./answer.js";
 import { finishAnswer, onDrawn, passagesEl, redrawDiagrams, webSourcesEl } from "./cards.js";
 import { forgetCharts, redrawCharts } from "./charts.js";
-import { attachedCount, closeAsked, closeDrawer, closeFile, drawerOpen, fileOpen, fillDrawer, forgetSent, hooks, offerFollowUps, openDrawer, openItem, point, reattachConsoles, refreshOpen, runsChanged, sendFiles, sentFiles, takeSent, wireFiles } from "./files.js";
+import { consoles } from "./console.js";
+import { attachedCount, closeAsked, closeDrawer, closeFile, drawerOpen, fileOpen, fillDrawer, forgetSent, hooks, offerFollowUps, openDrawer, openItem, point, reattachConsoles, refreshOpen, runsChanged, sendFiles, sentFiles, takeSent, unsaved, wireFiles } from "./files.js";
 import { hooks as mentionHooks, wireMention } from "./mention.js";
 import { hooks as pinHooks, pinsFromZen, renderPins } from "./pins.js";
 import { LOADER, activityEl, loadTools, traceEl } from "./steps.js";
@@ -67,7 +68,38 @@ if (zenWindow) {
       max.setAttribute("aria-label", max.title);
     }
     if (what === "active") root.classList.toggle("win-inactive", on === "0");
+    if (what === "quit?") askQuit(on === "1");
   });
+  // Closing asks first, whatever asked for it - the ✕, Alt + F4, the taskbar: the window asks the page ("quit?"), which
+  // says it is asking (a frozen page says nothing: the window closes without it, Zen.cs) and, on a yes, "quit". What
+  // quitting would cost is said as it is now. last: this window runs Zen, closing it ends everything - a second
+  // window's closing ends nothing but unsaved edits.
+  const quit = $("#quit");
+  function askQuit(last) {
+    zenWindow.postMessage("asking");
+    if (quit.open) return;
+    const file = unsaved(), programs = [...consoles].filter(el => el.run?.state === "running").length;
+    const costs = [
+      last && (state.busy && !state.pending || state.chats.some(c => c.running)) && "Zen is still working on an answer: quitting stops it.",
+      last && programs && (programs === 1 ? "A program is still running in the console: quitting stops it."
+        : `${programs} programs are still running in the console: quitting stops them.`),
+      file && `${file} has changes that aren't saved.`,
+    ].filter(Boolean);
+    $("#quitTitle").textContent = last ? "Quit Zen?" : "Close this window?";
+    $("#quitYes").textContent = last ? "Quit" : "Close";
+    $("#quitText").textContent = costs.join(" ") || (last ? "Your chats and files are saved." : "Zen stays open in its other window.");
+    quit.returnValue = "";
+    quit.showModal();
+    $("#quitNo").focus();  // Enter, pressed without looking, keeps Zen open
+  }
+  quit.addEventListener("close", () => { if (quit.returnValue === "quit") zenWindow.postMessage("quit"); });
+  quit.addEventListener("pointerdown", e => { if (e.target === quit) quit.close(); });  // beside it: not now
+  // its keys are its own: Esc answers it, and doesn't also stop the answer or close a panel behind it
+  addEventListener("keydown", e => {
+    if (!quit.open) return;
+    e.stopImmediatePropagation();
+    if (e.key === "Escape") { e.preventDefault(); quit.close(); }
+  }, true);
   document.addEventListener("fullscreenchange", () => root.classList.toggle("win-full", !!document.fullscreenElement));
 }
 

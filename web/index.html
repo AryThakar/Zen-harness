@@ -34,12 +34,19 @@
      the Tab order, as Windows' own are) -->
 <div class="winbar">
   <i class="win-edge" data-edge="topleft"></i><i class="win-edge" data-edge="top"></i><i class="win-edge" data-edge="topright"></i>
-  <button class="win-btn" id="winMin" type="button" tabindex="-1" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 10 10"><path d="M0 5h10"/></svg></button>
+  <button class="win-btn" id="winMin" type="button" tabindex="-1" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 10 10"><path d="M.2 5h9.6"/></svg></button>
   <button class="win-btn" id="winMax" type="button" tabindex="-1" title="Maximize" aria-label="Maximize">
-    <svg class="to-max" viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" rx="1.5"/></svg>
+    <svg class="to-max" viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" rx="1.8"/></svg>
     <svg class="to-restore" viewBox="0 0 10 10"><rect x=".5" y="2.5" width="7" height="7" rx="1.2"/><path d="M2.5 2.5v-.7A1.3 1.3 0 0 1 3.8.5h4.4a1.3 1.3 0 0 1 1.3 1.3v4.4a1.3 1.3 0 0 1-1.3 1.3h-.7"/></svg></button>
-  <button class="win-btn win-close" id="winClose" type="button" tabindex="-1" title="Close" aria-label="Close"><svg viewBox="0 0 10 10"><path d="M.5.5l9 9M9.5.5l-9 9"/></svg></button>
+  <button class="win-btn win-close" id="winClose" type="button" tabindex="-1" title="Close" aria-label="Close"><svg viewBox="0 0 10 10"><path d="M.8.8l8.4 8.4M9.2.8L.8 9.2"/></svg></button>
 </div>
+<!-- closing that window asks first (app.js). A dialog of its own, in the browser's top layer: over a game in full screen
+     or an open picture, and whatever the app's other dialog was asking stays as it was -->
+<dialog class="quit" id="quit" aria-labelledby="quitTitle" aria-describedby="quitText"><form class="dialog" method="dialog">
+  <h3 id="quitTitle">Quit Zen?</h3>
+  <p id="quitText"></p>
+  <div class="dialog-actions"><button id="quitNo" value="stay">Cancel</button><button class="danger" id="quitYes" value="quit">Quit</button></div>
+</form></dialog>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs><linearGradient id="moon" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b9adff"/><stop offset="1" stop-color="#5a47e0"/></linearGradient></defs>
