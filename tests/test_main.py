@@ -2,6 +2,7 @@
 """The agent, end to end with a scripted model: the ReAct loop, the human step (interrupt / resume), output
 validation, restarts, stop, the step budget, and messages sent while a turn works (steering)."""
 
+import json
 import threading
 import time
 
@@ -10,6 +11,7 @@ from harness.model import Reply, ScriptedModel, call
 from harness.rag.embed import HashEmbedder
 from harness.rag.index import SearchIndex
 from harness.store import Store
+from harness.tools.core import ToolError, needs_approval
 from harness.tools.workspace import Workspace
 
 
@@ -565,3 +567,142 @@ def test_every_turn_is_traced_with_its_prompt_version_and_latency(tmp_path, monk
     assert prompts.version(registry.specs()) == main_module.PROMPT
     monkeypatch.setattr(prompts, "MAIN", prompts.MAIN.replace("assistant", "helper", 1))
     assert prompts.version(registry.specs()) != main_module.PROMPT
+
+
+# ---------------------------------------------------------------- the review of 2026-12-22
+def results(s):
+    return [json.loads(m["content"]) for m in s.store.messages(s.chat["id"]) if m["role"] == "tool"]
+
+
+def test_a_script_that_failed_runs_again_once_its_file_is_fixed(tmp_path):
+    s = Setup(tmp_path, [call("write", path="game.py", content="print(1/0)\n"), call("run_python", file="game.py"),
+                         call("run_python", file="game.py"),
+                         call("edit", path="game.py", old_text="1/0", new_text="6*7"),
+                         call("run_python", file="game.py"), "It works now."])
+    s.say("make a game")
+    _, first, same, _, fixed = results(s)
+    assert first["status"] == "failed" and "already failed" in same["error"]  # nothing changed: the loop rule holds
+    assert fixed["status"] == "ok" and fixed["output"].strip() == "42"
+
+
+def test_a_failed_call_may_be_made_again_after_the_user_answers(tmp_path):
+    s = Setup(tmp_path, [call("read", path="plan.txt"), call("ask_user", question="Is it there now?", options=["Yes", "No"]),
+                         call("read", path="plan.txt"), "Read."])
+    s.say("read my plan", wait=False)
+    s.waiting()
+    s.ws.put("plan.txt", b"the plan", by="user")
+    s.main.answer(s.chat["id"], {"choice": "Yes"})
+    assert s.main.idle(s.chat["id"], 20)
+    assert results(s)[-1]["status"] == "ok" and "the plan" in results(s)[-1]["text"]
+
+
+def test_stop_ends_a_running_script_and_the_next_message_is_answered(tmp_path):
+    slow = "import time\nprint('begun', flush=True)\nopen('part.txt', 'w').write('half')\ntime.sleep(60)"
+    s = Setup(tmp_path, [{"calls": [call("run_python", code=slow), call("read", path="part.txt")]}, "The second answer."])
+    s.say("run it", wait=False)
+    end = time.time() + 20
+    while not (s.ws.files / "part.txt").exists() and time.time() < end:
+        time.sleep(0.05)
+    began = time.time()
+    s.main.stop(s.chat["id"])
+    s.main.send(s.chat["id"], "something else")  # at once, while the stopped turn is still ending
+    assert s.main.idle(s.chat["id"], 20) and time.time() - began < 15  # not the script's 60 s
+    assert [e["state"] for e in s.main.bus.of(s.chat["id"], "turn")] == ["running", "stopped", "running", "done"]
+    assert s.reply() == "The second answer."
+    script, read = results(s)
+    assert script["status"] == "stopped" and "begun" in script["output"] and script["files"] == ["part.txt"]
+    assert read["status"] == "stopped"  # every call has its result, so the chat stays whole for the model
+    assert s.kinds().count("user") == 2 and "steer" not in s.kinds()
+
+
+def test_stop_lets_go_of_any_tool_that_takes_long(tmp_path, monkeypatch):
+    from harness.agents import main as agent
+    from harness.tools import registry
+    monkeypatch.setattr(agent, "STOP_WAIT", 0.1)
+    begun = threading.Event()
+
+    def reading(ctx, url, start=0):
+        begun.set()
+        time.sleep(3)
+    monkeypatch.setattr(registry.TOOLS["web_fetch"], "run", reading)
+    s = Setup(tmp_path, [call("web_fetch", url="https://slow.example")])
+    s.say("read it", wait=False)
+    assert begun.wait(10)
+    began = time.time()
+    s.main.stop(s.chat["id"])
+    assert s.main.idle(s.chat["id"], 10) and time.time() - began < 2
+    assert results(s)[0]["status"] == "stopped"
+
+
+def test_a_stop_pressed_before_the_turn_begins_still_stops_it(tmp_path):
+    s = Setup(tmp_path, ["never written", "The next one."])
+    opened = s.main.open_workspace
+    s.main.open_workspace = lambda chat: (time.sleep(0.3), opened(chat))[1]  # a project that opens slowly
+    s.main.send(s.chat["id"], "go")
+    time.sleep(0.1)
+    s.main.stop(s.chat["id"])
+    assert s.main.idle(s.chat["id"], 10)
+    assert [e["state"] for e in s.main.bus.of(s.chat["id"], "turn")][-1] == "stopped" and s.model.requests == []
+    s.model.steps = ["The next one."]
+    s.say("again")
+    assert s.reply() == "The next one."
+
+
+def test_an_approved_action_that_fails_is_told_and_the_turn_goes_on(tmp_path, monkeypatch):
+    from harness.tools import web
+
+    def refused(ws, approval):
+        raise ToolError("The site refused the download (403).")
+    monkeypatch.setattr(web, "carry_out_download", refused)
+    monkeypatch.setattr(web, "download", lambda url, save_as=None: needs_approval("download", "Download a.csv?", url=url))
+    s = Setup(tmp_path, [{"calls": [call("download", url="https://a.example/a.csv"), call("delete", path="old.txt")]},
+                         "The site refused it; the old file is gone."])
+    s.ws.put("old.txt", b"old")
+    s.say("get it and tidy up", wait=False)
+    s.waiting()
+    s.main.answer(s.chat["id"], {"approved": True})
+    assert s.main.idle(s.chat["id"], 20)
+    got, gone = results(s)
+    assert got["status"] == "failed" and "403" in got["error"] and gone["done"] == "deleted old.txt"
+    assert s.reply().startswith("The site refused it") and not s.main.bus.of(s.chat["id"], "error")
+
+
+def test_a_question_whose_options_are_not_a_list_is_sent_back(tmp_path):
+    s = Setup(tmp_path, [call("ask_user", question="Which?", options="red, blue"),
+                         call("ask_user", question="Which?", options=["red", "blue"]), "Blue it is."])
+    s.say("pick", wait=False)
+    assert s.waiting()["options"] == ["red", "blue"] and "options must be a list" in results(s)[0]["error"]
+    s.main.answer(s.chat["id"], {"choice": "blue"})
+    assert s.main.idle(s.chat["id"], 20)
+
+
+def test_a_long_turns_shortening_ends_with_it():
+    from harness.agents import context
+
+    def count(messages):
+        return sum(len(str(m.get("content") or "")) for m in messages)
+
+    def step(i):
+        return [{"role": "assistant", "content": "", "tool_calls": [{"id": f"{i}", "function": {"name": "read", "arguments": "{}"}}]},
+                {"role": "tool", "tool_call_id": f"{i}", "content": "x" * 20_000}]
+    system = [{"role": "system", "content": "s"}]
+    long = [{"role": "user", "kind": "user", "content": "a long job"}, *(m for i in range(8) for m in step(i))]
+    sent, window = context.fit(system, long, 100_000, count, context.Window())
+    assert window.inner and count(sent) <= 100_000
+    again, kept = context.fit(system, long, 100_000, count, context.Window.load(window.dump()))
+    assert kept.inner == window.inner and again == sent  # the same turn: the cut stays, so the prompt's cache holds
+    after = [*long, {"role": "assistant", "content": "done"}, {"role": "user", "kind": "user", "content": "next"}, *step(99)]
+    sent, window = context.fit(system, after, 100_000, count, window)
+    assert window.inner == 0 and len(sent[-1]["content"]) == 20_000  # the new turn's result whole
+
+
+def test_a_deleted_chat_leaves_no_trace(tmp_path):
+    s = Setup(tmp_path, ["hello"])
+    s.say("my private words")
+    other = s.store.create_chat(s.ws_row["id"])
+    s.store.add_trace(other["id"], "t", {"how": "done"})
+    assert len(s.store.traces()) == 2
+    s.store.delete_chat(s.chat["id"])
+    assert [t["chat"] for t in s.store.traces()] == [other["id"]]
+    s.store.delete_workspace(s.ws_row["id"])
+    assert s.store.traces() == []

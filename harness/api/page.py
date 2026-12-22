@@ -29,7 +29,7 @@ import time
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from harness.agents.main import MAX_PINS
@@ -40,10 +40,11 @@ from harness.model.endpoint import save_values
 from harness.rag import search as rag_search
 from harness.rag.indexer import indexer_for
 from harness.rag.ingest import remove as unindex
-from harness.tools import console, image_gen, registry
+from harness.tools import console, image_gen, registry, tables
 from harness.tools import files as files_tool
 from harness.tools.core import ToolError, file_size, jsonable
 from harness.tools.filetypes import IMAGE, suffix
+from harness.tools.textfile import as_it_was, text_of
 from harness.tools.workspace import AGENT_FILE, WORK, kind_of
 
 router = APIRouter(prefix="/assistant", tags=["assistant"])
@@ -67,14 +68,18 @@ class Named(BaseModel):
     name: str = Field(min_length=1, max_length=80)
 
 
+MAX_MESSAGE = 60_000  # characters a message may have - an article, a long log: about 15,000 tokens, and it stays in the
+#                       chat whole. web/js/app.js says the same before it sends
+
+
 class TextIn(BaseModel):
-    text: str = Field(min_length=1, max_length=8000)
+    text: str = Field(min_length=1, max_length=MAX_MESSAGE)
     files: list[str] = Field(default_factory=list, max_length=20)
     level: str = "low"
 
 
 class AnswerIn(BaseModel):
-    answer: str | None = Field(None, max_length=2000)
+    answer: str | None = Field(None, max_length=MAX_MESSAGE)
 
 
 class PinsIn(BaseModel):
@@ -212,8 +217,12 @@ def delete_workspace(ws_id: str, request: Request) -> Response:
 def _chat(parts, c: dict) -> dict:
     """A chat as the page lists it: its live dot, its waiting card (v1's shape) and its pins (by path)."""
     waiting = parts.main.waiting(c["id"]) or c.get("pending")
+    pins = c.get("pins") or []
+    if pins:  # where the files are now: one that was moved stays pinned
+        ws, _ = parts.workspace(c["workspace"])
+        pins = list(dict.fromkeys(ws.now_at(p) or p for p in pins))
     return {**c, "updated_at": c["updated"], "running": parts.main.running(c["id"]), "queued": parts.main.queued(c["id"]),
-            "pending": card_v1(waiting["card"]) if waiting else None, "pins": c.get("pins") or []}
+            "pending": card_v1(waiting["card"]) if waiting else None, "pins": pins}
 
 
 @router.get("/workspaces/{ws_id}/chats")
@@ -295,7 +304,7 @@ def display(store, chat_id: str, ws) -> list[dict]:
         kind = m["kind"]
         if kind == "user":
             out.append({"role": "user", "text": said(m), "at": m["created"],
-                        "files": [item(ws, p) for p in m.get("attached") or [] if ws.exists(p)]})
+                        "files": [item(ws, now) for now in map(ws.now_at, m.get("attached") or []) if now]})
         elif kind == "steer":
             out.append({"role": "steer", "text": said(m), "at": m["created"]})
         elif kind == "assistant":
@@ -447,6 +456,8 @@ class Turn:
     def translate(self, e: dict) -> tuple[list[tuple[str, dict]], bool]:
         """(the page's events for this bus event, whether the turn's stream ends here)."""
         kind = e.get("type")
+        if not self.started and kind not in ("turn", "error"):
+            return [], False  # the end of an earlier turn - one just stopped - isn't part of this reply
         if kind == "turn":
             if e["state"] == "running":
                 self.started = True
@@ -672,14 +683,27 @@ def clear_working(ws_id: str, request: Request) -> dict:
 
 # the item routes: GET .../items/<path>/<what> - the path may hold slashes (charts/sales.chart.json)
 @router.get("/workspaces/{ws_id}/items/{path:path}/file")
-def item_file(ws_id: str, path: str, request: Request) -> Response:
+def item_file(ws_id: str, path: str, request: Request, text: bool = False) -> Response:
+    """The file as it is - or ``text``: its words for the page to show and edit, whatever its encoding (textfile.py)."""
     ws, _ = _ws(request, ws_id)
     disk = ws.disk_path(_real(ws, path))
+    if text:
+        return _as_text(disk.read_bytes())
     mime = mimetypes.guess_type(disk.name)[0] or "application/octet-stream"
     if path.lower().endswith(".chart.json"):
-        mime = "application/json"
+        from harness.tools import chart_image
+        try:
+            return JSONResponse(chart_image.spec_of(ws, disk.relative_to(ws.files).as_posix()),
+                                headers={"Cache-Control": "no-cache", **SAFE})
+        except ValueError:
+            mime = "application/json"
     picture = suffix(path) in IMAGE
     return FileResponse(disk, media_type=mime, headers={"Cache-Control": "no-cache", **({} if picture else SAFE)})
+
+
+def _as_text(data: bytes) -> Response:
+    return Response(text_of(data).replace("\r\n", "\n"), media_type="text/plain; charset=utf-8",
+                    headers={"Cache-Control": "no-cache", **SAFE})
 
 
 @router.get("/workspaces/{ws_id}/items/{path:path}/preview")
@@ -730,18 +754,16 @@ def item_csv(ws_id: str, path: str, request: Request) -> Response:
 
 @router.get("/workspaces/{ws_id}/items/{path:path}/rows")
 def item_rows(ws_id: str, path: str, request: Request, limit: int = 50) -> dict:
-    import pandas as pd
     ws, _ = _ws(request, ws_id)
     disk = ws.disk_path(_real(ws, path))
     try:
-        ext = disk.suffix.lower()
-        df = (pd.read_parquet(disk) if ext == ".parquet" else pd.read_excel(disk) if ext in (".xlsx", ".xlsm", ".xls")
-              else pd.read_csv(disk, sep=None, engine="python"))
+        df, sheets = tables.read_table(disk), tables.sheets(disk)
     except Exception as exc:  # noqa: BLE001 - not a table pandas reads
         raise HTTPException(422, f"{path} can't be read as a table: {exc}") from exc
     head = df.head(max(1, min(limit, 500)))
     return jsonable({"columns": [str(c) for c in df.columns],
-                     "rows": head.astype(object).where(head.notna(), None).values.tolist(), "total_rows": len(df)})
+                     "rows": head.astype(object).where(head.notna(), None).values.tolist(), "total_rows": len(df),
+                     **({"sheets": sheets} if len(sheets) > 1 else {})})  # an Excel file's: the first is shown
 
 
 @router.get("/workspaces/{ws_id}/items/{path:path}/versions")
@@ -751,7 +773,7 @@ def item_versions(ws_id: str, path: str, request: Request) -> list[dict]:
 
 
 @router.get("/workspaces/{ws_id}/items/{path:path}/versions/{version}")
-def item_version(ws_id: str, path: str, version: str, request: Request) -> Response:
+def item_version(ws_id: str, path: str, version: str, request: Request, text: bool = False) -> Response:
     """An earlier version's content, as the file itself is served (shown in the viewer's Versions, never run)."""
     ws, _ = _ws(request, ws_id)
     real = _real(ws, path)
@@ -759,6 +781,8 @@ def item_version(ws_id: str, path: str, version: str, request: Request) -> Respo
         data = ws.version(real, version)
     except ToolError as exc:
         raise HTTPException(404, exc.message) from exc
+    if text:
+        return _as_text(data)
     mime = mimetypes.guess_type(real)[0] or "application/octet-stream"
     return Response(data, media_type=mime, headers={"Cache-Control": "no-cache", **SAFE})
 
@@ -780,6 +804,8 @@ def item_text(ws_id: str, path: str, body: TextBody, request: Request) -> dict:
     real = _real(ws, path)
     try:
         data = files_tool.render(ws, real, body.text)
+        if data == body.text.encode("utf-8"):  # a text (not a Word file built from it): in the file's own encoding
+            data = as_it_was(ws.read_bytes(real), body.text)  # and line ends
         ws.put(real, data, by="user")
     except ToolError as exc:
         raise HTTPException(422, exc.message) from exc

@@ -28,6 +28,7 @@ import re
 import shutil
 import stat
 import threading
+import time
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
@@ -42,6 +43,7 @@ WORK = "work"
 VERSIONS_KEPT = 10
 MOVES_KEPT = 5  # a moved file's old names kept on it
 MAX_PATH = 150
+REPLACE_TRIES = 5
 BAD_CHARS = re.compile(r'[<>:"|?*\x00-\x1f]')  # not allowed in a Windows file name
 RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
 PATH_RULE = ("a path inside the workspace, like 'report.md' or 'charts/sales.png' - no '..', no part starting "
@@ -52,7 +54,12 @@ def _locked(method):
     @functools.wraps(method)
     def wrapper(self, *args, **kwargs):
         with self._lock:
-            return method(self, *args, **kwargs)
+            try:
+                return method(self, *args, **kwargs)
+            except PermissionError as exc:  # Windows: a file another program has open can't be replaced or deleted
+                name = next((Path(f).name for f in (exc.filename, exc.filename2) if f and not str(f).endswith(".part")), "The file")
+                raise ToolError(f"{name} is open in another program (Excel or Word, for example), so it can't be "
+                                "changed: close it there, then try again.", invalid=False) from exc
     return wrapper
 
 
@@ -94,7 +101,13 @@ class Workspace:
         if known:
             self._keep_version(known)
             path = known
-        _write_atomic(target, data)
+        try:
+            _write_atomic(target, data)
+        except PermissionError:  # not changed: no version to keep, and as read-only as it was
+            if known:
+                self._drop_copy_of(known, target.read_bytes())
+                self._lock_if_protected(known)
+            raise
         entry = self._reg.get(path, {"by": by, "created": _now()})
         entry.update(sha=sha, bytes=len(data), updated=_now(), meta={**entry.get("meta", {}), **(meta or {}), **info})
         self._reg[path] = entry
@@ -130,11 +143,11 @@ class Workspace:
     def delete(self, path: str) -> None:
         """Remove a file and its versions - only ever after the user approved it (the permission layer)."""
         path = self.resolve(path)
-        del self._reg[path]
-        self._save()
         if (self.files / path).exists():
             _writable(self.files / path)
-        (self.files / path).unlink(missing_ok=True)
+        (self.files / path).unlink(missing_ok=True)  # the file first: one that can't go stays listed
+        del self._reg[path]
+        self._save()
         shutil.rmtree(self._versions(path), ignore_errors=True)
 
     @_locked
@@ -165,6 +178,14 @@ class Workspace:
     def exists(self, path: str) -> bool:
         return self._key(path) is not None
 
+    @_locked
+    def now_at(self, path: str) -> str | None:
+        """Where a file is now, by its path or one it had before a move (a pin, an old message's file); None: gone."""
+        want = str(path).casefold()
+        return self._key(path) or max((p for p, e in self._reg.items() if want in map(str.casefold, e.get("was") or [])),
+                                      key=lambda p: self._reg[p].get("updated", ""), default=None)
+
+    @_locked
     def entry(self, path: str) -> dict:
         key = self._key(path)
         if key is None:
@@ -268,6 +289,7 @@ class Workspace:
         names = ", ".join(close or self.paths()[-8:])
         raise ToolError(f"No file '{ref}'. " + (f"Did you mean: {names}?" if close else f"Files here: {names}."))
 
+    @_locked
     def _key(self, path: str) -> str | None:
         want = str(path).replace("\\", "/").strip().strip("/").casefold()
         return next((p for p in self._reg if p.casefold() == want), None)
@@ -383,7 +405,14 @@ def _write_atomic(target: Path, data: bytes) -> None:
     tmp.write_bytes(data)
     if target.exists():
         _writable(target)  # a read-only file (the user's) can't be replaced until it's writable
-    os.replace(tmp, target)
+    for tries_left in range(REPLACE_TRIES - 1, -1, -1):
+        try:
+            return os.replace(tmp, target)
+        except PermissionError:  # a virus scanner holds a new file for a moment; Excel holds one until it is closed
+            if not tries_left:
+                tmp.unlink(missing_ok=True)
+                raise
+            time.sleep(0.1)
 
 
 def _writable(file: Path) -> None:

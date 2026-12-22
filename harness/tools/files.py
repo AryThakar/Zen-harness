@@ -25,9 +25,11 @@ import subprocess
 import tempfile
 from pathlib import Path, PurePosixPath
 
-from . import documents
+from . import documents, tables
 from .core import PAGE_CHARS, Picture, ToolError, model_picture, needs_approval, ok
 from .filetypes import BINARY, CODE, FROM_MARKDOWN, IMAGE, is_document, suffix
+from .tables import read_table
+from .textfile import decode, encode, text_of, windows_lines, with_lines_of
 from .workspace import AGENT_FILE, Workspace, clean_path
 
 MAX_WRITE = 1_000_000
@@ -74,9 +76,8 @@ def read(ws: Workspace, path: str = "", start: int = 1, page: int | None = None)
         return _sheet(ws, path)
     if ext in BINARY:
         return ok({"path": path, "note": f"{path} isn't text ({ext}). A script can open it: run_python."})
-    text = data.decode("utf-8", errors="replace")
     numbered = ext in CODE
-    return _page_lines(path, text.splitlines(), start, numbered)
+    return _page_lines(path, text_of(data).splitlines(), start, numbered)
 
 
 def _page_start(path: str, text_lines: list[str], page: int) -> int:
@@ -174,15 +175,14 @@ def _scanned(path: str, data: bytes, start: int):
 
 
 def _sheet(ws: Workspace, path: str):
-    import pandas as pd
     disk = ws.disk_path(path)
     try:
-        frame = pd.read_parquet(disk) if suffix(path) == ".parquet" else pd.read_excel(disk)
+        frame, sheets = read_table(disk), tables.sheets(disk)
     except Exception as exc:  # noqa: BLE001
         raise ToolError(f"{path} can't be read as a table: {exc}", invalid=False) from exc
     return ok({"path": path, "rows": len(frame), "columns": {str(c): str(t) for c, t in frame.dtypes.items()},
                "first_rows": frame.head(TABLE_ROWS).to_string(max_colwidth=40)[:PAGE_CHARS],
-               "note": "A script reads it all: run_python with pandas."})
+               "note": " ".join(x for x in ("A script reads it all: run_python with pandas.", tables.other_sheets(sheets)) if x)})
 
 
 # ---------------------------------------------------------------- write and edit
@@ -211,19 +211,25 @@ def edit(ws: Workspace, path: str, new_text: str, old_text: str | None = None, s
     path = ws.resolve(path)
     if suffix(path) in FROM_MARKDOWN or suffix(path) in BINARY or suffix(path) in IMAGE:
         raise ToolError(f"{path} isn't edited in place: write its whole new text with write.", field="path")
-    text = ws.read_bytes(path).decode("utf-8", errors="replace")
+    data = ws.read_bytes(path)
+    text, encoding = decode(data)
+    if encode(text, encoding) != data:  # saving it would lose the bytes shown as \ufffd, wherever the change is
+        raise ToolError(f"{path} holds bytes that aren't text, which an edit would damage: change it with run_python, "
+                        "opening it in binary mode - or write it whole again.", field="path", invalid=False)
+    new_text = with_lines_of(text, new_text)  # its line ends, as the file has them (read shows them all alike)
     if old_text is None:
         if start is None or end is None:
             raise ToolError("edit needs old_text (the passage, exactly as in the file) - or start and end, the lines "
                             "to replace as read numbered them.", field="old_text")
         content, changed = _by_lines(path, text, int(start), int(end), new_text)
     else:
-        content, changed = _by_passage(path, text, old_text, new_text), "1 passage"
+        content, changed = _by_passage(path, text, with_lines_of(text, old_text), new_text), "1 passage"
     if is_agent_md(path):
         keeps_users_part(ws, content)
     elif ws.by_user(path):
-        return needs_approval("write", f"Change your file {path} ({changed})?", path=path, content=content)
-    result = save(ws, path, render(ws, path, content), content, f"edited ({changed})", try_it)
+        return needs_approval("write", f"Change your file {path} ({changed})?", path=path, content=content,
+                              encoding=encoding)
+    result = save(ws, path, render(ws, path, content, encoding), content, f"edited ({changed})", try_it)
     if start is not None and old_text is None and result.ok:
         now = content.splitlines()
         last = int(start) - 1 + len(new_text.splitlines())
@@ -252,7 +258,7 @@ def _by_lines(path: str, text: str, start: int, end: int, new: str) -> tuple[str
     lines = text.splitlines(keepends=True)
     if not 1 <= start <= end <= len(lines):
         raise ToolError(f"start and end are lines of {path}: 1 to {len(lines)}, start not after end.", field="start")
-    ending = "\n" if lines[end - 1].endswith("\n") else ""
+    ending = ("\r\n" if windows_lines(text) else "\n") if lines[end - 1].endswith("\n") else ""
     put = new if not new or new.endswith("\n") else new + ending
     return "".join(lines[:start - 1]) + put + "".join(lines[end:]), f"lines {start}-{end}"
 
@@ -287,8 +293,9 @@ def ensure_agent_md(ws: Workspace) -> None:
         ws.put(AGENT_FILE, (AGENT_TEMPLATE + (f"\n{kept}\n" if kept else "")).encode("utf-8"), by="assistant")
 
 
-def render(ws: Workspace, path: str, content: str) -> bytes:
-    """The bytes a file's text becomes: a Word or slide file built from Markdown, else the text itself."""
+def render(ws: Workspace, path: str, content: str, encoding: str = "utf-8") -> bytes:
+    """The bytes a file's text becomes: a Word or slide file built from Markdown, else the text itself (``encoding``:
+    the one an edited file has)."""
     ext = suffix(path)
     if path.casefold() == AGENT_FILE and len(content) > AGENT_MD_CHARS:
         raise ToolError(f"agent.md holds at most {AGENT_MD_CHARS:,} characters (it is in every prompt): keep standing "
@@ -300,7 +307,7 @@ def render(ws: Workspace, path: str, content: str) -> bytes:
         return documents.markdown_docx(content, _picture_for(ws))
     if ext == ".pptx":
         return documents.markdown_pptx(content, _picture_for(ws))
-    return content.encode("utf-8")
+    return encode(content, encoding)
 
 
 def _picture_for(ws: Workspace):

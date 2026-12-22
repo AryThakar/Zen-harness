@@ -187,13 +187,17 @@ function pieCard(a) {
   return el;
 }
 
+// Bars from one baseline; with values below zero the baseline moves in from the left as far as the lowest one needs, and
+// those bars run left from it (2026-12-22: a loss was drawn like a profit, only its number said so)
 function barsCard(title, items, fmt, sub) {
-  const max = Math.max(...items.map(i => Math.abs(i.value) || 0), 1);
+  const values = items.map(i => Number(i.value) || 0);
+  const low = Math.min(0, ...values), span = Math.max(0, ...values) - low || 1;
   const { el, body } = card(title, sub);
-  const visual = h("div", { class: "hbars" }, items.flatMap(i => {
-    const bar = h("i");
-    requestAnimationFrame(() => requestAnimationFrame(() => bar.style.setProperty("--p", Math.max(.006, Math.abs(i.value || 0) / max))));
-    return [h("span", { class: "nm", title: i.label }, i.label), h("div", { class: "lane" }, bar, h("span", { class: "val" }, fmt.full(i.value)))];
+  const visual = h("div", { class: `hbars${low < 0 ? " signed" : ""}`, style: low < 0 ? `--zero: ${(-low / span).toFixed(4)}` : null }, items.flatMap((i, n) => {
+    const bar = h("i"), under = values[n] < 0;
+    requestAnimationFrame(() => requestAnimationFrame(() => bar.style.setProperty("--p", Math.max(.006, Math.abs(values[n]) / span))));
+    return [h("span", { class: "nm", title: i.label }, i.label),
+      h("div", { class: `lane${under ? " under" : ""}` }, bar, h("span", { class: "val" }, fmt.full(i.value)))];
   }));
   body.append(visual);
   addExpand(visual);

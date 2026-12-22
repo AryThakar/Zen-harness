@@ -11,6 +11,7 @@ model ask instead of guess, 3 in 3). So a weak decision is fixed here first, in 
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -28,6 +29,7 @@ class Context:
     visible_since: str | None = None  # this chat's turns from here on are in view (search leaves them out)
     work: str = "work"  # the scratch folder
     set_pin: Callable | None = None  # (path, on) -> the chat's pins: the agent's own pin calls
+    cancel: threading.Event | None = None  # the user's Stop: a running script ends at it
     later: frozenset = frozenset()  # pages this step changes again after this call: tried at their last change
 
     def last_change(self, path: str) -> bool:
@@ -140,7 +142,7 @@ _add(Tool("run_python", (
             input=_d("what a person would type, one line per input() call", **S),
             timeout=_d(f"seconds: {sandbox.TIME[0]} by default, up to {sandbox.TIME[1]} for long work", **I)),
     run=lambda ctx, code=None, file=None, input=None, timeout=None: sandbox.run_python(
-        ctx.ws, code, file=file, input=input, timeout=timeout, work=ctx.work)))
+        ctx.ws, code, file=file, input=input, timeout=timeout, work=ctx.work, cancel=ctx.cancel)))
 
 # ---------------------------------------------------------------- knowledge and the web
 _add(Tool("search_knowledge", (
@@ -255,8 +257,9 @@ def execute(ctx: Context, name: str, arguments: dict | None) -> ToolResult:
     problem = check_arguments(tool, arguments)
     if problem:
         return failed(problem, invalid=True)
+    given = {k: v for k, v in arguments.items() if v is not None}  # null: left out, so the tool's default holds
     try:
-        return tool.run(ctx, **arguments)
+        return tool.run(ctx, **given)
     except ToolError as exc:
         return failed(exc.message, invalid=exc.invalid, **({"field": exc.field} if exc.field else {}))
     except Exception as exc:  # noqa: BLE001 - a tool's own bug: told, not crashed

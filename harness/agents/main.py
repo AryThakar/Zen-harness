@@ -60,6 +60,7 @@ PROMPT = prompts.version(registry.specs())  # this build's prompt version: on ev
 TITLE_CHARS = 60
 TITLE_TOKENS = 40
 NAME_TRIES = 3     # messages a chat may wait for a subject to be named by ("hi" has none)
+STOP_WAIT = 3  # seconds a tool has to end by itself after the user's Stop (a script is killed at it)
 MAX_PINS = 5  # files pinned to a chat: the turn's view (snapshot.BUDGET, 16,000 characters) shared, ~3,200 each
 # The page shows only the reply written after a check (the first one is replaced), so it must be whole (measured
 # 2026-12-05: three rewrites were one-line fixes - "The app flagged ..." - and hid a chapter recap, a menu with its
@@ -97,13 +98,15 @@ class Main:
 
     # ------------------------------------------------------------------ the inbox (what the API calls)
     def send(self, chat_id: str, text: str, level: str | Level = "low", attached: list[str] | None = None) -> None:
-        self._loop(chat_id).put(("user", {"text": text, "level": Level.parse(level).value, "attached": attached or []}))
+        self._loop(chat_id).put(("user", {"text": text, "level": Level.parse(level).value, "attached": attached or [],
+                                          "at": time.monotonic()}))
 
     def steer(self, chat_id: str, text: str, level: str | Level = "low") -> bool:
         """Words the user sent while a turn works: they wait - one message at a time, so the page's chip can show it
         and take it back - and join the turn before its next step; a turn that ends first starts the next one with
         them. False: a message waits already."""
-        return self._loop(chat_id).queue_steer({"text": text, "level": Level.parse(level).value, "attached": []})
+        return self._loop(chat_id).queue_steer({"text": text, "level": Level.parse(level).value, "attached": [],
+                                                "at": time.monotonic()})
 
     def unsteer(self, chat_id: str) -> list[str]:
         """The message waiting to join the turn, taken back by the user: its words (none: it joined already)."""
@@ -119,10 +122,12 @@ class Main:
         self._loop(chat_id).put(("answer", answer))
 
     def stop(self, chat_id: str) -> list[str]:
-        """Stop the turn at its next token. A message waiting to join it goes with it - it was meant for this work,
-        and must not start a turn the user just stopped: its words come back (the page puts them in the box)."""
+        """Stop the turn at its next token, or in the middle of a tool (_run_tool). A message waiting to join it goes
+        with it - it was meant for this work, and must not start a turn the user just stopped: its words come back (the
+        page puts them in the box). One sent after the Stop starts the next turn."""
         loop = self._loop(chat_id)
         kept = loop.unqueue()
+        loop.stopped_at = time.monotonic()
         loop.cancel.set()
         return kept
 
@@ -180,6 +185,8 @@ class Main:
         chat_id, level = state["chat_id"], Level.parse(state["level"])
         chat = self.store.chat(chat_id)
         ws, index = self.open_workspace(chat)
+        if self._loop(chat_id).cancel.is_set():  # before the inbox is read: a message sent after the Stop isn't this turn's
+            raise Cancelled
         self._steer(chat_id, state["turn"])
         model = self._model(chat_id)
         tools = registry.specs()
@@ -253,8 +260,9 @@ class Main:
         chat_id, turn = state["chat_id"], state["turn"]
         chat = self.store.chat(chat_id)
         ws, index = self.open_workspace(chat)
+        cancel = self._loop(chat_id).cancel
         ctx = registry.Context(ws, index, chat_id, _since(self.store, chat_id, chat["window"]),
-                               set_pin=lambda path, on: self.set_pin(chat_id, path, on))
+                               set_pin=lambda path, on: self.set_pin(chat_id, path, on), cancel=cancel)
         writer = get_stream_writer()
         card, pictures = None, []
         calls = self._last(chat_id, "assistant")["tool_calls"]
@@ -266,7 +274,12 @@ class Main:
             tool = registry.TOOLS.get(name)
             writer({"type": "tool", "id": call_id, "name": name, "input": args, "status": "running"})
             started = time.monotonic()
-            if tool is not None and tool.kind == "human" and args:
+            wrong = registry.check_arguments(tool, args) if tool is not None and tool.kind == "human" and args else None
+            if cancel.is_set():
+                result = _stopped()
+            elif wrong:  # (2026-12-22: options given as one text became a button for each letter)
+                result = failed(wrong, invalid=True)
+            elif tool is not None and tool.kind == "human" and args:
                 if card:
                     result = failed("Not asked: one question at a time, and not with approvals waiting - ask again "
                                     "after the answer.")
@@ -275,7 +288,7 @@ class Main:
                             "question": str(args.get("question", "")), "options": list(args.get("options") or [])[:6]}
                     continue
             else:
-                result = permissions.run(ctx, name, args, self._failed.setdefault(turn, {}))
+                result = self._run_tool(ctx, name, args, self._failed.setdefault(turn, {}))
                 if result.status == "needs_approval":
                     if card and card["type"] == "question":
                         result = failed("Not done: a question is waiting - ask for this after the answer.")
@@ -289,9 +302,37 @@ class Main:
             pictures += result.pictures
         if pictures:
             self._store(chat_id, turn, "picture", picture_message(pictures))
+        if cancel.is_set():  # every call gets its result, so the chat stays whole; nothing is asked any more
+            asked = {i["call_id"] for i in (card or {}).get("items", [card] if card else [])}
+            for call in calls:
+                if call["id"] in asked:
+                    self._tool_done(chat_id, turn, call["id"], call["function"]["name"], _stopped(), 0.0, writer)
+            raise Cancelled
         if card:
             self._store(chat_id, turn, "card", {"role": "card", "card": card})
         return {"card": card}
+
+    def _run_tool(self, ctx: registry.Context, name: str, args: dict | None, failed_before: dict) -> ToolResult:
+        """A tool call that the user's Stop ends at once, whatever it is doing: a script is killed (sandbox.py) and says
+        what it had printed; anything else - a page being read, a picture being made - is let go after STOP_WAIT.
+        (2026-12-22: Stop was looked at only between steps, so a script ran on for up to 10 minutes.)"""
+        done, out = threading.Event(), {}
+
+        def work() -> None:
+            try:
+                out["result"] = permissions.run(ctx, name, args, failed_before)
+            except Exception as exc:  # noqa: BLE001 - raised again below, in the turn's own thread
+                out["error"] = exc
+            finally:
+                done.set()
+        threading.Thread(target=work, daemon=True, name=f"tool-{name}").start()
+        while not done.wait(0.05):
+            if ctx.cancel.is_set():
+                done.wait(STOP_WAIT)
+                break
+        if "error" in out:
+            raise out["error"]
+        return out.get("result") or _stopped()
 
     def _human(self, state: TurnState) -> dict:
         """Waits for the user (interrupt); on resume, carries out an approval or returns the answer. Nothing before
@@ -299,6 +340,7 @@ class Main:
         card = state["card"]
         answer = interrupt(card)
         chat_id, turn = state["chat_id"], state["turn"]
+        self._failed.pop(turn, None)  # the user did something: what failed before may work now
         if card["type"] == "approval":
             chat = self.store.chat(chat_id)
             ws, index = self.open_workspace(chat)
@@ -349,6 +391,7 @@ class Main:
     def _steer(self, chat_id: str, turn: str) -> None:
         """Messages the user sent while this turn ran join it here, before the model's next step."""
         for payload in self._loop(chat_id).steers():
+            self._failed.pop(turn, None)  # their words may change what failed ("I put the file in now")
             self._store(chat_id, turn, "steer", {"role": "user", "content": user_content(payload),
                                                  "text": payload["text"], "attached": payload.get("attached") or []})
             self._show_sent(chat_id, turn, self.open_workspace(self.store.chat(chat_id))[0],
@@ -371,6 +414,15 @@ class Main:
         self.bus.publish(chat_id, {"type": "pins", "pins": pins})
         return pins
 
+    def _pins_now(self, chat: dict, ws) -> list[str]:
+        """The chat's pins where their files are now: one that was moved or renamed stays pinned (2026-12-22: it kept
+        the old path, and the pin silently went out of view)."""
+        pins = list(dict.fromkeys(ws.now_at(p) or p for p in chat.get("pins") or []))
+        if pins != (chat.get("pins") or []):
+            self.store.update_chat(chat["id"], pins=pins)
+            self.bus.publish(chat["id"], {"type": "pins", "pins": pins})
+        return pins
+
     def _with_snapshot(self, chat: dict, ws, index, turn: str, history: list[dict]) -> list[dict]:
         """The turn's message with what the pinned files and the files sent with it hold for it (snapshot.py) - made
         once a turn, never stored."""
@@ -378,8 +430,10 @@ class Main:
         if at is None:
             return history
         message = history[at]
+        pins = self._pins_now(chat, ws)  # each step: a file the last one moved keeps its chip in the page
         if turn not in self._snapshots:
-            self._snapshots[turn] = snapshot.build(ws, index, chat.get("pins") or [], message.get("attached") or [],
+            self._snapshots[turn] = snapshot.build(ws, index, pins,
+                                                   [ws.now_at(p) or p for p in message.get("attached") or []],
                                                    str(message.get("text") or message.get("content") or ""))
         view = self._snapshots[turn]
         if not view:
@@ -460,6 +514,7 @@ class _ChatLoop:
         self.inbox: queue.Queue = queue.Queue()
         self.later: list = []  # items that arrived while a turn waited for the user
         self.cancel = threading.Event()
+        self.stopped_at = 0.0  # when the user last pressed Stop
         self.waiting: dict | None = None  # {"turn", "card"} while a turn waits for an answer
         self.active: str | None = None  # the turn working now (from its start to its end, waits included)
         self._busy = threading.Event()
@@ -543,6 +598,8 @@ class _ChatLoop:
 
     def _handle(self, kind: str, payload: dict) -> None:
         main, chat_id = self.main, self.chat_id
+        if payload.get("at", time.monotonic()) >= self.stopped_at:  # a Stop before this isn't for it; one pressed after
+            self.cancel.clear()  # it was sent, though its turn hasn't begun, is
         if self.waiting:
             card = self.waiting["card"]
             if kind == "answer":
@@ -578,7 +635,6 @@ class _ChatLoop:
         main.store.update_chat(chat_id, level=payload["level"],
                                **({"title": payload["text"][:TITLE_CHARS]} if chat["title"] == "New chat" else {}))
         level = payload["level"]
-        self.cancel.clear()
         start: TurnState = {"chat_id": chat_id, "turn": turn, "level": level, "steps": 0, "checked": False,
                             "retry": False, "card": None}
         main._traces[turn] = {"level": level, "started": time.time(), "by": kind, "prompt": PROMPT}
@@ -601,7 +657,8 @@ class _ChatLoop:
             for event in main.graph.stream(value, config, stream_mode="custom"):
                 main.bus.publish(chat_id, event)
         except Cancelled:
-            main._store(chat_id, turn, "check", {"role": "user", "content": "[App] The user stopped this turn."})
+            if main.store.chat(chat_id) is not None:  # deleted while it worked: there is nothing to add to
+                main._store(chat_id, turn, "check", {"role": "user", "content": "[App] The user stopped this turn."})
             return self._end(turn, config, "stopped")
         except ModelError as exc:
             main.bus.publish(chat_id, {"type": "error", "message": str(exc)})
@@ -640,7 +697,8 @@ class _ChatLoop:
                                    "prompt_tokens": live["prompt_tokens"], "prompt_read": live["read"],
                                    "thinking_chars": live["thinking"], "text_chars": live["text"]}
         trace.update(how=how, error=error, seconds=round(time.time() - trace.get("started", time.time()), 2))
-        main.store.add_trace(chat_id, turn, trace)
+        if main.store.chat(chat_id) is not None:  # a chat deleted while its turn worked leaves no trace behind
+            main.store.add_trace(chat_id, turn, trace)
         main._failed.pop(turn, None)
         main._snapshots.pop(turn, None)
         main.saver.delete_thread(config["configurable"]["thread_id"])
@@ -671,6 +729,10 @@ def picture_message(pictures, by: str = "tools") -> dict:
     names = ", ".join(p.label for p in pictures)
     said = f"[Shown by your tools: {names}]" if by == "tools" else f"[Pictures the user sent: {names}]"
     return {"role": "user", "by": by, "content": [{"type": "text", "text": said}, *[p.part() for p in pictures]]}
+
+
+def _stopped() -> ToolResult:
+    return ToolResult("stopped", {"note": "The user stopped the turn before this was done."})
 
 
 def _page_changed(call: dict) -> str | None:

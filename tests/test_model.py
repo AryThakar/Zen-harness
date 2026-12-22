@@ -8,8 +8,8 @@ import time
 import httpx2 as httpx
 import pytest
 
-from harness.model import (Cancelled, ContextTooLong, Endpoint, Level, ModelClient, ModelUnavailable, ScriptedModel,
-                           call, estimate_tokens, load, make_code, parse_code, save, wire)
+from harness.model import (Cancelled, ContextTooLong, Endpoint, Level, ModelClient, ModelError, ModelUnavailable,
+                           ScriptedModel, call, estimate_tokens, load, make_code, parse_code, save, wire)
 
 END = Endpoint("https://notebook.example", "secret")
 
@@ -226,3 +226,13 @@ def test_stop_ends_a_call_the_server_has_gone_silent_on():
     with pytest.raises(Cancelled):  # the next call opens a fresh connection - and Stop ends it the same way
         model.complete([{"role": "user", "content": "q"}])
     server.close()
+
+
+def test_a_reply_that_stops_without_its_end_is_not_a_finished_answer():
+    """The model's program died: what stands between (the notebook's router) closes the stream as if it were done."""
+    half = b"".join(f"data: {json.dumps(c)}\n\n".encode() for c in (chunk({"content": "The three reasons are: first,"}),))
+    with pytest.raises(ModelError, match="stopped in the middle of the answer"):
+        client(Fake(half)).complete([{"role": "user", "content": "hi"}])
+    told = half + b'data: {"error": {"code": 500, "message": "slot crashed", "type": "server_error"}}\n\n'
+    with pytest.raises(ModelError, match="slot crashed"):
+        client(Fake(told)).complete([{"role": "user", "content": "hi"}])

@@ -37,6 +37,7 @@ import numpy as np
 from .embed import Embedder, EmbedderUnavailable
 
 RRF_K = 60
+QUERY_CHARS = 2_000  # of a long message searched for: its start and its end, where the question is
 STOPWORDS = frozenset("""
 a an and are as at be but by can could did do does for from had has have how i if in into is it its
 me my no not of on or our shall should so than that the their them then there these they this to
@@ -68,6 +69,15 @@ CREATE TRIGGER IF NOT EXISTS passages_ad AFTER DELETE ON passages BEGIN
     INSERT INTO passages_fts (passages_fts, rowid, text, title) VALUES ('delete', old.id, old.text, coalesce(old.title, ''));
 END;
 """
+
+
+def short_query(message: str) -> str:
+    """What to search for when the "query" is a long message with a text pasted in: its start and its end (thousands of
+    words match every passage, and the search model reads only so much)."""
+    if len(message) <= QUERY_CHARS:
+        return message
+    half = QUERY_CHARS // 2
+    return f"{message[:half].rsplit(' ', 1)[0]}\n{message[-half:].split(' ', 1)[-1]}"
 
 
 @dataclass
@@ -201,6 +211,7 @@ class SearchIndex:
         """Top k passages from these sources (and only these items' passages, with refs); returns (hits, whether
         meaning was used). Relevance alone picks them; where it ties, the newest and the oldest come first
         (_ends_first)."""
+        query = short_query(query)
         keyword = self._keyword(query, sources, refs)
         meaning, used_meaning = self._meaning(query, sources, refs)
         fused: dict[int, float] = defaultdict(float)

@@ -427,8 +427,16 @@ pre.code { margin: 0; padding: 12px 14px; overflow: auto; font-size: 13px; line-
   transition: width .6s cubic-bezier(.2, .8, .2, 1); }
 .lane .val { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .lane { container-type: inline-size; }
+/* values below zero: the baseline stands where zero is (--zero, the lowest value's share), their bars run left from it
+   with the value beyond the baseline, so a loss never looks like a gain. --room is what the bars share */
+.hbars.signed { --room: calc(100% - 60px); }
+.signed .lane { box-shadow: none; position: relative; }
+.signed .lane::before { content: ""; position: absolute; inset: 0 auto 0 calc(var(--room) * var(--zero)); width: 1px; background: var(--line); }
+.signed .lane i { margin-left: calc(var(--room) * var(--zero)); }
+.signed .lane.under i { margin-left: calc(var(--room) * (var(--zero) - var(--p, 0))); border-radius: 4px 0 0 4px;
+  transition: width .6s cubic-bezier(.2, .8, .2, 1), margin-left .6s cubic-bezier(.2, .8, .2, 1); }
 /* a narrow column (the side panel open beside the chat): the names and values give way, the bar keeps its room */
-@container (max-width: 320px) { .lane i { width: calc((100% - 44px) * var(--p, 0)); } }
+@container (max-width: 320px) { .lane i { width: calc((100% - 44px) * var(--p, 0)); } .signed .lane i { width: calc(var(--room) * var(--p, 0)); } }
 .more { margin-top: 8px; padding: 6px 12px; border-radius: 10px; font-size: 13px; color: var(--muted); }
 .more:hover { background: var(--hover); color: var(--ink); }
 .notes { margin: 10px 0 0; padding-left: 18px; font-size: 13px; color: var(--muted); }
@@ -1690,6 +1698,7 @@ img.fav { object-fit: contain; }
 .answer .chart-spot .hbars { gap: 5px 12px; font-size: 13px; margin-top: 8px; }
 .answer .chart-spot .lane { height: 18px; }
 .answer .chart-spot .lane i { height: 9px; border-radius: 0 3px 3px 0; }
+.answer .chart-spot .lane.under i { border-radius: 3px 0 0 3px; }
 
 /* a page the answer places: a picture of it as it opened, then its title and Open; a file: its card. The picture keeps
    the window's own shape (720 x 450, browser.py), so it shows the page's whole first screen - never cut mid-way */

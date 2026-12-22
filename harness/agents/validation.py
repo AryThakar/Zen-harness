@@ -30,6 +30,24 @@ APP_PLACES = {"weather"}  # placed by name and drawn by the app from a tool's re
 PICTURE_FILE = re.compile(r"\.(?:png|jpe?g|gif|webp|avif|bmp|svg)$", re.I)
 URL = re.compile(r"https?://[^\s\"'<>()\\]+")
 EMPTY = "Your reply was empty: answer the user."
+# code in a reply - a fenced block (one still open too) or `a few words` - is shown as it is: nothing in it is a link
+CODE = re.compile(r"(^ {0,3}(?P<fence>`{3,}|~{3,})[^\n]*(?:\n.*?(?:^ {0,3}(?P=fence)[`~]*[ \t]*$|\Z)|\Z)"
+                  r"|(?<!`)(?P<tick>`+)(?!`)[^\n]*?(?<!`)(?P=tick)(?!`))", re.M | re.S)
+
+
+def outside_code(text: str, change) -> str:
+    """``change`` applied to the reply's words, its code left exactly as written (2026-12-22: ``handlers[name](event)``
+    in an answer's code was taken for a link and became ``handlersname``)."""
+    out, at = [], 0
+    for m in CODE.finditer(text):
+        out += [change(text[at:m.start()]), m.group(0)]
+        at = m.end()
+    return "".join([*out, change(text[at:])])
+
+
+def words(text: str) -> str:
+    """The reply without its code."""
+    return CODE.sub(" ", text)
 
 
 def repair(text: str, *, exists, evidence: list[str], broken: dict[str, str] | None = None) -> tuple[str, list[str]]:
@@ -47,7 +65,7 @@ def repair(text: str, *, exists, evidence: list[str], broken: dict[str, str] | N
             return "" if bang else label
         return m.group(0)
 
-    fixed = LINK.sub(fix, text)
+    fixed = outside_code(text, lambda part: LINK.sub(fix, part))
     placed = placed_paths(fixed)
     for path, why in (broken or {}).items():
         if path in placed:
@@ -55,13 +73,13 @@ def repair(text: str, *, exists, evidence: list[str], broken: dict[str, str] | N
             fixed = fixed.rstrip() + f"\n\n> **Note:** {said} - it may not work yet."
             did.append(f"noted that {path} failed its test")
     if fixed != text:
-        fixed = re.sub(r"\n{3,}", "\n\n", fixed).strip()
+        fixed = outside_code(fixed, lambda part: re.sub(r"\n{3,}", "\n\n", part)).strip()
     return fixed, did
 
 
 def shown_from_web(text: str) -> list[str]:
     """Web addresses the reply shows as pictures or videos (![...](https://...)): display only, from the web."""
-    return list(dict.fromkeys(p for bang, p in PLACED.findall(text) if bang and re.match(r"^https?://", p)))
+    return list(dict.fromkeys(p for bang, p in PLACED.findall(words(text)) if bang and re.match(r"^https?://", p)))
 
 
 def unfound_media(text: str, evidence: list[str]) -> list[str]:
@@ -97,5 +115,5 @@ def still_broken(turn: list[dict]) -> dict[str, str]:
 
 def placed_paths(text: str) -> list[str]:
     """Workspace paths the reply places or links (web addresses aside)."""
-    return list(dict.fromkeys(p for _, p in PLACED.findall(text)
+    return list(dict.fromkeys(p for _, p in PLACED.findall(words(text))
                               if not re.match(r"^(https?:|mailto:|#|data:)", p) and p not in APP_PLACES))

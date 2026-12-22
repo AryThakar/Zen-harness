@@ -71,6 +71,7 @@ export async function* serverEvents(response) {
 }
 
 export const itemUrl = id => `${API}/workspaces/${state.ws.id}/items/${encodeURIComponent(id)}/file`;
+export const textOf = url => `${url}?text=1`;  // a text file's words, whatever its encoding (the file itself: url)
 export const pngUrl = id => `${API}/workspaces/${state.ws.id}/items/${encodeURIComponent(id)}/png`;  // a chart file's picture
 export const csvUrl = id => `${API}/workspaces/${state.ws.id}/items/${encodeURIComponent(id)}/csv`;  // ... and its numbers
 export const rowsUrl = (id, limit = 500) => `/workspaces/${state.ws.id}/items/${encodeURIComponent(id)}/rows?limit=${limit}`;

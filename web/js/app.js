@@ -922,9 +922,14 @@ function replay(messages, chat, keepOpen = false) {  // returns the last reply's
 /* ═══ Talking ═══════════════════════════════════════════════════════════ */
 // Says whether the message was taken (false: refused - nothing to send, the model not ready, one already waiting), so
 // a caller that offered it once can offer it again (2026-12-08: "Ask Zen to fix" hid itself though nothing was sent)
+const MAX_MESSAGE = 60000;  // characters, as the server takes them (api/page.py MAX_MESSAGE)
 async function submit(text) {
   text = text.trim();
   const files = attachedCount();
+  if (text.length > MAX_MESSAGE) {  // said before it goes, with the words still in the box
+    toast(`That's ${text.length.toLocaleString()} characters; a message holds ${MAX_MESSAGE.toLocaleString()}. Put it in a file and attach it.`, true);
+    return false;
+  }
   if (state.busy && !state.pending && text && !files) return steerTurn(text);  // v2: it joins the turn at its next step
   if ((!text && !files) || state.uploading || state.busy && !state.pending) return false;
   if (state.pending) { if (!text) return false; giveAnswer(text); return true; }

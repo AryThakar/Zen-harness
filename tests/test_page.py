@@ -3,12 +3,15 @@
 turn as v1's server events, questions and approvals answered from the message box, steering, and the items."""
 
 import json
+import re
 import threading
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from harness.api.app import Parts, create_app
+from harness.api.page import MAX_MESSAGE
 from harness.model import ScriptedModel, call
 from harness.rag.embed import HashEmbedder
 from harness.store import Store
@@ -222,3 +225,106 @@ def test_a_chart_downloads_as_a_picture_and_as_its_numbers(setup):
     assert png.status_code == 200 and png.content[:4] == b"\x89PNG"
     rows = client.get(f"{base}/csv").text.lstrip("\ufeff").splitlines()
     assert rows[1].startswith("North") and rows[2].startswith("South")
+
+
+# ---------------------------------------------------------------- the review of 2026-12-22
+def test_a_text_is_shown_and_saved_in_its_own_encoding(setup):
+    client, parts, model, ws, chat = setup
+    base = f"/assistant/workspaces/{ws['id']}/items/cafe.csv"
+    files, _ = parts.workspace(ws["id"])
+    files.put("cafe.csv", "city,price\r\nCaf\u00e9,5\r\n".encode("cp1252"), by="user", strict=False)
+    shown = client.get(f"{base}/file?text=1")
+    assert shown.text == "city,price\nCaf\u00e9,5\n" and "utf-8" in shown.headers["content-type"]
+    assert client.get(f"{base}/file").content == "city,price\r\nCaf\u00e9,5\r\n".encode("cp1252")  # the download: as it is
+    assert client.get(f"{base}/rows").json()["rows"] == [["Caf\u00e9", 5]]
+    assert client.put(f"{base}/text", json={"text": shown.text + "Bar,7\n"}).status_code == 200
+    assert files.read_bytes("cafe.csv") == "city,price\r\nCaf\u00e9,5\r\nBar,7\r\n".encode("cp1252")
+    before = client.get(f"{base}/versions").json()[0]["version"]
+    assert client.get(f"{base}/versions/{before}?text=1").text == "city,price\nCaf\u00e9,5\n"
+
+
+def test_a_long_text_can_be_sent_and_the_page_knows_the_limit(setup):
+    client, parts, model, ws, chat = setup
+    model.steps = ["Read."]
+    pasted = "Summarise this. " + "A line of a long article. " * 2000
+    got = events(client, "POST", f"/assistant/chats/{chat['id']}/messages", {"text": pasted})
+    assert got[-1] == ("done", {"answer": "Read."}) and pasted.strip() in model.requests[0]["messages"][-1]["content"]
+    page = (Path(__file__).parents[1] / "web/js/app.js").read_text("utf-8")
+    assert int(re.search(r"const MAX_MESSAGE = (\d+);", page)[1]) == MAX_MESSAGE
+    assert client.post(f"/assistant/chats/{chat['id']}/messages", json={"text": "x" * (MAX_MESSAGE + 1)}).status_code == 422
+
+
+def test_a_moved_file_keeps_its_pin_and_its_place_on_an_old_message(setup):
+    client, parts, model, ws, chat = setup
+    files, _ = parts.workspace(ws["id"])
+    files.put("budget.csv", b"a,b\n1,2\n", by="user")
+    assert client.put(f"/assistant/chats/{chat['id']}/pins", json={"pins": ["budget.csv"]}).status_code == 200
+    model.steps = ["Seen."]
+    events(client, "POST", f"/assistant/chats/{chat['id']}/messages", {"text": "look", "files": ["budget.csv"]})
+    files.move("budget.csv", "2025/budget.csv")
+    listed = client.get(f"/assistant/workspaces/{ws['id']}/chats").json()
+    assert listed[0]["pins"] == ["2025/budget.csv"]
+    replay = client.get(f"/assistant/chats/{chat['id']}/messages").json()["messages"]
+    assert [f["id"] for f in replay[0]["files"]] == ["2025/budget.csv"]
+    assert client.put(f"/assistant/chats/{chat['id']}/pins", json={"pins": []}).json() == {"pins": []}  # unpinned by it too
+
+
+def test_the_end_of_a_stopped_turn_is_not_part_of_the_next_reply():
+    from harness.api.page import Turn
+    turn = Turn(None, "c")
+    assert turn.translate({"type": "tool", "id": "1", "name": "run_python", "status": "stopped"}) == ([], False)
+    assert turn.translate({"type": "turn", "state": "stopped"}) == ([], False)
+    assert turn.translate({"type": "error", "message": "no room"}) == ([("error", {"message": "no room"})], True)
+    turn.translate({"type": "turn", "state": "running"})
+    assert turn.translate({"type": "text", "text": "Hi"}) == ([("text", {"text": "Hi"})], False)
+
+
+def test_a_chart_file_is_served_as_the_page_can_read_it(setup):
+    client, parts, model, ws, chat = setup
+    files, _ = parts.workspace(ws["id"])
+    files.put("charts/a.chart.json", b'{"chart": "line", "title": "t", "x": [1, 2], "y": [NaN, "5"]}')
+    got = client.get(f"/assistant/workspaces/{ws['id']}/items/charts/a.chart.json/file")
+    assert json.loads(got.text, parse_constant=lambda c: pytest.fail(c))["y"] == [None, 5]
+    files.put("charts/b.chart.json", b"[1, 2]")
+    assert client.get(f"/assistant/workspaces/{ws['id']}/items/charts/b.chart.json/file").text == "[1, 2]"
+
+
+def test_a_project_asked_for_twice_at_once_is_opened_once(setup):
+    client, parts, model, ws, chat = setup
+    for _ in range(10):
+        fresh = parts.store.create_workspace("T")["id"]
+        got, go = [], threading.Barrier(4)
+
+        def ask():
+            go.wait()
+            got.append(parts.workspace(fresh)[0])
+        threads = [threading.Thread(target=ask) for _ in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert len(got) == 4 and len({id(w) for w in got}) == 1
+
+
+def test_a_file_that_cannot_be_changed_now_is_said_by_the_page(setup, monkeypatch):
+    client, parts, model, ws, chat = setup
+    files, _ = parts.workspace(ws["id"])
+    files.put("plan.txt", b"one", by="user")
+
+    def held(*a, **k):
+        raise PermissionError(13, "Access is denied", str(files.files / "plan.txt"))
+    monkeypatch.setattr("harness.tools.workspace.os.chmod", held)
+    gone = client.delete(f"/assistant/workspaces/{ws['id']}/items/plan.txt")
+    assert gone.status_code == 409 and "open in another program" in gone.json()["detail"] and files.exists("plan.txt")
+
+
+def test_the_console_ends_a_program_that_prints_without_end(setup, monkeypatch):
+    from harness.tools import console
+    monkeypatch.setattr(console, "MAX_PRINTED", 200_000)
+    _, parts, _, ws, _ = setup
+    files, _ = parts.workspace(ws["id"])
+    files.put("loop.py", b"while True: print('x' * 1000)")
+    session = console.start(files, "loop.py")
+    end = [e for e in session.follow(wait=30) if e][-1]
+    assert end["type"] == "end" and end["stopped"].startswith("stopped after printing")
+    assert sum(len(e["text"]) for e in session.events if e["type"] == "out") <= 200_000

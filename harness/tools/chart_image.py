@@ -14,14 +14,16 @@ from __future__ import annotations
 import io
 import json
 import logging
+import math
 import re
 from pathlib import Path
 
+from .core import jsonable
 from .workspace import Workspace
 
 log = logging.getLogger(__name__)
 SUFFIX = ".chart.json"
-DRAWING = 4  # raised when the drawing changes: every cached picture is drawn again (4: a forecast's colour by what is good)
+DRAWING = 5  # raised when the drawing changes: every cached picture is drawn again (5: a histogram's bars as wide as its bins)
 
 SERIES = ["#5a51c7", "#e07b26", "#1f9e74", "#d9468f", "#1f8fcf", "#d64545"]
 DATA, SOFT, INK, LINE = "#5a51c7", "#8f8f8f", "#1d1d1f", "#e3e3e8"
@@ -33,8 +35,27 @@ def is_chart(name: str) -> bool:
 
 
 def spec_of(ws: Workspace, path: str) -> dict:
-    """A chart file's chart, as the page draws it: its data, named by its path."""
-    return {"type": "chart", **json.loads(ws.read_bytes(path).decode("utf-8")), "id": path}
+    """A chart file's chart, as the page draws it: its data, named by its path. Its values are numbers or gaps, whoever
+    wrote the file: JSON has no NaN (the page couldn't read the file at all), and a number written as text was added up
+    as text - every slice of a pie at 0% (2026-12-22)."""
+    spec = jsonable(json.loads(ws.read_bytes(path).decode("utf-8")))
+    if not isinstance(spec, dict):
+        raise ValueError(f"{path} isn't a chart")
+    for holder in (spec, *(s for s in spec.get("series") or [] if isinstance(s, dict))):
+        for key in ("y", "forecast", "low", "high"):
+            if isinstance(holder.get(key), list):
+                holder[key] = [_number(v) for v in holder[key]]
+    return {"type": "chart", **spec, "id": path}
+
+
+def _number(v):
+    if isinstance(v, str):
+        try:
+            v = float(v.replace(",", ""))
+        except ValueError:
+            return None
+        v = (int(v) if v == int(v) else v) if math.isfinite(v) else None
+    return v
 
 
 def picture_of(ws: Workspace, path: str) -> Path | None:
@@ -171,7 +192,12 @@ def _area(ax, a):
 
 
 def _histogram(ax, a):
-    edges, width = a.get("x") or [], a.get("bin_width") or 1
+    edges = a.get("x") or []
+    try:  # its bins as wide as they are apart
+        width = a.get("bin_width") or min(b - c for b, c in zip(edges[1:], edges))
+    except (TypeError, ValueError):  # one bin, or bins named in words ("20-30")
+        edges, width = list(range(len(edges))), 1
+        _labels(ax, a.get("x") or [])
     if a.get("series"):  # one spread per group, the same bins, drawn over each other
         for i, s in enumerate(a["series"]):
             ax.bar(edges, s["y"], width=width, align="edge", color=SERIES[i % 6], alpha=0.55, label=str(s["name"]),

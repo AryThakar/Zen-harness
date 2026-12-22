@@ -2,6 +2,9 @@
 """Pins, @ and the snapshot: what pinned files and files sent with a message hold for it - with their coordinates -
 attached to that turn only."""
 
+import io
+
+import pandas as pd
 import pytest
 
 from harness.agents import snapshot
@@ -121,3 +124,47 @@ def test_a_chat_pins_at_most_five_files(tmp_path):
         s.main.set_pin(s.chat["id"], f"f{MAX_PINS}.md", True)
     s.main.set_pin(s.chat["id"], "f0.md", False)
     assert len(s.main.set_pin(s.chat["id"], f"f{MAX_PINS}.md", True)) == MAX_PINS
+
+
+def test_a_big_table_says_all_its_rows_and_an_excel_file_its_other_sheets(ws, monkeypatch):
+    monkeypatch.setattr(snapshot, "TABLE_READ", 100)
+    ws.put("big.csv", ("id,name\n" + "\n".join(f"{i},name{i % 5}" for i in range(250))).encode())
+    view = snapshot.build(ws, None, ["big.csv"], [], "show name3")
+    assert "250 rows" in view and "in its first 100 rows" in view
+    book(ws)
+    view = snapshot.build(ws, None, ["book.xlsx"], [], "what is in it?")
+    assert "first sheet, 'Summary'" in view and "'Sales 2025'" in view
+
+
+def book(ws):
+    out = io.BytesIO()
+    with pd.ExcelWriter(out) as w:
+        pd.DataFrame({"note": ["see the next sheet"]}).to_excel(w, sheet_name="Summary", index=False)
+        pd.DataFrame({"region": ["North"], "revenue": [120]}).to_excel(w, sheet_name="Sales 2025", index=False)
+    ws.put("book.xlsx", out.getvalue(), by="user")
+
+
+def test_an_excel_files_other_sheets_are_told_and_found(ws, tmp_path):
+    book(ws)
+    assert "'Sales 2025'" in files.read(ws, "book.xlsx").result["note"]
+    index = SearchIndex(tmp_path / "i.db", HashEmbedder())
+    sync(ws, index)
+    assert index.search("revenue region", ("table",), 1)[0][0].ref == "book.xlsx"
+
+
+def test_a_pinned_file_stays_pinned_when_it_moves(tmp_path):
+    s = Setup(tmp_path, [call("move", path="report.md", to="2026/report.md"), "Moved.", "Still in view."])
+    s.ws.put("report.md", REPORT)
+    s.main.set_pin(s.chat["id"], "report.md", True)
+    s.say("put it in 2026")
+    assert s.store.chat(s.chat["id"])["pins"] == ["2026/report.md"]
+    assert s.main.bus.of(s.chat["id"], "pins")[-1]["pins"] == ["2026/report.md"]  # the page's chip follows at once
+    s.say("how big was the kiwi harvest?")
+    assert "kiwi harvest was 41 tonnes" in str(s.model.requests[-1]["messages"][-1]["content"])
+
+
+def test_a_long_message_is_searched_by_its_start_and_end():
+    from harness.rag.index import QUERY_CHARS, short_query
+    assert short_query("what is the harvest?") == "what is the harvest?"
+    long = short_query("Summarise the harvest: " + "filler words here " * 3000 + " - and what did netting cost?")
+    assert len(long) <= QUERY_CHARS + 1 and long.startswith("Summarise the harvest") and long.endswith("netting cost?")

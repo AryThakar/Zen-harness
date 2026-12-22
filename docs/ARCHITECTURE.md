@@ -28,7 +28,7 @@ harness/
   api/      app.py (the parts wired, the safety middleware), page.py (the one API, /assistant: the page, the launcher, the tests)
 web/        the page
 evals/      decisions, analysis, rag, rag_answers, speed - on the real model, with Wilson intervals
-tests/      236 tests, no model needed (scripted models, fake web services, real Python in the sandbox)
+tests/      274 tests, no model needed (scripted models, fake web services, real Python in the sandbox)
 ```
 
 ## 3. A turn
@@ -43,7 +43,7 @@ the user's message -> the chat's inbox -> a LangGraph graph:
 - **The inbox** (an actor per chat): messages are handled one at a time. A message that arrives while a turn works
   is not held until it ends: it **joins the turn before its next step** (kind `steer`), so a long job can be corrected
   as it runs. One waits at a time - the page shows it above the box and can take it back; Stop gives its words back
-  rather than starting a turn with them; a question keeps it waiting till answered; a turn that ends first starts the
+  rather than starting a turn with them (words sent after the Stop start the next one); a question keeps it waiting till answered; a turn that ends first starts the
   next one with it.
 - **LangGraph does three jobs**: the SQLite checkpointer holds the turn in flight, so a turn paused for the user
   survives a restart; `interrupt()` / `Command(resume=...)` pause it for a question or an approval, in a node of its
@@ -57,7 +57,9 @@ the user's message -> the chat's inbox -> a LangGraph graph:
   time to its first token, the server's prompt-reading time, prompt, cached and output tokens and speed; each tool
   call; what the reply checks put right. The page's "How this answer ran" shows it; the evals read it.
 - **A stalled call ends**: progress streams while the server reads a prompt, so a call silent for 120 s has lost its
-  tunnel and ends; Stop closes a call's connection, so it works even while nothing arrives.
+  tunnel and ends; Stop closes a call's connection, so it works even while nothing arrives. It ends a tool the same
+  way: a running script is killed at it, anything else is let go after 3 s, and every call still gets its result. A
+  reply that ends without the server's reason is not taken for a finished one (the model's program died mid-answer).
 - **One agent, not two.** v2 first had a background worker on a second slot. It was measured and removed: two slots of
   84k halved each agent's room, deciding to delegate failed until three prompt fixes (0/3 to 5/5), every question
   took an extra hop, and the same model did the same analyses alone. Steering kept what the worker gave the user.
@@ -141,8 +143,10 @@ is not tried again in that chat. Page text is data, never instructions.
 ## 8. Guards
 
 - **Before a call**: its arguments against its schema (types, enums, booleans - a string "false" is refused); the same
-  call that already failed this turn is refused with its error (loop detection); delete, download and changing the
-  user's own file return "needs approval" - the human step asks, and on a yes code carries it out.
+  call that already failed this turn is refused with its error (loop detection) until a file changes or the user says
+  something; delete, download and changing the
+  user's own file return "needs approval" - the human step asks, and on a yes code carries it out (what can't be done
+  then - a site that refuses, a file open in Excel - is told to the model, and the turn goes on).
 - **The sandbox** (an audit hook in the script's process): no internet, no programs, nothing outside the workspace,
   a time limit that kills the process tree, a clean environment (no keys). The user's files and `agent.md` are
   read-only twice over: the hook refuses Python's own writers, and the files are read-only on disk for native ones
@@ -173,13 +177,14 @@ media, placed pages as cards.
 | Prompt | 90,000 tokens (slot 168,448) | speed; the rest is the reply's room |
 | Reply room | the slot less the prompt, at least 16,384 | a cut in the middle of thinking breaks the work |
 | Steps a turn | 60 (told from 55) | a safety cap, not a target |
-| Python | 120 s, up to 600 | long fits; the user can stop it |
+| A message | 60,000 characters | an article or a log pasted in; it stays in the chat whole |
+| Python | 120 s, up to 600; 20 MB printed | long fits; the user can stop it |
 | A tool's output | 28,000 characters a page | paged, never cut |
 | Search | 8 passages, 1,500 characters each | ~3,000 tokens |
 | The turn's file view | 16,000 characters | ~4,000 tokens |
 | Pictures in view | 6 newest | ~500-1,500 tokens each |
 | Files | 100 MB | an upload, a download, a file a script makes |
 | Web pages remembered | 30 days | old text mustn't pass as current |
-| Console | 15 minutes, 5 idle | |
+| Console | 15 minutes, 5 idle, 20 million characters printed | |
 | A model call without a byte | 120 s | a healthy call streams progress, then tokens; Stop ends it at once |
 | Versions | 10 a file | the copy before each change; the same bytes keep none |

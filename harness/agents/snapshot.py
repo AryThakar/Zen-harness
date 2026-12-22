@@ -21,12 +21,15 @@ import json
 import re
 
 from harness.rag.index import STOPWORDS
-from harness.tools.filetypes import is_code, is_document, suffix
+from harness.tools import tables
+from harness.tools.filetypes import is_code, is_document
+from harness.tools.textfile import text_of
 from harness.tools.workspace import kind_of
 
 BUDGET = 16_000   # characters, about 4,000 tokens (v1: 6,000 on a 16k slot)
 PASSAGES = 5      # matching passages per document or program
 ROWS = 8          # matching rows per table
+TABLE_READ = 200_000  # rows of a table searched for the message's words
 OUTLINE = 30      # headings or functions listed
 PASSAGE_CHARS = 1_200
 MIN_SHARE = 600   # characters a file's view needs to be worth its room
@@ -75,7 +78,7 @@ def _not_yet(ws, index, path: str) -> str:
     if index is None or index.has(path):
         return ""
     if (ws.entry(path).get("meta") or {}).get("unreadable"):
-        return "  Its text can't be read (a scanned PDF?): read shows its pages as pictures."
+        return "  Its text can't be read (a scanned PDF, whose pages read shows as pictures - or a damaged file)."
     return ("  Still being read in (a large file takes a minute or two): search_knowledge finds its passages soon; "
             "read(path, page=N) works now.")
 
@@ -109,7 +112,7 @@ def _outline(ws, path: str) -> str:
 def _functions(ws, path: str) -> str:
     """A program's functions and classes with their lines."""
     try:
-        text = ws.read_bytes(path).decode("utf-8", errors="replace")
+        text = text_of(ws.read_bytes(path))
     except Exception:  # noqa: BLE001
         return ""
     found = [(m.group(1), text.count("\n", 0, m.start()) + 1) for m in DEF.finditer(text)]
@@ -136,16 +139,11 @@ def _passages(index, source: str, path: str, message: str, head: str) -> str:
 
 def _table(ws, path: str, message: str) -> str:
     """A table's columns, and the rows that hold the message's words - or its first rows, when none does."""
-    import pandas as pd
     disk = ws.disk_path(path)
     try:
-        ext = suffix(path)
-        if ext == ".parquet":
-            df = pd.read_parquet(disk)
-        elif ext in (".xlsx", ".xlsm", ".xls"):
-            df = pd.read_excel(disk)
-        else:
-            df = pd.read_csv(disk, sep=None, engine="python", nrows=200_000)
+        df = tables.read_table(disk, TABLE_READ)
+        total = len(df) if len(df) < TABLE_READ else tables.row_count(disk)
+        more = tables.other_sheets(tables.sheets(disk))
     except Exception:  # noqa: BLE001 - an unreadable table still gets its line
         return ""
     columns = ", ".join(str(c) for c in df.columns[:60]) + (" ..." if len(df.columns) > 60 else "")
@@ -156,12 +154,14 @@ def _table(ws, path: str, message: str) -> str:
         joined = text.fillna("").astype(str).agg(" ".join, axis=1).str.casefold()
         hit = joined.apply(lambda row: any(w in row for w in words))
     if hit is not None and hit.any():
-        rows, label = df[hit.values].head(ROWS), f"Rows matching this message ({min(int(hit.sum()), ROWS)} shown of {int(hit.sum()):,})"
+        rows, label = df[hit.values].head(ROWS), f"Rows matching this message ({min(int(hit.sum()), ROWS)} shown of {int(hit.sum()):,}" \
+            + (f" in its first {TABLE_READ:,} rows)" if total > len(df) else ")")
     else:
-        rows, label = df.head(3), f"Its first rows (3 of {len(df):,})"
+        rows, label = df.head(3), f"Its first rows (3 of {total:,})"
     shown = [" | ".join(f"{c}={_cell(v)}" for c, v in r.items()) for _, r in rows.iterrows()]
     # v1 measured why the label: shown 3 of 400 rows, the model answered "132 passengers survived" (145) with no tool
-    return (f"  {len(df):,} rows; columns: {columns}\n  {label} - a sample to see what the table holds, not its "
+    return (f"  {total:,} rows; columns: {columns}\n" + (f"  {more}\n" if more else "")
+            + f"  {label} - a sample to see what the table holds, not its "
             f"numbers: any count, total or average comes from run_python, which reads every row:\n"
             + "\n".join(f"  - {s}" for s in shown))
 

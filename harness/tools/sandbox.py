@@ -22,7 +22,9 @@ v2 upgrades (05-limits-tools-thinking.md):
   stays as the fallback for native writers the hook can't see, such as pyarrow's).
 - **Time**: 120 s by default, up to 600 for long work (a model fit, a simulation) - the user sees it running and can
   stop it.
-- **Output kept, not cut**: a long printout is saved whole in ``work/`` and shown by its start and its end.
+- **Output kept, not cut**: a long printout is saved whole in ``work/`` and shown by its start and its end. One that
+  never stops (a loop that prints) ends the run at MAX_OUTPUT.
+- **Stop ends it**: the user's Stop kills the script at once (``cancel``); what it had printed and written is kept.
 - ``zen.chart()`` writes a chart file the page draws live in the app's theme; plain matplotlib gets Zen's style.
 """
 
@@ -46,14 +48,17 @@ from pathlib import Path
 from harness.config import settings
 
 from .core import PAGE_CHARS, ToolError, ToolResult, failed, ok
+from .textfile import text_of
 from .workspace import Workspace, version_dir
 
 TIME = (120, 600)  # seconds: (default, most)
 WORK_DIR = "work"
-MAX_CODE = 50_000
+MAX_CODE = 50_000  # characters of code in the call itself (a .py file has no such limit)
+MAX_OUTPUT = 20 * 1024 * 1024  # bytes a run may print
 MAX_NEW_FILES = 50
 MAX_FILE_BYTES = settings.max_upload_mb * 1024 * 1024
 HEAD_TAIL = PAGE_CHARS // 2
+CHECKED = 0.1  # seconds between looks at a run: its time, its output, the user's Stop
 MPL_CACHE = Path(tempfile.gettempdir()) / "zen-harness-matplotlib"
 MPL_NOTICE = re.compile(r"^Matplotlib is building the font cache; this may take a moment\.\r?\n?", re.M)
 LIBRARIES = ("numpy", "pandas", "scipy", "sklearn", "statsmodels", "matplotlib", "seaborn", "sympy", "networkx",
@@ -196,6 +201,60 @@ def path(name):
     raise FileNotFoundError(f"No file {{name!r}} in the workspace.")
 
 _CHARTS = ("line", "area", "bar", "scatter", "histogram", "pie", "forecast")
+_drawn = set()  # the chart files this run made
+
+def _plain(x):
+    # one value as JSON and the page take it: numpy's and pandas' numbers as numbers, a gap (NaN, NaT, NA) as null,
+    # a date as text
+    if x is None or isinstance(x, (bool, int, str)):
+        return x
+    if type(x).__module__.startswith("numpy") and hasattr(x, "item"):
+        x = x.astype("datetime64[us]").item() if x.dtype.kind == "M" else x.item()
+    if type(x).__name__ in ("NaTType", "NAType") or x is None:
+        return None
+    if isinstance(x, (bool, int, str)):
+        return x
+    if hasattr(x, "isoformat"):
+        return str(x)
+    try:
+        x = float(x)
+    except (TypeError, ValueError):
+        return str(x)
+    return x if x - x == 0 else None  # not NaN, not infinite
+
+def _values(v):
+    if type(v).__module__.startswith("numpy") and getattr(v, "dtype", None) is not None and v.dtype.kind == "M":
+        v = v.astype("datetime64[us]")  # as nanoseconds, tolist() gives bare integers
+    return [_plain(x) for x in (v.tolist() if hasattr(v, "tolist") else v)]
+
+def _numbers(v, what):
+    out = []
+    for x in _values(v):
+        if isinstance(x, str):
+            try:
+                x = _plain(float(x.replace(",", "")))
+            except ValueError:
+                raise ValueError(f"{{what}} must be numbers, but it holds {{x!r}}") from None
+        out.append(x)
+    return out
+
+def _chart_file(title):
+    # charts/<title>.chart.json: the same chart made again is that file's new version; another chart - its title differs,
+    # or this run made that one already - gets the next free name, never the other's
+    import itertools, re
+    slug = "-".join(re.findall(r"[a-z0-9]+", title.lower()))[:40].strip("-") or "chart"
+    for n in itertools.count(1):
+        name = f"charts/{{slug}}{{'' if n == 1 else '-' + str(n)}}.chart.json"
+        if name in _drawn:
+            continue
+        try:
+            with _open(name, encoding="utf-8") as f:
+                held = _json.load(f).get("title")
+        except Exception:  # not there, or not a chart
+            held = title
+        if held == title:
+            _drawn.add(name)
+            return name
 
 def chart(type, x, y=None, series=None, title=None, x_label=None, y_label=None, forecast_x=None, forecast=None,
           low=None, high=None, good=None):
@@ -205,12 +264,10 @@ def chart(type, x, y=None, series=None, title=None, x_label=None, y_label=None, 
     good='up' or 'down': which way is good for this number (sales up, costs down) - the app colours the forecast by it.
     Saved as charts/<title>.chart.json; returns its path - place it in your reply with ![caption](that path). Data
     only: the app chooses the colours."""
-    import re as _re
     if type not in _CHARTS:
         raise ValueError(f"chart type must be one of {{', '.join(_CHARTS)}}")
-    tolist = lambda v: v.tolist() if hasattr(v, "tolist") else list(v)
-    spec = {{"chart": type, "title": str(title or y_label or "chart"), "x": tolist(x), "x_label": x_label,
-            "y_label": y_label}}
+    spec = {{"chart": type, "title": str(title or y_label or "chart"),
+            "x": _numbers(x, "x") if type == "scatter" else _values(x), "x_label": x_label, "y_label": y_label}}
     if type == "forecast":
         if y is None or forecast_x is None or forecast is None:
             raise ValueError("a forecast needs x and y (the history) and forecast_x and forecast (what is ahead)")
@@ -218,28 +275,27 @@ def chart(type, x, y=None, series=None, title=None, x_label=None, y_label=None, 
             raise ValueError("give low and high together (the range), or neither")
         if good not in (None, "up", "down"):
             raise ValueError("good is 'up' (more is better: sales) or 'down' (less is better: costs), or left out")
-        spec.update(y=tolist(y), forecast_x=tolist(forecast_x), forecast=tolist(forecast))
+        spec.update(y=_numbers(y, "y"), forecast_x=_values(forecast_x), forecast=_numbers(forecast, "forecast"))
         if good:
             spec["good"] = good
         if low is not None:
-            spec.update(low=tolist(low), high=tolist(high))
+            spec.update(low=_numbers(low, "low"), high=_numbers(high, "high"))
         for name in ("forecast", "low", "high"):
             if name in spec and len(spec[name]) != len(spec["forecast_x"]):
                 raise ValueError(f"forecast_x has {{len(spec['forecast_x'])}} periods but {{name}} has {{len(spec[name])}}")
     elif series is not None:
-        spec["series"] = [{{"name": str(s["name"]), "y": tolist(s["y"])}} for s in series]
+        spec["series"] = [{{"name": str(s["name"]), "y": _numbers(s["y"], f"y of {{s['name']}}")}} for s in series]
     elif y is not None:
-        spec["y"] = tolist(y)
+        spec["y"] = _numbers(y, "y")
     else:
         raise ValueError("chart needs y (the values) or series")
     for s in spec.get("series") or [{{"y": spec.get("y")}}]:
         if len(s["y"]) != len(spec["x"]):
             raise ValueError(f"x has {{len(spec['x'])}} values but y has {{len(s['y'])}}")
-    slug = "-".join(_re.findall(r"[a-z0-9]+", spec["title"].lower()))[:40].strip("-") or "chart"
     _os.makedirs("charts", exist_ok=True)
-    name = f"charts/{{slug}}.chart.json"
+    name = _chart_file(spec["title"])
     with _open(name, "w", encoding="utf-8") as f:
-        _json.dump(spec, f, default=str)
+        _json.dump(spec, f, allow_nan=False)
     return name
 
 _zen = _types.ModuleType("zen", "Zen's two helpers: chart(...) for a themed live chart, path(name) for a file.")
@@ -295,18 +351,19 @@ else:
 
 
 def run_python(ws: Workspace, code: str | None = None, *, file: str | None = None, input: str | None = None,
-               timeout: int | None = None, work: str = "work", protected=()):
+               timeout: int | None = None, work: str = "work", protected=(), cancel: threading.Event | None = None):
     """Run Python - ``code``, or a workspace .py ``file`` - and report what it printed, its errors and the files it
     wrote. ``input``: what a person would type, one line per input() call. ``work``: the scratch folder, where a
-    long printout is saved whole. ``protected``: more paths the script may read but not change."""
+    long printout is saved whole. ``protected``: more paths the script may read but not change. ``cancel``: the user's
+    Stop - the script ends at it."""
     name = None
     if file:
         name = ws.resolve(file)
-        code = ws.read_bytes(name).decode("utf-8", errors="replace")
+        code = text_of(ws.read_bytes(name))
     code = str(code or "")
     if not code.strip():
         raise ToolError("run_python needs code (or file: a .py file in the workspace).", field="code")
-    if len(code) > MAX_CODE:
+    if not name and len(code) > MAX_CODE:
         raise ToolError(f"code is longer than {MAX_CODE:,} characters: write it to a .py file and run the file.",
                         field="code")
     default, most = TIME
@@ -318,17 +375,10 @@ def run_python(ws: Workspace, code: str | None = None, *, file: str | None = Non
     run = _Run(ws.root, work)
     started_wall = time.time()
     started = time.perf_counter()
-    typed = bool(input)
+    typed = (input if input.endswith("\n") else input + "\n").encode("utf-8") if input else b""
     proc = subprocess.Popen(argv, cwd=ws.files, env=_env(run_dir), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             stdin=subprocess.PIPE if typed else subprocess.DEVNULL, **_new_group())
-    timed_out = False
-    try:
-        out, err = proc.communicate(input=(input if input.endswith("\n") else input + "\n").encode("utf-8")
-                                    if typed else None, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        timed_out = True
-        _kill_tree(proc)
-        out, err = proc.communicate()
+    out, err, ended = _until_end(proc, typed, timeout, cancel)
     seconds = round(time.perf_counter() - started, 2)
     others = run.end()
     files, notes = _register(ws, run_dir, before, started_wall, (work, others) if others else None)
@@ -342,7 +392,12 @@ def run_python(ws: Workspace, code: str | None = None, *, file: str | None = Non
     if notes:
         result["not_kept"] = notes
     _cleanup(run_dir)
-    if timed_out:
+    if ended == "stopped":
+        return ToolResult("stopped", {"note": f"The user stopped it after {seconds:.0f} s.", **result}, files)
+    if ended == "printed":
+        return failed(f"Stopped: it printed more than {MAX_OUTPUT // 2 ** 20} MB. Print only what you need to see (a "
+                      "loop may never end), and write long results to a file.", **result)
+    if ended == "time":
         return failed(f"Stopped after {timeout} s (the time limit). Make the script faster or smaller"
                       + (f", or run it with a longer timeout (up to {most} s)." if timeout < most else "."), **result)
     if proc.returncode != 0:
@@ -351,6 +406,53 @@ def run_python(ws: Workspace, code: str | None = None, *, file: str | None = Non
     if "[refused] the internet" in errors:
         result["note"] = NO_INTERNET
     return ok(result, files=files)
+
+
+def _until_end(proc: subprocess.Popen, typed: bytes, timeout: float,
+               cancel: threading.Event | None) -> tuple[bytes, bytes, str | None]:
+    """The run followed to its end: (what it printed, its errors, why it was ended early - "stopped" by the user,
+    "time", or "printed" too much - or None)."""
+    kept: dict[str, list[bytes]] = {"out": [], "err": []}
+    flood = threading.Event()
+    size = 0
+
+    def read(stream, into: list[bytes]) -> None:
+        nonlocal size
+        while chunk := stream.read1(1 << 16):
+            size += len(chunk)
+            if size > MAX_OUTPUT:
+                flood.set()  # read on, kept no more: the script must not wait on a full pipe till it is ended
+            else:
+                into.append(chunk)
+
+    def write() -> None:
+        try:
+            proc.stdin.write(typed)
+            proc.stdin.close()
+        except OSError:  # it ended without reading all of it
+            pass
+
+    threads = [threading.Thread(target=read, args=(proc.stdout, kept["out"]), daemon=True),
+               threading.Thread(target=read, args=(proc.stderr, kept["err"]), daemon=True)]
+    if typed:
+        threads.append(threading.Thread(target=write, daemon=True))
+    for t in threads:
+        t.start()
+    end, why = time.monotonic() + timeout, None
+    while proc.poll() is None:
+        why = ("stopped" if cancel is not None and cancel.is_set() else "printed" if flood.is_set()
+               else "time" if time.monotonic() >= end else None)
+        if why:
+            _kill_tree(proc)
+            proc.wait()
+            break
+        try:
+            proc.wait(CHECKED)
+        except subprocess.TimeoutExpired:
+            pass
+    for t in threads:
+        t.join(timeout=5)  # the pipes close with the process
+    return b"".join(kept["out"]), b"".join(kept["err"]), why or ("printed" if flood.is_set() else None)
 
 
 def start(ws: Workspace, code: str, name: str, run_dir: Path) -> tuple[subprocess.Popen, dict, float]:

@@ -117,6 +117,7 @@ class Store:
     def delete_workspace(self, ws_id: str) -> bool:
         if not self.workspace(ws_id):
             return False
+        self._run("DELETE FROM traces WHERE chat IN (SELECT id FROM chats WHERE workspace = ?)", (ws_id,))
         self._run("DELETE FROM workspaces WHERE id = ?", (ws_id,))
         folder = self.folder(ws_id).resolve()
         if (self.root / "workspaces").resolve() in folder.parents:  # only ever inside the data folder
@@ -155,6 +156,8 @@ class Store:
         self._run(f"UPDATE chats SET {sets} WHERE id = ?", (*fields.values(), chat_id))
 
     def delete_chat(self, chat_id: str) -> bool:
+        """The chat, its messages (the table's own rule) and its traces - what the user asked is in them too."""
+        self._run("DELETE FROM traces WHERE chat = ?", (chat_id,))
         return bool(self._run("DELETE FROM chats WHERE id = ? RETURNING id", (chat_id,)))
 
     # ------------------------------------------------------------------ messages

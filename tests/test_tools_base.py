@@ -3,7 +3,9 @@
 
 import io
 import json
+import sys
 import threading
+import zipfile
 
 import pytest
 from PIL import Image
@@ -495,3 +497,217 @@ def test_a_size_reads_as_people_say_it():
     """A small download isn't offered as "0.0 MB" (2026-12-08: a 1 KB file was)."""
     from harness.tools.core import file_size
     assert [file_size(n) for n in (512, 1100, 5 * 2 ** 20)] == ["512 bytes", "1.1 KB", "5.0 MB"]
+
+
+# ---------------------------------------------------------------- the review of 2026-12-22: files as they really come
+def test_a_passage_is_edited_in_a_file_with_windows_line_ends(ws):
+    ws.put("a.py", b"def f():\r\n    return 1\r\n\r\nprint(f())\r\n")
+    assert files.edit(ws, "a.py", "def f():\n    # two\n    return 2", old_text="def f():\n    return 1").ok
+    assert ws.read_bytes("a.py") == b"def f():\r\n    # two\r\n    return 2\r\n\r\nprint(f())\r\n"
+    assert files.edit(ws, "a.py", "print(f() + 1)\nprint('end')", start=5, end=5).ok
+    assert ws.read_bytes("a.py") == b"def f():\r\n    # two\r\n    return 2\r\n\r\nprint(f() + 1)\r\nprint('end')\r\n"
+    ws.put("b.txt", b"one\ntwo\n")  # a file with plain line ends keeps them
+    assert files.edit(ws, "b.txt", "1\n1.5", old_text="one").ok and ws.read_bytes("b.txt") == b"1\n1.5\ntwo\n"
+
+
+def test_an_edit_keeps_a_files_encoding(ws):
+    ws.put("cafe.csv", "city,price\nCaf\u00e9 d'Or,\u20ac5\nPune,7\n".encode("cp1252"))  # as Excel saves a CSV
+    ws.put("out.txt", "h\u00e9llo\r\nworld\r\n".encode("utf-16"))  # as PowerShell's > writes
+    ws.put("bom.csv", b"\xef\xbb\xbfa,b\n1,2\n")
+    assert "Caf\u00e9 d'Or,\u20ac5" in files.read(ws, "cafe.csv").result["text"]
+    assert files.read(ws, "out.txt").result["text"] == "h\u00e9llo\nworld"
+    assert files.edit(ws, "cafe.csv", "Pune,8", old_text="Pune,7").ok
+    assert ws.read_bytes("cafe.csv").decode("cp1252") == "city,price\nCaf\u00e9 d'Or,\u20ac5\nPune,8\n"
+    assert files.edit(ws, "out.txt", "hi", old_text="world").ok
+    assert ws.read_bytes("out.txt").decode("utf-16") == "h\u00e9llo\r\nhi\r\n"
+    assert files.edit(ws, "bom.csv", "1,3", old_text="1,2").ok and ws.read_bytes("bom.csv") == b"\xef\xbb\xbfa,b\n1,3\n"
+    assert files.edit(ws, "cafe.csv", "Pune,\u20b98", old_text="Pune,8").ok  # a sign the old encoding hasn't: UTF-8
+    assert ws.read_bytes("cafe.csv").decode("utf-8").endswith("Pune,\u20b98\n")
+
+
+def test_an_edit_never_damages_bytes_that_are_not_text(ws):
+    data = "Caf\u00e9, caf\u00e9, caf\u00e9: one\n".encode() + b"\xff two\n"  # UTF-8 with a damaged byte
+    ws.put("log.txt", data)
+    assert "Caf\u00e9" in files.read(ws, "log.txt").result["text"]
+    with pytest.raises(ToolError, match="aren't text"):
+        files.edit(ws, "log.txt", "2", old_text="two")
+    assert ws.read_bytes("log.txt") == data
+
+
+def test_an_approved_edit_of_the_users_file_keeps_its_encoding(ws):
+    from harness.agents import permissions
+    from harness.tools import registry
+    ws.put("cafe.csv", "Caf\u00e9,5\r\n".encode("cp1252"), by="user")
+    asked = files.edit(ws, "cafe.csv", "6", old_text="5")
+    assert asked.status == "needs_approval" and json.loads(json.dumps(asked.approval)) == asked.approval
+    assert permissions.carry_out(registry.Context(ws), asked.approval, True).ok
+    assert ws.read_bytes("cafe.csv") == "Caf\u00e9,6\r\n".encode("cp1252")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows holds a file another program has open")
+def test_a_file_open_in_another_program_is_said_plainly_and_stays_whole(ws):
+    import ctypes
+    ws.put("plan.csv", b"a,b\n1,2\n", by="user")
+    kernel = ctypes.windll.kernel32
+    kernel.CreateFileW.restype = ctypes.c_void_p
+    held = kernel.CreateFileW(str(ws.disk_path("plan.csv")), 0x80000000, 1, None, 3, 0, None)  # as Excel holds it
+    try:
+        for change in (lambda: ws.put("plan.csv", b"new"), lambda: ws.delete("plan.csv"), lambda: ws.move("plan.csv", "b.csv")):
+            with pytest.raises(ToolError, match="plan.csv is open in another program"):
+                change()
+    finally:
+        kernel.CloseHandle(ctypes.c_void_p(held))
+    assert ws.paths() == ["plan.csv"] and ws.read_bytes("plan.csv") == b"a,b\n1,2\n" and ws.versions("plan.csv") == []
+    assert [p.name for p in ws.files.iterdir()] == ["plan.csv"]  # nothing half-written left beside it
+    assert ws.put("plan.csv", b"new") == "plan.csv"
+
+
+def test_a_damaged_file_never_keeps_the_others_out_of_the_index(ws, tmp_path):
+    from docx import Document
+    whole, cut = io.BytesIO(), io.BytesIO()
+    doc = Document()
+    doc.add_paragraph("some words")
+    doc.save(whole)
+    with zipfile.ZipFile(whole) as z, zipfile.ZipFile(cut, "w") as out:
+        for name in z.namelist():
+            out.writestr(name, z.read(name)[:-40] if name == "word/document.xml" else z.read(name))
+    ws.put("a-broken.docx", cut.getvalue(), by="user")
+    ws.put("list.chart.json", b"[1, 2, 3]")
+    ws.put("notes.md", b"The launch code is blue.")
+    ws.put("sales.csv", b"region,amount\nNorth,5\n")
+    index = SearchIndex(tmp_path / "i.db", HashEmbedder())
+    sync(ws, index)
+    assert index.has("notes.md") and index.has("sales.csv") and not index.has("a-broken.docx")
+    assert sync(ws, index) == 0  # marked: not tried again until it changes
+    with pytest.raises(ToolError, match="can't be read: The file is damaged"):
+        files.read(ws, "a-broken.docx")
+    ws.put("a-broken.docx", whole.getvalue())
+    sync(ws, index)
+    assert index.has("a-broken.docx")
+
+
+def test_a_file_that_cannot_be_opened_now_is_indexed_at_the_next_pass(ws, tmp_path, monkeypatch):
+    from harness.rag import ingest
+    ws.put("a.py", b"def launch(): pass")
+    ws.put("b.py", b"def land(): pass")
+    real = ingest._code_passages
+
+    def held(path):
+        if path.name == "a.py":
+            raise PermissionError("held by another program")
+        return real(path)
+    index = SearchIndex(tmp_path / "i.db", HashEmbedder())
+    monkeypatch.setattr(ingest, "_code_passages", held)
+    sync(ws, index)
+    assert index.has("b.py") and not index.has("a.py")
+    monkeypatch.setattr(ingest, "_code_passages", real)
+    sync(ws, index)
+    assert index.has("a.py")
+
+
+# ---------------------------------------------------------------- charts and scripts
+def test_a_charts_values_are_numbers_and_its_gaps_are_gaps(ws):
+    r = run_python(ws, """
+import zen, numpy as np, pandas as pd
+from decimal import Decimal
+zen.chart('line', x=[1, 2, 3, 4], y=[1.5, float('nan'), np.inf, Decimal('2.5')], title='gaps')
+zen.chart('pie', x=['a', 'b'], y=[np.int64(30), np.int64(70)], title='shares')
+d = pd.DataFrame({'day': pd.to_datetime(['2026-01-01', None]), 'v': pd.array([1, None], dtype='Int64')})
+zen.chart('line', x=d.day.values, y=d.v, title='days')
+zen.chart('bar', x=[np.int64(2025)], series=[{'name': 'n', 'y': ['1,200']}], title='text')
+zen.chart('bar', x=['a'], y=['many'], title='words')
+""")
+    assert r.status == "failed" and "y must be numbers, but it holds 'many'" in r.result["errors"]
+    kept = {p: json.loads(ws.read_bytes(p), parse_constant=lambda c: pytest.fail(f"{c} isn't JSON")) for p in r.files}
+    assert kept["charts/gaps.chart.json"]["y"] == [1.5, None, None, 2.5]
+    assert kept["charts/shares.chart.json"]["y"] == [30, 70]
+    assert kept["charts/days.chart.json"]["x"] == ["2026-01-01 00:00:00", None] and kept["charts/days.chart.json"]["y"] == [1, None]
+    assert kept["charts/text.chart.json"]["x"] == [2025] and kept["charts/text.chart.json"]["series"][0]["y"] == [1200]
+
+
+def test_each_chart_keeps_a_file_of_its_own(ws):
+    code = """
+import zen
+long = 'Average monthly sales by region in 2025 '
+for title in (long + 'north', long + 'south', '\u0935\u093f\u0915\u094d\u0930\u0940', '\u0928\u092b\u093e', None, None):
+    print(zen.chart('bar', x=['a'], y=[1], title=title))
+"""
+    first = run_python(ws, code).result["output"].split()
+    assert len(set(first)) == 6 and first[0] == "charts/average-monthly-sales-by-region-in-2025.chart.json"
+    again = run_python(ws, code)  # made again: each its own file's new version, no new files
+    assert again.result["output"].split() == first and len(ws.paths("charts")) == 6
+
+
+def test_a_chart_written_before_is_read_clean_and_drawn(ws):
+    from harness.tools import chart_image
+    ws.put("old.chart.json", b'{"chart": "pie", "title": "t", "x": ["a", "b", "c"], "y": ["30", "1,070", NaN]}')
+    assert chart_image.spec_of(ws, "old.chart.json")["y"] == [30, 1070, None]
+    for x in ([0, 10, 20], [0.0, 0.1, 0.2], ["20-30", "30-40", "40-50"], [5]):  # bins of any width, or named in words
+        assert chart_image.draw({"chart": "histogram", "title": "h", "x": x, "y": [3, 4, 5][:len(x)]})
+
+
+def test_a_script_that_prints_without_end_is_stopped(ws, monkeypatch):
+    from harness.tools import sandbox
+    monkeypatch.setattr(sandbox, "MAX_OUTPUT", 2 * 2 ** 20)
+    r = run_python(ws, "print('begun')\nwhile True: print('x' * 1000)", timeout=60)
+    assert r.status == "failed" and "printed more than 2 MB" in r.result["error"] and r.result["seconds"] < 30
+    assert r.result["output"].startswith("begun")
+
+
+def test_a_long_program_runs_from_its_file(ws):
+    ws.put("long.py", ("x = 1  # a line among many\n" * 3000 + "print(input('name? '))").encode())
+    r = run_python(ws, file="long.py", input="Asha")
+    assert r.ok and "Asha" in r.result["output"]
+
+
+def test_an_argument_given_as_null_is_left_out(ws):
+    from harness.tools import registry
+    r = registry.execute(registry.Context(ws), "run_python", {"code": "print(1)", "timeout": None, "input": None, "file": None})
+    assert r.ok
+    seen = {}
+    tool = registry.TOOLS["weather"]
+    given = registry.Tool(tool.name, tool.description, tool.parameters, run=lambda ctx, place=None, days=0: seen.update(days=days))
+    registry.TOOLS["weather"], kept = given, tool
+    try:
+        registry.execute(registry.Context(ws), "weather", {"place": "Pune", "days": None})
+    finally:
+        registry.TOOLS["weather"] = kept
+    assert seen == {"days": 0}
+
+
+# ---------------------------------------------------------------- Word and slides
+def test_slides_keep_their_numbers_and_show_tables_and_code():
+    from pptx import Presentation
+
+    from harness.tools.documents import markdown_pptx
+    deck = Presentation(io.BytesIO(markdown_pptx(
+        "# Q3 **results**\nThe year so far\n\n# Growth\n-5% vs last year\n3.5 million users\n**Bold** start\n- a bullet\n"
+        "1. numbered\n\n| Region | Sales |\n|---|---|\n| North | **120** |\n\n# Code\n```python\nfor i in x:\n    go(i)\n```\n")))
+    first, growth, code = deck.slides
+    assert first.shapes.title.text == "Q3 results"
+    words = [p.text for s in growth.shapes if s.has_text_frame for p in s.text_frame.paragraphs]
+    assert words == ["Growth", "\u2022 -5% vs last year", "\u2022 3.5 million users", "\u2022 Bold start", "\u2022 a bullet", "\u2022 numbered"]
+    table = next(s.table for s in growth.shapes if getattr(s, "has_table", False) and s.has_table)
+    assert [[c.text for c in r.cells] for r in table.rows] == [["Region", "Sales"], ["North", "120"]]
+    assert [p.text for p in code.shapes[1].text_frame.paragraphs] == ["for i in x:", "    go(i)"]
+    for shape in growth.shapes:
+        assert shape.top + shape.height <= deck.slide_height
+    for slide in deck.slides:  # titles in the middle of the wide slide
+        title = slide.shapes.title
+        assert abs(title.left + title.width / 2 - deck.slide_width / 2) < 9525
+
+
+def test_a_word_document_shows_no_markdown():
+    from docx import Document
+
+    from harness.tools.documents import markdown_docx
+    doc = Document(io.BytesIO(markdown_docx(
+        "# A **bold** head\n\n1. one\n2. two\n\nThen 5 * 3 * 2 = 30, *so* said [the page](https://a.example) and [notes](n.md).\n\n"
+        "1. again\n2. more\n\n> quoted\n\n---\n\n```python\nx = [1]\n\ny = 2\n```\n")))
+    lines = [(p.style.name, p.text) for p in doc.paragraphs]
+    assert lines == [("Heading 1", "A bold head"), ("List Number", "one"), ("List Number", "two"),
+                     ("Normal", "Then 5 * 3 * 2 = 30, so said the page and notes."), ("List Number", "again"),
+                     ("List Number", "more"), ("Quote", "quoted"), ("Normal", "x = [1]\n\ny = 2")]
+    ids = [p._p.pPr.numPr.numId.val for p in doc.paragraphs if p.style.name == "List Number"]
+    assert ids[0] == ids[1] != ids[2] == ids[3]  # the second list counts from 1 again
+    assert "https://a.example" in [r.target_ref for r in doc.part.rels.values()]

@@ -224,6 +224,8 @@ class ModelClient:
                 raise _status_error(exc) from exc
             if isinstance(exc, httpx.HTTPError):  # the connection dropped part way through the stream
                 raise ModelError("The connection to the model dropped in the middle of the answer; try again.") from exc
+            if isinstance(exc, openai.APIError):  # the server's own error, sent in the middle of the stream
+                raise ModelError(f"The model stopped in the middle of the answer ({exc.message}); try again.") from exc
             raise
         finally:
             done.set()
@@ -231,7 +233,7 @@ class ModelClient:
         return reply
 
     def _read(self, stream, on_event: EventCallback | None, started: float | None = None) -> Reply:
-        text, thinking, finish, timings, first = "", "", "stop", {}, None
+        text, thinking, finish, timings, first = "", "", None, {}, None
         partial: dict[int, dict] = {}
         told: dict[int, int] = {}
         for chunk in stream:
@@ -270,6 +272,9 @@ class ModelClient:
                                           "start": call["arguments"][:CALL_START],
                                           "lines": call["arguments"].count("\\n")})  # JSON's \n
                 finish = choice.finish_reason or finish
+        if finish is None:  # a whole reply always ends with its reason: the model's program died, and what stands
+            # between closed the stream as if it were done (2026-12-22: half an answer was shown as a finished one)
+            raise ModelError("The model stopped in the middle of the answer: its program may have ended. Try again.")
         calls = [ToolCall(c["id"] or f"call_{i}_{int(time.time() * 1000)}", c["name"], c["arguments"])
                  for i, c in sorted(partial.items())]
         reply = Reply(text=STRAY_CALL.sub("", text).strip(), thinking=thinking, tool_calls=calls,

@@ -45,3 +45,15 @@ def test_work_whose_test_failed_gets_a_note_not_a_rewrite():
     assert fixed.endswith("> **Note:** game.html fails when used: Uncaught TypeError: x is null (tried in a browser, "
                           "after 'Start') - it may not work yet.") and did == ["noted that game.html failed its test"]
     assert validation.repair("All good.", exists=lambda p: True, evidence=[]) == ("All good.", [])
+
+
+def test_code_in_a_reply_is_left_exactly_as_written():
+    """2026-12-22: handlers[name](event) in an answer's code was taken for a link to a missing file: handlersname."""
+    code = "```js\nhandlers[name](event);\n\n\n\nmatrix[i](x)\n```"
+    text = f"Use [the notes](gone.md):\n\n{code}\n\nAnd `callbacks[key](value)`, or ``a[b](c) ` d``."
+    fixed, did = validation.repair(text, exists=lambda p: False, evidence=[])
+    assert code in fixed and "`callbacks[key](value)`" in fixed and "``a[b](c) ` d``" in fixed
+    assert fixed.startswith("Use the notes:") and len(did) == 1  # the words' own link still put right
+    still_open = "~~~py\nrows[0](x)"
+    assert validation.repair(still_open, exists=lambda p: False, evidence=[]) == (still_open, [])
+    assert validation.placed_paths("`![a](a.png)` and ![b](b.png)") == ["b.png"]

@@ -5,7 +5,7 @@
 // and saved by the user, a Python file run with typed input, its output and the files it made shown below)
 // and uploads (drop, paste or pick), each showing its progress.
 
-import { api, itemUrl, KEYS, pngUrl, rowsUrl, send, state, uploadFile } from "./api.js";
+import { api, itemUrl, KEYS, pngUrl, rowsUrl, send, state, textOf, uploadFile } from "./api.js";
 import { chartCard } from "./charts.js";
 import { consoleEl, consoles, onConsoles } from "./console.js";
 import { diffView } from "./diff.js";
@@ -109,7 +109,8 @@ function htmlFrame(text, title, store = null) {
     if (!wrap.isConnected && wrap.dataset.shown) return removeEventListener("message", kept);
     if (wrap.isConnected) wrap.dataset.shown = "1";
     if (e.source !== frame.contentWindow || !e.data?.zenStore) return;
-    try { localStorage.setItem(pageStore(store), JSON.stringify(e.data.zenStore).slice(0, 200_000)); } catch {}
+    const kept = JSON.stringify(e.data.zenStore);  // past the limit the last whole one stays: a cut one couldn't be read
+    if (kept.length <= 200_000) try { localStorage.setItem(pageStore(store), kept); } catch {}
   });
   // Where the browser refuses full screen (an embedded browser: "Permissions check failed"), the page fills the
   // window instead; the button or Esc puts it back
@@ -197,7 +198,7 @@ export async function openItem(item, from, { page = null, keep = false } = {}) {
     } else if (kind === "chart") {
       fv.chart = await (await fetch(itemUrl(item.id))).json();
     } else {
-      const r = await fetch(itemUrl(item.id));
+      const r = await fetch(kind === "pdf" ? itemUrl(item.id) : textOf(itemUrl(item.id)));
       if (!r.ok) throw new Error("Couldn't open the file");
       if (kind === "pdf") fv.blob = URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: "application/pdf" }));
       else {
@@ -248,7 +249,7 @@ async function readVersion(item, v, ahead = true) {
   const key = v.version;
   if (fv.read.has(key)) return fv.read.get(key);
   if (!versionTextual(item) || (ahead && v.bytes > READ_AHEAD)) return null;
-  const r = await fetch(versionUrl(item.id, key)).catch(() => null);
+  const r = await fetch(textOf(versionUrl(item.id, key))).catch(() => null);
   const text = r?.ok ? await r.text() : null;
   if (text != null && fv.item === item) fv.read.set(key, text);
   return text;
@@ -295,7 +296,7 @@ async function recheck() {
   if (now.updated_at && now.updated_at === fv.stamp) return;
   fv.stamp = now.updated_at;
   if (fv.text != null) {  // a text: what it holds now - unchanged (the user's own save) is left as it is
-    const r = await fetch(itemUrl(was.id)).catch(() => null);
+    const r = await fetch(textOf(itemUrl(was.id))).catch(() => null);
     const text = r?.ok ? await r.text() : null;
     if (text == null || fv.item !== was || text === fv.text) return loadVersions(was);
     if (dirty()) {
@@ -361,7 +362,7 @@ function show() {
   } else if (kind === "table") {
     const t = fv.table;
     body.append(gridView(t.columns, t.rows));
-    status = ["Table", `${count(t.total_rows)} rows`, plural(t.columns.length, "column"), t.rows.length < t.total_rows ? `first ${count(t.rows.length)} shown` : null];
+    status = [t.sheets ? `Sheet “${t.sheets[0]}”, the first of ${t.sheets.length}` : "Table", `${count(t.total_rows)} row${t.total_rows === 1 ? "" : "s"}`, plural(t.columns.length, "column"), t.rows.length < t.total_rows ? `first ${count(t.rows.length)} shown` : null];
   } else if (kind === "chart") {
     body.append(h("div", { class: "chart-view" }, chartCard({ type: "chart", ...fv.chart, id: item.id })));
     status = ["Chart", fv.chart.chart, "drawn live"];
@@ -436,7 +437,7 @@ function versionsPane(item) {
   const bar = h("div", { class: "ver-bar" }, h("div", { class: "ver-seg", role: "group", "aria-label": "Show" }, modes), said);
   const after = v => { const i = fv.versions.indexOf(v); return i > 0 ? fv.versions[i - 1] : null; };  // null: the file now
   const now = () => fv.text != null ? Promise.resolve(fv.text)
-    : fetch(itemUrl(item.id)).then(r => r.ok ? r.text() : null).catch(() => null);
+    : fetch(textOf(itemUrl(item.id))).then(r => r.ok ? r.text() : null).catch(() => null);
   const render = (v, text, next) => {
     if (text == null) { said.textContent = ""; draw(null); return; }
     if (fv.verShow === "changes" && next != null) {

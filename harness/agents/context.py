@@ -81,7 +81,10 @@ def fit(system: list[dict], messages: list[dict], limit: int, count: Count, wind
     current one."""
     starts = turn_starts(messages) or [0]
     current = len(starts) - 1
-    w = replace(window, leaned=min(window.leaned, current), dropped=min(window.dropped, current))
+    w = replace(window, leaned=min(window.leaned, current), dropped=min(window.dropped, current),
+                # the shortening belongs to the turn it was made in - the one whose earlier turns are leaned (2026-12-22:
+                # kept on, it cut every later turn's first results to 3,000 characters, however much room there was)
+                inner=window.inner if window.leaned == current else 0)
 
     def build(leaned: int, dropped: int, inner: int) -> list[dict]:
         out = []

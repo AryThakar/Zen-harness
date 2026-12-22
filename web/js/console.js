@@ -20,6 +20,7 @@ const changed = () => watchers.forEach(fn => fn());
 // item: the Python file ({id, name}); onEnd(files): what it made or changed, once it ends; onClose(): the console was
 // closed (a program still running is stopped first); onFix(text): a program that ended with an error offers "Ask Zen
 // to fix" - text: the message, the error's last lines in it. el.close() closes it as its ✕ does.
+const SHOWN = 300_000;  // characters of output kept on the page: a program that prints on and on would slow it to a halt
 const FIX_CHARS = 1800;  // the end of what went wrong: the traceback's last lines, where the error is
 // attach: {session, seconds} - a program already running (the page reloaded): follow it from its start, not run it
 export function consoleEl(item, { onEnd = () => {}, openFile = null, onClose = () => {}, onFix = null, attach = null } = {}) {
@@ -46,12 +47,22 @@ export function consoleEl(item, { onEnd = () => {}, openFile = null, onClose = (
       h("span", { class: "con-acts" }, fix, stop, again, close)),
     out, form, made);
 
-  let session = null, seen = 0, events = null, tick = null, t0 = 0, ended = false, errs = "", printed = "";
+  let session = null, seen = 0, events = null, tick = null, t0 = 0, ended = false, errs = "", printed = "", shown = 0;
   const write = (text, cls) => {
     const stick = out.scrollHeight - out.scrollTop - out.clientHeight < 24;  // keep to the bottom unless scrolled up
     const last = out.lastChild;
     if (last && last.className === (cls || "") && !cls) last.textContent += text;  // a print keeps to its own run of text
     else out.append(h("span", { class: cls || "" }, text));
+    shown += text.length;
+    if (shown > 1.2 * SHOWN) {  // the oldest goes, a good piece at a time
+      let over = shown - SHOWN;
+      while (over > 0 && out.firstChild) {
+        const first = out.firstChild, n = first.textContent.length;
+        if (n > over) first.textContent = first.textContent.slice(over); else first.remove();
+        over -= n;
+      }
+      shown = out.textContent.length;
+    }
     if (stick) out.scrollTop = out.scrollHeight;
     if (document.activeElement === field) form.scrollIntoView({ block: "nearest" });  // typing: its line stays in view
   };
@@ -92,7 +103,7 @@ export function consoleEl(item, { onEnd = () => {}, openFile = null, onClose = (
     onEnd(files);
   }
   async function start() {
-    ended = false; seen = 0; errs = printed = "";
+    ended = false; seen = shown = 0; errs = printed = "";
     out.replaceChildren(); made.hidden = true; fix.hidden = true;
     el.className = "console running";
     const was = attach ? attach.seconds * 1000 : 0;

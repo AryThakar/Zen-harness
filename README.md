@@ -170,7 +170,7 @@ is kept in `model.env`, git-ignored), make a project and ask.
 .venv/Scripts/python.exe -m pytest
 ```
 
-236 tests, no model needed: the agent and the page's API with scripted models, the tools against fake web
+274 tests, no model needed: the agent and the page's API with scripted models, the tools against fake web
 services, the sandbox and the console with real Python, and the evals' own graders (so a grader's error can't pass
 for the model's). The evals on the real model: `python -m evals.run
 decisions|analysis|rag|rag_answers|speed|all`.

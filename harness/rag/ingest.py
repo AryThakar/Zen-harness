@@ -16,25 +16,29 @@ so an unchanged file costs nothing. What a file becomes in the index:
 
 from __future__ import annotations
 
-import csv
 import io
 import json
+import logging
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from harness.tools import filetypes
+from harness.tools import filetypes, tables
+from harness.tools.textfile import text_of
+from harness.tools.core import ToolError
 from harness.tools.workspace import AGENT_FILE, WORK, Workspace, kind_of
 
 from .chunking import _split_long, chunk
 from .extract import DocumentError, extract
 from .index import PICTURE, TABLE, WEB, Passage, SearchIndex
 
+log = logging.getLogger(__name__)
 DOCUMENT, CODE, CHART = "document", "code", "chart"
 FILE_SOURCES = (DOCUMENT, CODE, CHART, PICTURE, TABLE)
 CODE_LINES = 40
 PICTURE_SIDE = 1024  # a picture is shrunk to this before it is embedded
 WEB_DAYS = 30
 TABLE_EXAMPLES, TABLE_TEXT_COLUMNS = 3, 8
+TABLE_ROWS, TABLE_SHEETS = 200, 20  # rows read for the examples; an Excel file's sheets described
 OUTLINE_KEPT = 60  # headings kept of a document's outline
 
 
@@ -61,7 +65,11 @@ def sync(ws: Workspace, index: SearchIndex, progress=None, vectors: bool = True)
     Each file's text is stored first, without vectors - searchable by keywords at once - and the vectors come after
     (``vectors``: here, at the end; the indexer does it itself, a batch at a time). Before, a document was stored only
     once every passage had its vector (measured 2026-12-05: a 1,923-page PDF, 3,750 passages, was found by nothing
-    for 19 minutes, and the agent read it with Python three times instead, 45-55 s each)."""
+    for 19 minutes, and the agent read it with Python three times instead, 45-55 s each).
+
+    One file never keeps the others out: a damaged one is marked and skipped until it changes, one that can't be opened
+    now (another program holds it) is left for the next pass (2026-12-22: a broken Word file stopped every pass, and
+    nothing sorted after it was found)."""
     expire_web(index)
     model = index.embedder.name if getattr(index.embedder, "images", False) else None
     current = {p: source_of(p) for p in ws.paths() if not scratch(p) and p.casefold() != AGENT_FILE}  # agent.md: always in view
@@ -86,7 +94,10 @@ def sync(ws: Workspace, index: SearchIndex, progress=None, vectors: bool = True)
     for done, (path, source, stamp) in enumerate(todo):
         if progress:
             progress(path, done, len(todo))
-        index_file(ws, index, path, source, stamp)
+        try:
+            index_file(ws, index, path, source, stamp)
+        except (OSError, ToolError) as exc:
+            log.warning("%s is left for the next pass: %s", path, exc)
     if vectors:
         index.reindex()
     return len(todo)
@@ -98,24 +109,35 @@ def scratch(path: str) -> bool:
 
 def index_file(ws: Workspace, index: SearchIndex, path: str, source: str, stamp: str) -> None:
     disk = ws.disk_path(path)
-    if source == DOCUMENT:
-        try:
-            doc = extract(path, disk.read_bytes())
-        except DocumentError:
-            index.remove(DOCUMENT, path)
-            ws.set_meta(path, unreadable=stamp)
-            return
-        passages = [Passage(c.text, c.page, c.section) for c in chunk(doc.blocks)]
-        index.replace(DOCUMENT, path, path, passages, meta=stamp, embed=False)
-        ws.set_meta(path, pages=doc.pages, words=doc.words, passages=len(passages), outline=outline(doc.blocks))
-    elif source == PICTURE:
-        index.add_picture(path, path, path, _picture_bytes(disk), stamp)
-    elif source == CODE:
-        index.replace(CODE, path, path, _code_passages(disk), meta=stamp, embed=False)
-    elif source == CHART:
-        index.replace(CHART, path, path, [Passage(_chart_text(path, disk))], meta=stamp, embed=False)
+    try:
+        content, facts = _content(path, source, disk)
+    except OSError:
+        raise  # not the file's fault: it can't be opened now
+    except Exception as exc:  # noqa: BLE001 - what it holds can't be read: marked, and the others go on
+        if not isinstance(exc, DocumentError):
+            log.warning("%s can't be read into the index", path, exc_info=True)
+        index.remove(source, path)
+        ws.set_meta(path, unreadable=stamp)
+        return
+    if source == PICTURE:
+        index.add_picture(path, path, path, content, stamp)
     else:
-        index.replace(TABLE, path, path, [Passage(_table_text(path, disk))], meta=stamp, embed=False)
+        index.replace(source, path, path, content, meta=stamp, embed=False)
+    if facts:
+        ws.set_meta(path, **facts)
+
+
+def _content(path: str, source: str, disk: Path) -> tuple[list[Passage] | bytes, dict]:
+    """(what the index keeps of a file - its passages, or a picture's bytes - and the facts kept on the file)."""
+    if source == DOCUMENT:
+        doc = extract(path, disk.read_bytes())
+        passages = [Passage(c.text, c.page, c.section) for c in chunk(doc.blocks)]
+        return passages, {"pages": doc.pages, "words": doc.words, "passages": len(passages), "outline": outline(doc.blocks)}
+    if source == PICTURE:
+        return _picture_bytes(disk), {}
+    if source == CODE:
+        return _code_passages(disk), {}
+    return [Passage(_chart_text(path, disk) if source == CHART else _table_text(path, disk))], {}
 
 
 def outline(blocks) -> list[list]:
@@ -151,30 +173,34 @@ def expire_web(index: SearchIndex, now: datetime | None = None) -> int:
 
 
 def _code_passages(path: Path) -> list[Passage]:
-    try:
-        lines = path.read_text("utf-8", errors="replace").splitlines()
-    except OSError:
-        return []
+    lines = text_of(path.read_bytes()).splitlines()
     return [Passage("\n".join(lines[i:i + CODE_LINES]), section=f"lines {i + 1}-{min(i + CODE_LINES, len(lines))}")
             for i in range(0, len(lines), CODE_LINES)]
 
 
 def _table_text(name: str, path: Path) -> str:
-    """A table in the words a question would use: its name, its columns and a few values of its text columns."""
-    lines = [f"{name}: a table."]
+    """A table in the words a question would use: its name, its columns and a few values of its text columns - each
+    sheet's, for an Excel file."""
     try:
-        if path.suffix.lower() in (".csv", ".tsv", ".txt"):
-            raw = path.read_bytes()[:200_000].decode("utf-8", errors="replace")
-            dialect = csv.Sniffer().sniff(raw[:5_000], delimiters=",;\t|") if raw.strip() else csv.excel
-            rows = list(csv.reader(io.StringIO(raw), dialect))[:200]
-            header, body = (rows[0], rows[1:]) if rows else ([], [])
-        else:
-            import pandas as pd
-            frame = pd.read_excel(path, nrows=200) if path.suffix.lower() != ".parquet" else pd.read_parquet(path).head(200)
-            header, body = [str(c) for c in frame.columns], frame.astype(str).values.tolist()
+        sheets = tables.sheets(path)
+        if len(sheets) < 2:
+            return "\n".join([f"{name}: a table.", *_columns_text(tables.read_table(path, TABLE_ROWS))])
+        import pandas as pd
+        lines = [f"{name}: a table with {len(sheets)} sheets."]
+        for sheet, frame in pd.read_excel(path, sheet_name=sheets[:TABLE_SHEETS], nrows=TABLE_ROWS).items():
+            lines += [f"Sheet '{sheet}'.", *_columns_text(frame)]
+        return "\n".join(lines)
+    except OSError:
+        raise
     except Exception:  # noqa: BLE001 - an unreadable table is still found by its name
-        return lines[0]
-    lines.append("Columns: " + ", ".join(header[:80]) + (" ..." if len(header) > 80 else "") + ".")
+        return f"{name}: a table."
+
+
+def _columns_text(frame) -> list[str]:
+    header, body = [str(c) for c in frame.columns], frame.astype(object).where(frame.notna(), "").astype(str).values.tolist()
+    if not header:
+        return []
+    lines = ["Columns: " + ", ".join(header[:80]) + (" ..." if len(header) > 80 else "") + "."]
     shown = []
     for i, column in enumerate(header):
         values = list(dict.fromkeys(r[i] for r in body if i < len(r) and r[i] and not _number(r[i])))[:TABLE_EXAMPLES]
@@ -184,13 +210,15 @@ def _table_text(name: str, path: Path) -> str:
             break
     if shown:
         lines.append("Examples - " + "; ".join(shown) + ".")
-    return "\n".join(lines)
+    return lines
 
 
 def _chart_text(name: str, path: Path) -> str:
     try:
         spec = json.loads(path.read_text("utf-8"))
-    except (OSError, ValueError):
+    except ValueError:
+        return name
+    if not isinstance(spec, dict):
         return name
     parts = [str(spec.get("title") or name), f"a {spec.get('chart', '')} chart"]
     parts += [str(spec[k]) for k in ("x_label", "y_label") if spec.get(k)]
@@ -211,7 +239,7 @@ def _picture_bytes(path: Path) -> bytes:
             im.save(out, "PNG")
             return out.getvalue()
     except (OSError, ValueError, Image.DecompressionBombError):
-        return path.read_bytes()
+        return path.read_bytes()  # (raises again when the file itself can't be opened)
 
 
 def _number(text: str) -> bool:

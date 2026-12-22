@@ -5,7 +5,8 @@
                step asks the user with a card; on a yes the action is carried out here, by code - the model never
                does it itself, and anything but a yes is a no
     loops      the same call with the same arguments, already failed in this turn, is refused with the
-               earlier error (loop detection)
+               earlier error (loop detection) - until something it may depend on changes: a file, or a word from
+               the user (agents/main.py)
 
 Human in the loop (approvals and questions) and sandboxing are guardrails by architecture, not by prompt.
 """
@@ -17,7 +18,7 @@ import json
 from harness.rag import ingest
 from harness.rag.indexer import indexer_for
 from harness.tools import files, registry, web
-from harness.tools.core import ToolResult, failed, ok
+from harness.tools.core import ToolError, ToolResult, failed, ok
 
 
 def guard(ctx: registry.Context, name: str, arguments: dict | None, failed_before: dict[str, str]) -> ToolResult | None:
@@ -35,6 +36,8 @@ def run(ctx: registry.Context, name: str, arguments: dict | None, failed_before:
     if refused is not None:
         return refused
     result = registry.execute(ctx, name, arguments)
+    if result.ok and result.files:  # a file changed: what failed may work now (2026-12-22: a script that failed and was
+        failed_before.clear()  # then fixed with edit couldn't be run again - "this exact call already failed")
     if result.status in ("failed", "invalid"):
         failed_before[call_key(name, arguments)] = str(result.result.get("error", ""))[:300]
     if result.files and ctx.index is not None:
@@ -43,14 +46,25 @@ def run(ctx: registry.Context, name: str, arguments: dict | None, failed_before:
 
 
 def carry_out(ctx: registry.Context, approval: dict, approved: bool) -> ToolResult:
-    """The action the user approved (or not). Only "yes" carries it out."""
+    """The action the user approved (or not). Only "yes" carries it out; one that can't be done is told to the model
+    as any tool's failure is, and the turn goes on (2026-12-22: a download the site refused, or a file open in Excel,
+    ended the whole reply)."""
     if not approved:
         return ok({"done": "nothing", "note": f"The user said no: {approval['summary']} was not done."})
+    try:
+        return _carry_out(ctx, approval)
+    except ToolError as exc:
+        return failed(f"The user approved it, but it couldn't be done: {exc.message}")
+    except Exception as exc:  # noqa: BLE001 - told, not crashed (registry.execute's rule)
+        return failed(f"The user approved it, but it failed unexpectedly: {type(exc).__name__}: {exc}")
+
+
+def _carry_out(ctx: registry.Context, approval: dict) -> ToolResult:
     action = approval["action"]
     if action == "write":
         path = approval["path"]
-        result = files.save(ctx.ws, path, files.render(ctx.ws, path, approval["content"]), approval["content"],
-                            "changed with the user's approval")
+        result = files.save(ctx.ws, path, files.render(ctx.ws, path, approval["content"], approval.get("encoding", "utf-8")),
+                            approval["content"], "changed with the user's approval")
     elif action == "delete":
         ctx.ws.delete(approval["path"])
         if ctx.index is not None:

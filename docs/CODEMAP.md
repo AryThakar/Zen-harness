@@ -31,13 +31,14 @@ interviewer would ask about, and what the review found - each finding with what 
 
 | Part | Lines |
 |---|---|
-| Backend `harness/` | 9,478 - tools 4,695 · agents 1,513 · rag 1,373 · api 1,061 · model 578 · store 195 · config 51 |
+| Backend `harness/` | 10,124 - tools 5,158 · agents 1,611 · rag 1,415 · api 1,096 · model 583 · store 198 · config 51 |
 | Frontend `web/` | 7,273 - JS 5,242 · CSS 1,815 · HTML 216 (+ `web/vendor/`: 7 libraries, 6.1 MB, from npm) |
 | Desktop launcher | 1,289 (C# + build scripts) |
 | Kaggle notebook | 331 (code cells) |
-| Tests / evals | 3,346 (236 tests) / 1,047 |
+| Tests / evals | 3,878 (274 tests) / 1,047 |
 
-Physical lines, comments included (the code is heavily commented: "measured on ..." notes); counted 2026-12-09.
+Physical lines, comments included (the code is heavily commented: "measured on ..." notes); counted 2026-12-22
+(the page, the launcher and the notebook: 2026-12-09).
 
 ## 3. Layer by layer
 
@@ -71,7 +72,8 @@ Physical lines, comments included (the code is heavily commented: "measured on .
 - `snapshot.py` - **pinned and @ files**: each turn, what in them matches the message (a document's outline with
   pages and matching passages, a program's functions, a table's columns and matching rows - labelled "a sample, not
   its numbers"), within 16,000 characters, never stored.
-- `permissions.py` - one layer before every tool: loop detection (the same failed call refused), approvals
+- `permissions.py` - one layer before every tool: loop detection (the same failed call refused, until a file
+  changes or the user says something), approvals
   (delete, download, changing the user's file) carried out **by code** on a yes. `validation.py` - the reply put right
   in place without a model call (unfound web media out, missing file links as text, a broken page noted); an empty
   reply retried once. `prompts.py` - the system prompt, including the answer-style guide. `events.py` - the bus.
@@ -93,6 +95,9 @@ Physical lines, comments included (the code is heavily commented: "measured on .
 - `weather.py`, `image_gen.py`, `chart_image.py`, `console.py` (a Python file run with the user at the keyboard).
 - `filetypes.py` - what kind of file a name is (table, document, picture, page, code), one definition for every part
   of the app: uploads, downloads, the reader, the index, the file panel.
+- `textfile.py` - text as it really comes: UTF-8, Excel's Windows code page, PowerShell's UTF-16, Windows line ends;
+  a change is saved the way the file was. `tables.py` - one table reader (CSV of any delimiter and encoding, Excel with
+  its sheets' names, Parquet) for the read tool, the pinned file's view, the file panel and the index.
 
 ### RAG (`harness/rag`, 1,373)
 - `extract.py` - PDF, Word, PowerPoint, text, Markdown → blocks with page and heading. `chunking.py` - ~250-word
@@ -232,7 +237,8 @@ that pass's failures were the checking script's own.
     and every later start found the old server still answering (with the old code). Now a job object ends it with the
     launcher, and a start stops a leftover first (tested by force-killing the launcher).
 19. ~~**Line numbers doubled in the console**~~ - a script saved with Windows line ends was written in text mode
-    ("
+    ("
+
 "), so an error on line 6 was reported on line 11, and "Ask Zen to fix" sent the wrong line.
 20. ~~**A 1 KB download offered as "0.0 MB"**~~ - one size helper for the card and the question.
 21. ~~**A laptop's touchpad couldn't zoom the PDF or a picture**~~ - WebView2 dropped pinches (measured: 0 events);
@@ -245,7 +251,31 @@ that pass's failures were the checking script's own.
 24. From the UI stress test (17 answer shapes at 7 window setups): whole pictures, galleries that fit, readable
     diagrams, light-theme contrast, forecasts coloured by what is good for that number.
 
+### Found by a full read of the code - done 2026-12-22, each proved by a script first, then fixed with a test
+25. ~~**A script that failed couldn't run again after its fix**~~ - loop detection remembered the call for the whole
+    turn; now a changed file or the user's words clear it.
+26. ~~**Stop left a running script going**~~ (up to 10 minutes), and a message sent meanwhile joined the stopped turn and
+    was never answered. Now every tool ends at the Stop, and the message starts the next turn.
+27. ~~**The link check changed code in an answer**~~ - `handlers[name](event)` became `handlersname`; code is left alone.
+28. ~~**One damaged Word file kept a whole project out of the search**~~ - it is marked and skipped; the others go on.
+29. ~~**One long turn shortened every later turn's results**~~ - the shortening ends with its turn.
+30. ~~**Half an answer passed for a whole one**~~ when the model's program died behind the notebook's router.
+31. ~~**An approved action that failed ended the reply**~~ - now the model hears why and goes on.
+32. ~~**Charts**~~: a missing value made the file unreadable to the page, numpy integers were saved as text (a pie's
+    slices all 0%), a loss was drawn like a gain, and titles alike in their first 40 letters - or not in Latin letters -
+    shared one file.
+33. ~~**Slides and Word files**~~: "3.5 million" lost its "3.", "-5%" its minus; tables, code, quotes and links came out
+    as Markdown; a second numbered list counted on from the first; titles stood left of the middle.
+34. ~~**Editing files made on Windows**~~: a passage of several lines was never found, and "Café" from Excel was saved
+    damaged. Encodings and line ends are kept.
+35. Also: messages up to 60,000 characters (8,000 before), a moved file keeps its pin, an Excel file's other sheets are
+    named and searchable, a big table's true row count, a print without end is stopped (it held 1.4 GB in 5 s), a file
+    open in Excel is said plainly, a deleted chat leaves no trace behind, a project is opened once.
+
 ### Verified
+- The fixes of 2026-12-22 on the real page, with a stand-in for the model's server that speaks its HTTP (streams, tool
+  calls, a death in the middle of an answer): ten scenes, played in a browser; the slides and the Word file opened in
+  Office. Not on the real model: no prompt or tool description changed (`p-a94c9f5b89` still).
 - The tools and the agent on the real model: the eval run of 2026-12-06 ([EVALS.md](EVALS.md)), every report tied to
   prompt version `p-fb159d38f9`. v1's search re-ranking figure (its script not here) is not quoted; v2 measures its
   own: hybrid vs keywords on the same index.

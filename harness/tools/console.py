@@ -5,7 +5,7 @@ its input(). The same sandbox as a run (sandbox.start: the audit hook, the clean
 the user from the file in the file panel.
 
 A session ends when the program does, when the user stops it, or at a limit: MAX_SECONDS in all, IDLE_SECONDS with
-nothing typed. One session per file at a time (starting it again ends the one before). What it wrote is registered
+nothing typed, MAX_PRINTED characters printed (a loop that never stops). One session per file at a time (starting it again ends the one before). What it wrote is registered
 like a run's files, and the session as it went is kept on the file (meta "console"), so Zen can read it when asked
 ("what did I score?").
 """
@@ -22,11 +22,13 @@ from dataclasses import dataclass, field
 from . import sandbox
 from .core import ToolError
 from .filetypes import suffix
+from .textfile import text_of
 from .workspace import Workspace
 
 MAX_SECONDS = 15 * 60  # a session ends after this, typed or not
 IDLE_SECONDS = 5 * 60  # ... or after this long with nothing typed
 MAX_LINE = 2_000  # characters a typed line may have
+MAX_PRINTED = 20_000_000  # characters a session may print: they are kept while it runs, for a page that reconnects
 KEPT = 4_000  # characters of the session kept on the file (its end, when longer)
 PROMPT = "› "  # how a typed line shows in the kept session
 
@@ -44,6 +46,7 @@ class Session:
     typed_at: float = 0.0
     events: list[dict] = field(default_factory=list)  # out, err, in, end - in order; a page that reconnects replays them
     ended: dict | None = None
+    printed: int = 0
     stopped: str | None = None  # why it ended before the program did (a Stop, a limit)
     _said: threading.Condition = field(default_factory=threading.Condition)
 
@@ -107,7 +110,8 @@ class Session:
             text = (text[:-1] if held else text).replace("\r\n", "\n")
             if kind == "err":
                 text = sandbox.own_errors(text, self.ws, self.run_dir)
-            if text:
+            self.printed += len(text)
+            if text and self.printed <= MAX_PRINTED:  # past it: read on, so the program isn't stuck till it is ended
                 self._add({"type": kind, "text": text})
         rest = decode.decode(b"", final=True)
         if rest:
@@ -122,6 +126,9 @@ class Session:
                 sandbox.stop(self.proc)
             elif now - self.typed_at > IDLE_SECONDS:
                 self.stopped = f"stopped after {IDLE_SECONDS // 60} minutes with nothing typed"
+                sandbox.stop(self.proc)
+            elif self.printed > MAX_PRINTED:
+                self.stopped = f"stopped after printing {MAX_PRINTED // 1_000_000} million characters"
                 sandbox.stop(self.proc)
             time.sleep(0.2)
         for p in pumps:
@@ -156,7 +163,7 @@ def start(ws: Workspace, path: str) -> Session:
     path = ws.resolve(path)
     if suffix(path) != ".py":
         raise ToolError(f"{path} isn't Python: only a Python file runs in the console.", field="path")
-    code = ws.read_bytes(path).decode("utf-8", errors="replace")
+    code = text_of(ws.read_bytes(path))
     if not code.strip():
         raise ToolError(f"{path} is empty.", field="path")
     with _guard:

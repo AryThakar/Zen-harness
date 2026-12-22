@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import PurePath
 
 from harness.tools.filetypes import DOCUMENT as KINDS  # noqa: E402 - the one definition of a document
+from harness.tools.textfile import text_of
 
 
 class DocumentError(ValueError):
@@ -49,6 +50,17 @@ def kind_of(filename: str) -> str:
 
 
 def extract(filename: str, data: bytes) -> Extracted:
+    """A document's text, in blocks; DocumentError - whatever is wrong with the file - when it can't be read."""
+    try:
+        return _extract(filename, data)
+    except DocumentError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - a damaged file fails in as many ways as its reader has parts (2026-12-22:
+        # one broken Word file raised lxml's own error, and no file after it was ever indexed)
+        raise DocumentError(f"The file is damaged or not what its name says ({type(exc).__name__}).") from exc
+
+
+def _extract(filename: str, data: bytes) -> Extracted:
     kind = kind_of(filename)  # any size: it is read into passages (uploads have their limit: ZEN_MAX_UPLOAD_MB)
     if not data:
         raise DocumentError("The file is empty.")
@@ -60,7 +72,7 @@ def extract(filename: str, data: bytes) -> Extracted:
     elif kind == "pptx":
         result = _pptx(data, stem)
     else:
-        result = _text(_decode(data), stem, markdown=kind == "md")
+        result = _text(text_of(data), stem, markdown=kind == "md")
     result.blocks = [b for b in result.blocks if b.text]
     if not result.blocks:
         hint = " It may be a scanned PDF (images of pages); text recognition isn't supported." if kind == "pdf" else ""
@@ -202,15 +214,6 @@ def _text(text: str, stem: str, markdown: bool) -> Extracted:
 
 
 # --- helpers ---------------------------------------------------------------------
-
-def _decode(data: bytes) -> str:
-    for encoding in ("utf-8-sig", "cp1252"):
-        try:
-            return data.decode(encoding)
-        except UnicodeDecodeError:
-            continue
-    return data.decode("utf-8", errors="replace")
-
 
 def _paragraphs(text: str) -> list[str]:
     """Split on blank lines; inside a paragraph, join the lines a PDF wraps."""

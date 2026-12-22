@@ -66,7 +66,7 @@ def model_picture(data: bytes, label: str, side: int = MODEL_SIDE) -> tuple[Pict
 
 @dataclass
 class ToolResult:
-    status: str  # ok | partial | failed | invalid | needs_approval
+    status: str  # ok | partial | failed | invalid | needs_approval | stopped (by the user)
     result: dict = field(default_factory=dict)  # the model's JSON (beside status)
     files: list[str] = field(default_factory=list)  # paths made or changed - checked when a reply places them
     pictures: list[Picture] = field(default_factory=list)

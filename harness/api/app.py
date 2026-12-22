@@ -33,6 +33,7 @@ from harness.rag.index import SearchIndex
 from harness.rag.indexer import indexer_for, indexer_of
 from harness.store import Store
 from harness.tools import files as files_tool
+from harness.tools.core import ToolError
 from harness.tools.workspace import Workspace
 
 # Scripts as scripts, whatever this Windows says: its file-type table (the registry, which Python's mimetypes reads)
@@ -96,6 +97,7 @@ class Parts:
     def __init__(self, store: Store, model_for, embedder_for=None, checkpoints: str | Path | None = None):
         self.store, self.bus = store, EventBus()
         self._workspaces: dict[str, tuple[Workspace, SearchIndex]] = {}
+        self._opening = threading.Lock()  # a project is opened once: two copies would each keep a file list of their own
         self._embedder_for = embedder_for or (lambda: None)
         self.main = Main(store, self.open_workspace, model_for, self.bus, checkpoints=checkpoints)
         self.indexes: list[SearchIndex] = []
@@ -104,15 +106,16 @@ class Parts:
         return self.workspace(chat["workspace"])
 
     def workspace(self, ws_id: str) -> tuple[Workspace, SearchIndex]:
-        if ws_id not in self._workspaces:
-            folder = self.store.folder(ws_id)
-            ws = Workspace(folder)
-            files_tool.ensure_agent_md(ws)  # the project's memory, in the drawer's Memory section from the start
-            index = SearchIndex(folder / "index.db", self._embedder_for())
-            self.indexes.append(index)
-            indexer_for(ws, index).request()  # in the background: opening a workspace never waits on it
-            self._workspaces[ws_id] = (ws, index)
-        return self._workspaces[ws_id]
+        with self._opening:
+            if ws_id not in self._workspaces:
+                folder = self.store.folder(ws_id)
+                ws = Workspace(folder)
+                files_tool.ensure_agent_md(ws)  # the project's memory, in the drawer's Memory section from the start
+                index = SearchIndex(folder / "index.db", self._embedder_for())
+                self.indexes.append(index)
+                indexer_for(ws, index).request()  # in the background: opening a workspace never waits on it
+                self._workspaces[ws_id] = (ws, index)
+            return self._workspaces[ws_id]
 
 
 # ---------------------------------------------------------------- safety middleware (v1's)
@@ -175,6 +178,12 @@ def create_app(parts: Parts | None = None, hub: ModelHub | None = None) -> FastA
     app.add_middleware(OwnAddressOnly, testing=testing)
     if WEB.exists():
         app.mount("/static", PageFiles(directory=WEB), name="static")
+
+    @app.exception_handler(ToolError)
+    def not_done(request, exc: ToolError) -> JSONResponse:
+        """What a tool would say - a file open in another program, a name that is taken - said by the page."""
+        return JSONResponse({"detail": exc.message}, status_code=409)
+
     app.include_router(page_api.router)  # the one API: what the page, the desktop launcher and the tests use
 
     @app.get("/", include_in_schema=False)
